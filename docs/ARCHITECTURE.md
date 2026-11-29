@@ -1,4 +1,4 @@
-# SyncServer — Architecture Overview
+# NodeFileSync — Architecture Overview
 
 > Generated from a full read of the repository on 2026-11-29, updated the same day after `SyncGameClient`/`SyncGameServer` were deleted on branch `feature/generalized-sync`. This document describes the codebase **as it currently exists**, including unfinished/broken pieces, plus the target architecture (§4) it is being rebuilt toward.
 
