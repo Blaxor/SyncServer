@@ -1,0 +1,28 @@
+syntax = "proto3";
+package metadata.v1;
+
+message TMetadata {
+  string id = 1;
+  int64 version = 2;
+  bytes check_sum = 3; // checksum on the all the full folder/data
+  repeated TFileMetadata files = 4;
+}
+
+message TFileMetadata {
+  string id = 1;
+  string folder_path = 2; // folder vs the root, like if it will be downloaded in /tmp/game/test/file.txt and the base path is /tmp/game/ this will be test/
+  string name_with_extension = 3; // should contain name + extension like file.txt
+  bytes check_sum = 4; // check sum per file
+  repeated TFileChunkMetadata chunks = 5;
+}
+
+message TFileChunkMetadata {
+  string id = 1;
+  bytes check_sum = 2;
+}
+
+enum ELocalStatus {
+  E_LOCAL_STATUS_UNSPECIFIED = 0; // UNDEF
+  E_LOCAL_STATUS_UP_TO_DATE = 1; // The file is up to date.
+  E_LOCAL_STATUS_SYNC_FAILURE = 2; // It fails to sync the file.
+}

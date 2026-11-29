@@ -9,14 +9,14 @@ SyncServer/
 ├── FileHandler/              new, in-progress chunked/protobuf sync engine (WIP, not functional)
 ├── data-schema-definition/   protobuf schema for the new engine (built with buf)
 ├── SyncGameClient/           legacy CLI client — working raw-TCP save/game sync
-├── SyncGameServer/           legacy server counterpart to SyncGameClient
-├── GUIClient/                early Swing UI prototype over SyncGameClient's model
-└── SyncGameAngular/          Angular 17 web app scaffold (SSR-enabled, no backend wiring yet)
+└── SyncGameServer/           legacy server counterpart to SyncGameClient
 ```
+
+> `GUIClient` (early Swing UI prototype) and `SyncGameAngular` (unstarted Angular web scaffold) were removed on 2026-11-29 as obsolete — neither had any logic worth preserving, and the project's UI will be redesigned around the generalized multi-device sync model in §5 instead.
 
 Two independent sync mechanisms coexist at different maturity levels:
 
-1. **Legacy / working path** — `SyncGameClient` ⇄ `SyncGameServer`, viewed (read-only so far) by `GUIClient`.
+1. **Legacy / working path** — `SyncGameClient` ⇄ `SyncGameServer`.
 2. **New / in-progress path** — `FileHandler` + `data-schema-definition`, meant to eventually replace (1) with chunk-level, checksum-verified sync instead of whole-folder zip transfer.
 
 `SyncGameAngular` is a disconnected web UI shell tied to neither backend yet.
@@ -38,8 +38,8 @@ This is the only **end-to-end working** sync mechanism in the repo today. It mov
 3. Server's accept loop reads that int and dispatches (via `switch`) to the matching handler.
 4. Client then sends the game name as a UTF string.
 5. For **save** operations only, client and server negotiate freshness/size before transferring:
-   - Client sends its save folder's last-modification epoch; server replies whether its own copy is newer, in which case the transfer aborts.
-   - If `CHECK_SIZE` is enabled, both sides also exchange file sizes so the larger/newer side isn't overwritten by a smaller/stale one.
+   - **Freshness check (always runs, not config-gated):** the client sends its save folder's last-modified epoch (ms); the server compares it to its own stored copy's `lastModified()` and replies with a boolean. If the server's copy is newer, the client aborts the whole put — nothing is transferred.
+   - **Size check (only if `Config.CHECK_SIZE` is `true` in `connection-config.yaml` / `config.yaml`):** both sides additionally exchange file sizes, and the transfer proceeds only if the client's file is the larger one — otherwise the server keeps what it has.
 6. The actual payload — a zip of either the save-game folder or the game-install folder — is streamed using the shared `Cloud` library's `Files.sendFile` / `Files.receiveFile`, chunked by a configurable batch size (`BATCH_SIZE`, default 1 MiB).
 
 State is flat-file based: the client keeps a `games.txt` registry; the server stores received archives as `<name>.zip` under `saveGames/` / `dataGames/`.
@@ -86,17 +86,6 @@ Same packaging style as the client; server-side counterpart.
 
 Bundled resource `config.yaml` defaults: port 8020, `server/temp|saveGames|dataGames/` folders, `check_size: false`, 1 MiB batches, plus an unused `threshold_check_size` key. The checked-in root-level `connection-config.yaml` mirrors the client defaults with `check_size: false`.
 
-### 2.4 `GUIClient` (groupId `ro.deiutzblaxo`)
-
-Minimal Swing desktop prototype, default package (no package declaration). **Read-only so far** — it displays the game registry but does not yet trigger save/load actions.
-
-| Class | Responsibility |
-|---|---|
-| `InitialPage extends JFrame` | Builds a 1000×500 window; fetches `GameManager.getInstance().getGame("test")` on construction (result currently unused besides the call); `createMenuLabelAllGames()` builds a scrollable panel with one button per registered game; `generateGamePanel` wires each button to `TabTopButtonHandler.showInfo`. |
-| `TabTopButtonHandler` | Static `ActionListener` factory `showInfo(game, parent, jScrollPane)`: toggles an expandable detail panel under the clicked game showing `game.getPrettyWritten()`, collapsing any previously-open panel first. |
-
-⚠️ **Known pom issue**: `GUIClient`'s `pom.xml` declares **two conflicting `SyncGameClient` dependency entries** — one unversioned `1.0-SNAPSHOT` and one `1.2.1` — likely a leftover from an incomplete version bump.
-
 ---
 
 ## 3. New path (in progress): `FileHandler` + `data-schema-definition`
@@ -137,29 +126,70 @@ Built on the shared `com.github.Blaxor:Cloud:1.3.2.6` library (via JitPack) plus
 
 ---
 
-## 4. `SyncGameAngular` (Angular 17, SSR via Angular Universal/Express, Angular Material)
+## 4. Build / tooling notes
 
-A very early-stage web front-end scaffold — **no API calls, services, or data models yet**; purely layout scaffolding, disconnected from both backends.
-
-| File/Component | Responsibility |
-|---|---|
-| `AppComponent` | Root shell, title "Sync Game", hosts `GridComponent`. |
-| `GridComponent` (`app-grid`) | Wraps `MatGridListModule` + `GameListComponent`. |
-| `GameListComponent` (`app-game-list`) | Empty shell using `MatGridListModule`; no logic yet. |
-| `app.routes.ts` | Empty route table. |
-| `app.config.ts` / `app.config.server.ts` | Standard Angular standalone bootstrap config + SSR config merge. |
-| `main.ts` / `main.server.ts`, `server.ts` | Standard Angular Universal bootstrap / Express server (serves the static browser bundle and SSR-renders all other routes). |
+- **Java 17** across all Maven modules.
+- ⚠️ **Inconsistent groupIds / package naming**: `FileHandler` uses `ro.deiutzentertainment`, while `SyncGameClient` and `SyncGameServer` use `ro.deiutzentartainment` (note the differing spelling — this matches the `deiutzentartainment` → `deiutzentertainment` rename visible in the current git status, which has not yet been propagated to every module).
+- **Shared private dependency**: `com.github.Blaxor:Cloud` (via JitPack) provides the `CloudClient`/gateway abstraction, YAML config helpers, zip/file-transfer utilities, and `AppInterface`. The version **drifts across modules**: `1.3.2.6` (FileHandler, SyncGameClient) vs `1.3.2.7` (SyncGameServer).
+- `SyncGameClient` and `SyncGameServer` both package as a `jar-with-dependencies` via `maven-assembly-plugin` with an explicit `mainClass`.
+- The proto schema is managed with `buf` and generates Java sources remotely; it is **not currently wired as a Maven module/dependency** into any Java module's `pom.xml` — see the build-gap note in §3.1.
 
 ---
 
-## 5. Build / tooling notes
+## 5. Target architecture: generalized, multi-device file sync (roadmap)
 
-- **Java 17** across all Maven modules.
-- ⚠️ **Inconsistent groupIds / package naming**: `FileHandler` uses `ro.deiutzentertainment`, while `SyncGameClient`, `SyncGameServer`, and `GUIClient` use `ro.deiutzentartainment` / `ro.deiutzblaxo` (note the differing spelling — this matches the `deiutzentartainment` → `deiutzentertainment` rename visible in the current git status, which has not yet been propagated to every module).
-- **Shared private dependency**: `com.github.Blaxor:Cloud` (via JitPack) provides the `CloudClient`/gateway abstraction, YAML config helpers, zip/file-transfer utilities, and `AppInterface`. The version **drifts across modules**: `1.3.2.6` (FileHandler, SyncGameClient) vs `1.3.2.7` (SyncGameServer).
-- `SyncGameClient` and `SyncGameServer` both package as a `jar-with-dependencies` via `maven-assembly-plugin` with an explicit `mainClass`.
-- `SyncGameAngular` uses its own npm/Angular CLI 17.3 toolchain (Material, SSR/Express), entirely separate from the Maven builds.
-- The proto schema is managed with `buf` and generates Java sources remotely; it is **not currently wired as a Maven module/dependency** into any Java module's `pom.xml` — see the build-gap note in §3.1.
+> This section is a **design proposal**, not yet implemented. It describes where the project is headed: from "sync a fixed list of PC games' save/install folders" to "sync any user-selected files/folders across any number of a user's devices, fast, torrent-style." Decided after discussion on 2026-11-29.
+
+### 5.1 Why the legacy protocol can't get there
+
+The current `SyncGameClient`/`SyncGameServer` protocol (§2) is fundamentally **whole-folder zip, one blocking socket, one direction at a time**: a save changes by one byte and the entire zipped folder is re-sent; only one chunk transfer happens at a time over one connection; there is no notion of a third device already holding the data. None of "fast resync," "multiple files in flight," or "sync from whichever device already has it" can be retrofitted onto that shape without rewriting the transport anyway — so the generalization is built on the **new path** (`FileHandler` + `data-schema-definition`), not the legacy one. The legacy modules stay as reference/fallback until the new path reaches parity, then get retired.
+
+### 5.2 Why gRPC over the existing protobuf schema
+
+- The `data-schema-definition` protos (`TMetadata`, `TFileMetadata`, `TFileChunkMetadata`, `TRequestChunkData`/`TResponseChunkData`, `EOperationType`) already model chunked, checksummed data. gRPC lets the **same `.proto` files** also define the **RPCs**, replacing the hand-rolled 4-byte-opcode + raw `DataInputStream`/`DataOutputStream` framing in `SyncGameClient`/`Server` (including the two open `//TODO ORDER PACKETS` comments) with generated, typed client/server stubs.
+- **HTTP/2 multiplexing**: many chunk requests/transfers share one TCP connection without hand-rolled socket pooling — this is what makes many-chunks-in-flight practical.
+- **Bidirectional streaming** maps directly onto "peer announces which chunks it has, requests the chunks it's missing, sends/receives a continuous stream of chunk payloads."
+- Built-in flow control (won't buffer unbounded chunk data in memory), TLS, optional compression, deadlines/cancellation — all things the current raw-socket code does manually or not at all.
+- **Caveat**: gRPC is still client → server by design; it does not give peer-to-peer for free. See §5.5 for how that's handled.
+
+### 5.3 Generalizing the data model: from `Game` to `SyncTarget`
+
+Replace the game-specific model (`Game`/`GameImpl`/`GameManager`, the `games.txt` registry, `#GAME_NAME#`/`#OS_USER_NAME#` placeholders) with a generic, user-managed list of sync paths:
+
+| New concept | Replaces | Shape |
+|---|---|---|
+| `SyncTarget` | `Game` | `{ id, displayName, localPath, includePatterns[], excludePatterns[], enabled }` — any file or folder the user opts into, not just "a game's save/install dir." |
+| `SyncTargetRegistry` | `GameManager` | Per-device list of `SyncTarget`s, user-editable (replaces the flat `games.txt`; could be the same JSON approach `FileHandler.datastorage.ApplicationDataHelper` already uses). |
+| `TMetadata` (existing proto) | ad-hoc zip | One `TMetadata` manifest per `SyncTarget`: `version`, overall `check_sum`, and `repeated TFileMetadata files` — already modeled, just needs to be generated from an arbitrary folder walk instead of a game's fixed paths. |
+| Device identity | `ID_CLIENT` config value | Each installation gets a stable device ID (already present as `Config.ID_CLIENT` in `SyncGameClient`) used to identify "who has this chunk" in the coordinator. |
+
+GUIClient's file-picker becomes: list `SyncTarget`s, let the user add/remove/enable a path (folder or file) instead of registering "a game." No code there needs the word "game" anywhere once this lands.
+
+### 5.4 Chunking and dedup strategy
+
+- **Content-defined chunking (CDC)**, not fixed-size blocks: use a rolling hash (e.g. FastCDC/Buzhash, rsync-style) to pick chunk boundaries based on content, not byte offset. This means a one-line edit in the middle of a large file only invalidates the chunks touching that edit — everything before and after re-aligns to the same boundaries and re-uses existing chunks. Fixed-size chunking (what a naive "split every 1 MiB" would do) loses this property: a single inserted byte shifts every subsequent chunk boundary and invalidates the whole rest of the file.
+- Each chunk gets a **content hash** (already modeled as `check_sum` on `TFileChunkMetadata`) — this becomes the chunk's address. Two files (or two versions of the same file, on two devices) that share a chunk share its hash, so it's only ever transferred once per device that doesn't already have it. This is the actual "dedup" half of the torrent analogy.
+- `TMetadata`/`TFileMetadata`/`TFileChunkMetadata` already have the right shape for this — the work is in the **chunker** (walk a `SyncTarget`'s files, produce the manifest) and in **wiring `FileHandler`'s broken `Main.java` and TODO'd `ReadChunkCallBack`** into something that actually writes received chunks to disk (see open issues §6, items 1 and 4).
+
+### 5.5 Swarm transfer: coordinator + relay (not full BitTorrent)
+
+Real BitTorrent's tracker/DHT/rarest-first/tit-for-tat machinery solves problems (anonymous swarms of strangers, NAT traversal at internet scale) this project doesn't have — it's one user's own devices. So the design borrows BitTorrent's *speed* ideas without its *swarm-of-strangers* complexity:
+
+1. **Coordinator** (evolution of `SyncGameServer`): for each `SyncTarget`'s manifest, tracks **which of the user's devices currently has which chunks** (a chunk-availability map keyed by content hash). Devices report their manifest (what they have) when they connect or after a local change.
+2. **Chunk transfer**: when a device needs chunks it's missing, the coordinator tells it which other device(s) already have them. Two deployment options, in order of how much they're worth building first:
+   - **v1 — relay through the coordinator**: devices never talk directly; the coordinator streams chunk bytes between them over gRPC. Simple, no NAT-traversal work, works immediately wherever the coordinator is reachable (e.g. a home server or small cloud box). This is the direct generalization of today's client/server shape.
+   - **v2 — direct device-to-device**: the coordinator just hands out addresses; devices open a gRPC stream directly to each other and exchange chunks peer-to-peer, falling back to relay (v1) when a direct connection fails (NAT/firewall). This is the real torrent-like step, but only worth it once v1's relay becomes an actual bottleneck.
+3. **Parallelism**: multiple chunk-transfer streams run concurrently (several chunks in flight at once, potentially from multiple source devices for the same `SyncTarget`), instead of today's one chunk at a time over one blocking socket.
+4. **Resumability**: because transfer is chunk-addressed by hash, an interrupted sync simply resumes by re-requesting whatever chunks are still missing — no re-zipping, no re-sending the whole file.
+
+### 5.6 Suggested migration path
+
+1. Fix `FileHandler`'s immediate blockers (compile error in `Main.java`, missing `data-schema-definition` dependency wiring, `ReadChunkCallBack`'s unimplemented disk-write) so the chunk read/write path actually runs end-to-end for one file.
+2. Introduce `SyncTarget`/`SyncTargetRegistry` to replace `Game`/`GameManager`; update `GUIClient` to manage arbitrary paths instead of games.
+3. Implement the CDC-based chunker that turns a `SyncTarget` into a `TMetadata` manifest.
+4. Define gRPC services over the existing `.proto` schema (manifest exchange, chunk-availability query, chunk streaming) and implement the coordinator (v1, relay-based) as the next generation of `SyncGameServer`.
+5. Once v1 works end-to-end for arbitrary files across 2+ devices, evaluate whether direct device-to-device transfer (v2) is worth the added complexity.
+6. Retire `SyncGameClient`/`SyncGameServer`'s legacy protocol once the new path has feature parity (including the freshness/size-aware put logic described in §2.1, reimplemented at chunk granularity instead of whole-file granularity).
 
 ---
 
@@ -169,7 +199,5 @@ A very early-stage web front-end scaffold — **no API calls, services, or data 
 2. `FileHandler` has no declared dependency/path to the `data-schema-definition`-generated protobuf classes it references.
 3. `FileHandler`'s hand-written `objects.*` records duplicate the generated proto types — likely dead code once the migration completes.
 4. `ReadChunkCallBack` has a TODO: it never actually writes the received chunk to disk.
-5. `GUIClient/pom.xml` has two conflicting `SyncGameClient` dependency declarations (`1.0-SNAPSHOT` and `1.2.1`).
-6. GroupId/package naming is inconsistent between modules (`deiutzentartainment` vs `deiutzentertainment`), mid-rename per the current git status.
-7. The `Cloud` library version drifts between `1.3.2.6` and `1.3.2.7` across modules.
-8. `SyncGameAngular` has no backend integration yet — it's a bare layout scaffold.
+5. GroupId/package naming is inconsistent between modules (`deiutzentartainment` vs `deiutzentertainment`), mid-rename per the current git status.
+6. The `Cloud` library version drifts between `1.3.2.6` and `1.3.2.7` across modules.

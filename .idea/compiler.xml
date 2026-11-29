@@ -7,11 +7,13 @@
         <sourceOutputDir name="target/generated-sources/annotations" />
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
-        <module name="GUIClient" />
         <module name="SyncGameServer" />
         <module name="SyncGameClient" />
         <module name="FileHandler" />
       </profile>
     </annotationProcessing>
+    <bytecodeTargetLevel>
+      <module name="GUIClient" target="17" />
+    </bytecodeTargetLevel>
   </component>
 </project>

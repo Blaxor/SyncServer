@@ -1,0 +1,18 @@
+package ro.deiutzentertainment.datastorage.model;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import ro.deiutzentertainment.generated.proto.TLocalStatus;
+
+import java.util.List;
+
+@Data
+@AllArgsConstructor
+@NoArgsConstructor
+public class LocalDataModel {
+
+    private List<TLocalStatus> data;
+
+
+}

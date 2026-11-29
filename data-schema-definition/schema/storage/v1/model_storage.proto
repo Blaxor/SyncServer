@@ -1,0 +1,10 @@
+syntax = "proto3";
+package storage.v1;
+
+import "metadata/v1/file_metadata.proto";
+
+message TLocalStatus {
+  string path = 1;
+  metadata.v1.TMetadata metadata = 2;
+  metadata.v1.ELocalStatus last_known_status = 3;
+}

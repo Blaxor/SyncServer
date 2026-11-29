@@ -1,0 +1,15 @@
+syntax = "proto3";
+package dto.v1;
+
+message TRequestChunkData {
+
+  string metadata_id = 1;
+  string file_id=2;
+  string chunk_id=3;
+
+}
+
+message TResponseChunkData{
+  TRequestChunkData metadata = 1;
+  bytes data = 2;
+}
