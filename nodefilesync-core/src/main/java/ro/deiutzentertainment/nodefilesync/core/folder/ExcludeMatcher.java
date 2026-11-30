@@ -44,6 +44,16 @@ public final class ExcludeMatcher {
      * @param isSymlink    whether the final entry is a symlink
      */
     public boolean isExcluded(String relativePath, boolean isDirectory, boolean isSymlink) {
+        return decide(relativePath, isDirectory, isSymlink).excluded();
+    }
+
+    /**
+     * Same decision as {@link #isExcluded}, but also reports the pattern (exactly as stored)
+     * that decided it, for a human-facing explanation such as {@code check <path>}. {@code
+     * winningPattern()} is {@code null} when no pattern on the path matched at all (nothing
+     * excluded it).
+     */
+    public Decision decide(String relativePath, boolean isDirectory, boolean isSymlink) {
         String[] parts = relativePath.split("/");
         StringBuilder cur = new StringBuilder();
         for (int i = 0; i < parts.length; i++) {
@@ -55,28 +65,30 @@ public final class ExcludeMatcher {
             boolean dirForThisLevel = !isLast || isDirectory;
             boolean symlinkForThisLevel = isLast && isSymlink;
 
-            boolean excludedHere = evaluate(cur.toString(), parts[i], dirForThisLevel, symlinkForThisLevel);
-            if (excludedHere) {
-                if (isLast) {
-                    return true;
-                }
+            ExcludeRule winner = evaluate(cur.toString(), parts[i], dirForThisLevel, symlinkForThisLevel);
+            if (winner != null && !winner.isNegate()) {
                 // A directory on the path is excluded: nothing below it can be re-included.
-                return true;
+                return new Decision(true, winner.rawPattern());
             }
             if (isLast) {
-                return false;
+                return new Decision(false, winner == null ? null : winner.rawPattern());
             }
         }
-        return false;
+        return new Decision(false, null);
     }
 
-    private boolean evaluate(String fullPath, String baseName, boolean isDirectory, boolean isSymlink) {
-        boolean excluded = false;
+    private ExcludeRule evaluate(String fullPath, String baseName, boolean isDirectory, boolean isSymlink) {
+        ExcludeRule lastMatch = null;
         for (ExcludeRule rule : rules) {
             if (rule.matches(fullPath, baseName, isDirectory, isSymlink)) {
-                excluded = !rule.isNegate();
+                lastMatch = rule;
             }
         }
-        return excluded;
+        return lastMatch;
+    }
+
+    /** @param excluded whether the path is excluded; {@code winningPattern} is the stored
+     *                  pattern text that decided it, or {@code null} if nothing matched. */
+    public record Decision(boolean excluded, String winningPattern) {
     }
 }

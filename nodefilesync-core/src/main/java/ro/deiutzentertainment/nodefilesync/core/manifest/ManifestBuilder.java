@@ -40,6 +40,7 @@ public final class ManifestBuilder {
     private final Set<String> alreadySyncedRelativePaths;
     private final List<RefusedEntry> refused = new ArrayList<>();
     private final List<String> retriedAndGaveUp = new ArrayList<>();
+    private final List<String> skippedLinks = new ArrayList<>();
     private static final int CHANGING_FILE_MAX_ATTEMPTS = 3;
 
     public ManifestBuilder(Path root) {
@@ -71,11 +72,19 @@ public final class ManifestBuilder {
         return List.copyOf(retriedAndGaveUp);
     }
 
+    /** In-folder symlinks whose target resolves outside the folder root, so they were left
+     * out of the manifest entirely (design doc: "links pointing outside the folder are
+     * skipped") -- distinct from a broken symlink, which is a {@link #refusedEntries()}. */
+    public List<String> skippedLinks() {
+        return List.copyOf(skippedLinks);
+    }
+
     /** @throws UnreadableRootException if the root is missing, not a directory, or cannot
      *                                   be listed -- never returns an empty manifest for it */
     public TMetadata build() {
         refused.clear();
         retriedAndGaveUp.clear();
+        skippedLinks.clear();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
             throw new UnreadableRootException(root);
         }
@@ -214,6 +223,7 @@ public final class ManifestBuilder {
         Path realRoot = root.toRealPath();
         if (!target.startsWith(realRoot)) {
             // Links pointing outside the folder are skipped (design doc scope line).
+            skippedLinks.add(relativePath);
             return;
         }
         Path rawTarget = Files.readSymbolicLink(link);

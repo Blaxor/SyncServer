@@ -12,7 +12,7 @@
     <modules>
         <module>nodefilesync-proto</module>
         <module>nodefilesync-core</module>
-        <module>nodefilesync-cli</module>
+        <module>nodefilesync-agent</module>
     </modules>
 
     <properties>
