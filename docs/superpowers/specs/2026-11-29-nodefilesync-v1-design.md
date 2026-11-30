@@ -286,6 +286,7 @@ Server-only management commands are under `admin`; shared folders are called `fo
 - Modules: `nodefilesync-proto`, `nodefilesync-core`, `nodefilesync-coordinator`, `nodefilesync-agent`; root `nodefilesync-parent`.
 - `com.github.Blaxor:Cloud` and the broken legacy code are removed.
 - No JDK in the agent environment: tests run in `maven:3.9.9-eclipse-temurin-25` (pull awaits approval).
+- V2/V3 (after the core sync logic and CLI are done): add a GUI, likely a web page, on top of the same core/coordinator logic. Module naming must account for this from V1 onward — see the module naming convention review.
 
 ## 10. Delivery plan
 
