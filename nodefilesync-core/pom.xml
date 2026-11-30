@@ -15,6 +15,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>ro.deiutzentertainment.nodefilesync</groupId>
+            <artifactId>nodefilesync-proto</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
             <scope>compile</scope>

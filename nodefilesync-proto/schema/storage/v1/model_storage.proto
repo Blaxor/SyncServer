@@ -3,6 +3,9 @@ package storage.v1;
 
 import "metadata/v1/file_metadata.proto";
 
+option java_package = "ro.deiutzentertainment.nodefilesync.proto";
+option java_multiple_files = true;
+
 message TLocalStatus {
   string path = 1;
   metadata.v1.TMetadata metadata = 2;

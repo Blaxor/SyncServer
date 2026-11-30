@@ -14,9 +14,45 @@
     <artifactId>nodefilesync-proto</artifactId>
 
     <!--
-        No Java sources yet: the .proto schema under schema/ and its buf codegen wiring are added in
-        NFILESYNC-3. This module exists in the reactor now so the module tree and naming are in place
-        (NFILESYNC-2 scope); it also hosts the structural regression test for the rename/layout, since
-        it is the one module expected to compile and run tests cleanly in this task.
+        .proto schema lives under schema/ (dto/v1, metadata/v1, storage/v1); classes are generated at
+        build time by protobuf-maven-plugin below (NFILESYNC-3). buf.yaml stays for linting only;
+        generate.ps1 and buf.gen.yaml (buf's own codegen) were removed in favour of Maven-only codegen.
     -->
+
+    <dependencies>
+        <dependency>
+            <groupId>com.google.protobuf</groupId>
+            <artifactId>protobuf-java</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <extensions>
+            <!-- Detects os.detected.classifier so the right protoc binary is resolved below. -->
+            <extension>
+                <groupId>kr.motd.maven</groupId>
+                <artifactId>os-maven-plugin</artifactId>
+                <version>1.7.1</version>
+            </extension>
+        </extensions>
+        <plugins>
+            <plugin>
+                <groupId>org.xolstice.maven.plugins</groupId>
+                <artifactId>protobuf-maven-plugin</artifactId>
+                <version>0.6.1</version>
+                <configuration>
+                    <!-- protoc version must match the protobuf-java version used at runtime. -->
+                    <protocArtifact>com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
+                    <protoSourceRoot>${project.basedir}/schema</protoSourceRoot>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>compile</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

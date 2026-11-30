@@ -1,6 +1,9 @@
 syntax = "proto3";
 package dto.v1;
 
+option java_package = "ro.deiutzentertainment.nodefilesync.proto";
+option java_multiple_files = true;
+
 enum EOperationType {
   E_OPERATION_TYPE_UNSPECIFIED = 0;             // UNDEF
   E_OPERATION_TYPE_READ_CHUNK = 1;              // READING CHUNKS FROM A MACHINE
