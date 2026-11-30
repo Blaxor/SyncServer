@@ -102,6 +102,8 @@ There is no more `GUIClient`; a new UI (built around `SyncTarget`s rather than g
 
 ### 4.5 Swarm transfer: coordinator + relay (not full BitTorrent)
 
+> **Superseded for v1 (2026-11-30):** devices transfer directly to each other over Tailscale with signed tickets; there is no relay stage. See the v1 design, section 4.
+
 Real BitTorrent's tracker/DHT/rarest-first/tit-for-tat machinery solves problems (anonymous swarms of strangers, NAT traversal at internet scale) this project doesn't have — it's one user's own devices. So the design borrows BitTorrent's *speed* ideas without its *swarm-of-strangers* complexity:
 
 1. **Coordinator** (a new service, built from scratch): for each `SyncTarget`'s manifest, tracks **which of the user's devices currently has which chunks** (a chunk-availability map keyed by content hash). Devices report their manifest (what they have) when they connect or after a local change.

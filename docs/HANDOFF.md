@@ -1,21 +1,42 @@
-# NodeFileSync — Handoff note — 2026-11-29
+# NodeFileSync — Handoff note — 2026-11-30
 
-Branch: `feature/generalized-sync` (off `master`).
+Branch: `feature/generalized-sync` (off `master`). Remote: `Blaxor/SyncServer`.
 
-## Done so far
-- Created `feature/generalized-sync` for a ground-up rewrite: generalize from "sync fixed PC game saves" to "sync any user-selected files/paths across any number of a user's devices," aiming for protobuf/gRPC transport and chunked, torrent-like multi-device sync.
-- Deleted `GUIClient` and `SyncGameAngular` (obsolete prototypes, no logic worth keeping).
-- Deleted legacy `SyncGameClient` and `SyncGameServer` (whole-folder-zip-over-raw-TCP protocol) — commit `7853007`. Project is pre-production; Syncthing covers real sync in the meantime, so no fallback was kept.
-- Rewrote `docs/ARCHITECTURE.md` to match current repo state (now just `FileHandler` + `data-schema-definition`) and to document the target architecture as a roadmap: §4 covers why gRPC, the `Game` → `SyncTarget` data model, CDC chunking + dedup, and a coordinator+relay (v1) / direct P2P (v2) swarm transfer design.
+## State
+- **Design is complete and approved. Nothing is built.** Building starts only when the user says so.
+- Documents (this is the order to read them):
+  1. `docs/superpowers/specs/2026-11-29-nodefilesync-v1-design.md` (wins over everything else)
+  2. `docs/superpowers/specs/2026-11-29-nodefilesync-cli-manual.md`
+  3. `docs/TEST-PLAN.md` (at least 50 new automated cases per deliverable)
+  4. `docs/BEST-PRACTICES.md`
+  5. `docs/ARCHITECTURE.md` (background; superseded where it differs)
+- Proposal review: `docs/reviews/2026-11-29-nodefilesync-v1/report.md` and `user-decisions.md`. The review folder is meant to stay uncommitted.
+- Last commit `2cc8fa5`. **The documents above are not committed or pushed** (README and ARCHITECTURE modified; the rest untracked).
 
-## Not started yet
-Per `docs/ARCHITECTURE.md` §4.6 migration path / §5 open issues:
-1. Fix `FileHandler/Main.java` (doesn't compile — syntax error + missing import).
-2. Wire the `data-schema-definition` generated protobuf classes as an actual Maven dependency of `FileHandler` (currently referenced but not declared).
-3. Implement the disk-write TODO in `FileHandler`'s `ReadChunkCallBack`.
-4. Remove `FileHandler`'s hand-written `objects.*` records once the generated proto types are wired in (likely dead code).
-5. Introduce `SyncTarget`/`SyncTargetRegistry` to replace the game-specific model.
-6. Build the CDC-based chunker, gRPC services, and the coordinator (v1, relay-based).
+## Open
+- Jira (`NFILESYNC`) was updated to match the design on 2026-11-30 (descriptions, plus a comment on each of the nine epics). All issues are still To Do.
+- Decided 2026-11-30: D2 gets a minimal control channel for the server `admin` commands; D5 (`-37`) extends it to the client agent.
+- Webhook alerts (`-48`) moved out of D8 on 2026-11-30: nice to have, built after D9; message format open.
+- Manual Jira step: remove the old link "-48 blocks -49" (no tool for removing links).
+- **Known gaps (review of 2026-11-30). The user chose to leave them; raise one only when the task in hand hits it.** Suggested fix in brackets:
+  1. D9: `admin recover` needs empty volumes, but the running service already writes to the state volume. [empty = no devices, no folders, empty files volume; recover goes through the control channel]
+  2. D4/D7: deletion notes ignore read-only members, so a lagging read-only device keeps a deleted file for good. [read-only members count too; retention bounds the wait]
+  3. D4: the 60 s deletion hold is undefined for manual `sync` before the agent exists (D5). [`sync` waits out the hold and shows it]
+  4. D2-D7: nothing says how the server notices edits to its own files (watcher/rescan is D5). [server rescans on admin start and on a timer from D3; watcher in D5]
+  5. D2/D7: server `status`, `access`, `sync` are not covered by the D2 admin-only channel. [channel carries every server command]
+  6. D6: peer address and port, and containers or firewalls that block direct connections, are not specified. [configurable port; fall back to server; D6 open question]
+  7. Small: no `folder remove` before D4; D3 does not say whether a locally deleted file returns; `recover accept` missing from the command table; `-13` lacks a blocker link on `-12`; "every enrolled device has full access until D7" only implied.
+- Commit and push: only when the user asks.
+- Build questions: design doc section 11.
+- Images to pull before D1 (needs approval): `maven:3.9.9-eclipse-temurin-17`, `eclipse-temurin:17-jre`.
 
-## Where to pick up
-Read `docs/ARCHITECTURE.md` in full first — it has the whole design rationale (gRPC vs raw sockets, chunking/dedup, swarm transfer options). Start with item 1–2 above (`FileHandler` compiling end-to-end) before anything else, since everything later depends on it.
+## Next
+Start prompt for the build session: `docs/START-PROMPT.md`.
+
+## Environment notes
+- No JDK or Maven here; builds run in containers (rules in `/data/CLAUDE.md`).
+- Push with `GIT_CONFIG_GLOBAL=/data/env/main-server/claude-config/gitconfig git push ...`.
+- During the review, several sub-agents made stray calls to session-control and messaging tools with placeholder IDs. All were rejected or cancelled. Restrict those tools if the review skill is run again.
+
+## Code today (unchanged)
+Legacy client/server and prototypes are deleted (commit `7853007`). Remaining: `FileHandler` (does not compile: `Main.java`) and `data-schema-definition`. D1 replaces this with the `nodefilesync-*` Maven modules.
