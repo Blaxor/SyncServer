@@ -99,3 +99,7 @@ Give it to the client container as a secret file, not a plain environment variab
 - Set retention per device: keep it short for agent machines, long (365 or 999999) for your own PC and laptop; the default of 30 days applies to them too.
 - Before leaving a device off longer than that, `sync` it. After removal it must enroll again and join into empty folders; copy out any unsent work first.
 - Protect the server most: whoever controls it controls every folder.
+
+## Code comments
+- Never mention Jira, ticket IDs, task names, or any process reference in code or comments.
+- Comments should say what the method does, plainly and clearly — not why it was requested or what ticket it came from.
