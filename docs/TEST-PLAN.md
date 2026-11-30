@@ -86,4 +86,173 @@ A randomized run (random edits, deletes, restarts and splits, then convergence) 
 Windows behaviour (locked files, name handling, Task Scheduler, the file watcher), real Tailscale, systemd autostart, real disks and drives. These are manual checks on the user's machines; a Windows CI runner is a possible addition and needs the user's approval.
 
 ## Images
-Present: `maven:3.9.9-sapmachine-24`. Wanted, awaiting approval to pull: `maven:3.9.9-eclipse-temurin-17`, `eclipse-temurin:17-jre`.
+Build switched to Java 25 (2026-11-30). In use: `maven:3.9.11-eclipse-temurin-25` (`3.9.9` has no Java 25 variant).
+
+## D1 cases (NFILESYNC-27)
+
+137 automated cases, `D1-001` to `D1-137`, all Unit layer (JUnit 5, `mvn test`, no network — D1 has no coordinator yet). Variants of one parameterized test (`WindowsNameValidatorTest#validNamesPass`, `#forbiddenCharactersAreRefused`, `#reservedDeviceNamesAreRefused`) count once each, per the rule above. All pass as of commit `24703bb` plus this task's commit; running `mvn test` from the repo root runs every one of them.
+
+Theme coverage (ticket scope):
+- **Clean build** — D1-001 to D1-024 (module rename, protobuf codegen, legacy code removed).
+- **Chunking after small edits / chunker version recorded** — D1-060 to D1-070, D1-079.
+- **Exclude rules** (last match, `!`, excluded parent, trailing `/`, `\` stored as `/`, case per platform, links) — D1-028 to D1-049, D1-124 to D1-128.
+- **Links / executable bit** — D1-077, D1-080, D1-081, D1-041, D1-042.
+- **Unreadable folder** — D1-073.
+- **Refused names** — D1-082, D1-083, D1-090 to D1-100, D1-118, D1-122.
+- **Local state after restart or interrupted write** — D1-084 to D1-089, D1-101 to D1-105, D1-112 to D1-116.
+- **State lock** (second process refused, released after kill, busy-lock wait) — D1-106 to D1-111.
+
+| Id | Description | Layer | Test class |
+|---|---|---|---|
+| D1-001 | Root pom declares parent coordinates and modules | Unit | ModuleLayoutStructureTest |
+| D1-002 | Core module exists renamed and file handler does not | Unit | ModuleLayoutStructureTest |
+| D1-003 | Proto module exists renamed and data schema definition does not | Unit | ModuleLayoutStructureTest |
+| D1-004 | Core module pom has expected artifact id and parent | Unit | ModuleLayoutStructureTest |
+| D1-005 | Proto module pom has expected artifact id and parent | Unit | ModuleLayoutStructureTest |
+| D1-006 | Core sources use the new package | Unit | ModuleLayoutStructureTest |
+| D1-007 | Idea has no stale legacy module entries | Unit | ModuleLayoutStructureTest |
+| D1-008 | No file handler or sync game references outside docs | Unit | ModuleLayoutStructureTest |
+| D1-009 | Request response data classes are generated | Unit | ProtobufCodegenTest |
+| D1-010 | Enumeration class is generated | Unit | ProtobufCodegenTest |
+| D1-011 | File metadata classes are generated | Unit | ProtobufCodegenTest |
+| D1-012 | Model storage class resolves cross file import | Unit | ProtobufCodegenTest |
+| D1-013 | Generated messages live directly in the configured package not an outer wrapper class | Unit | ProtobufCodegenTest |
+| D1-014 | Proto descriptors report the configured java package option | Unit | ProtobufCodegenTest |
+| D1-015 | Buf codegen files are removed but lint config stays | Unit | ProtobufCodegenTest |
+| D1-016 | Proto pom wires protobuf maven plugin with matching protoc version | Unit | ProtobufCodegenTest |
+| D1-017 | Core module depends on proto module | Unit | ProtobufCodegenTest |
+| D1-018 | Main entry point is gone | Unit | LegacyCleanupTest |
+| D1-019 | Hand written metadata records are gone | Unit | LegacyCleanupTest |
+| D1-020 | Legacy network peer code is gone | Unit | LegacyCleanupTest |
+| D1-021 | Remaining out of scope classes are untouched | Unit | LegacyCleanupTest |
+| D1-022 | Core pom has no cloud dependency | Unit | LegacyCleanupTest |
+| D1-023 | Root pom has no jit pack repository | Unit | LegacyCleanupTest |
+| D1-024 | No source or build file references the cloud library package | Unit | LegacyCleanupTest |
+| D1-025 | Write then read round trips | Unit | FolderMarkerFileTest |
+| D1-026 | Read of missing marker is empty | Unit | FolderMarkerFileTest |
+| D1-027 | Marker path is recognised by name | Unit | FolderMarkerFileTest |
+| D1-028 | Typed backslash becomes forward slash | Unit | ExcludePatternNormalizerTest |
+| D1-029 | Gitignore hash escape is kept | Unit | ExcludePatternNormalizerTest |
+| D1-030 | Gitignore bang escape is kept | Unit | ExcludePatternNormalizerTest |
+| D1-031 | Gitignore trailing space escape is kept | Unit | ExcludePatternNormalizerTest |
+| D1-032 | Escaped backslash is kept | Unit | ExcludePatternNormalizerTest |
+| D1-033 | Trailing lone backslash becomes slash | Unit | ExcludePatternNormalizerTest |
+| D1-034 | Mixed separators and escapes in one pattern | Unit | ExcludePatternNormalizerTest |
+| D1-035 | Simple pattern excludes matching file | Unit | ExcludeMatcherTest |
+| D1-036 | Last matching pattern wins, later include beats earlier exclude | Unit | ExcludeMatcherTest |
+| D1-037 | Last matching pattern wins, later exclude beats earlier include | Unit | ExcludeMatcherTest |
+| D1-038 | Negation cannot reach inside an excluded parent directory | Unit | ExcludeMatcherTest |
+| D1-039 | Negation works when parent directory is not itself excluded | Unit | ExcludeMatcherTest |
+| D1-040 | Trailing slash matches directories only | Unit | ExcludeMatcherTest |
+| D1-041 | Trailing slash pattern never matches a symlink even to a directory | Unit | ExcludeMatcherTest |
+| D1-042 | Symlink can still be excluded by a file pattern | Unit | ExcludeMatcherTest |
+| D1-043 | No-slash pattern matches basename at any depth | Unit | ExcludeMatcherTest |
+| D1-044 | Leading slash anchors to folder root | Unit | ExcludeMatcherTest |
+| D1-045 | Double star matches across directories | Unit | ExcludeMatcherTest |
+| D1-046 | Case-insensitive on Windows matches either case | Unit | ExcludeMatcherTest |
+| D1-047 | Case-sensitive on Linux requires exact case | Unit | ExcludeMatcherTest |
+| D1-048 | Blank and comment lines are ignored | Unit | ExcludeMatcherTest |
+| D1-049 | Escaped hash is a literal pattern, not a comment | Unit | ExcludeMatcherTest |
+| D1-050 | Add persists and writes marker file | Unit | FolderRegistryTest |
+| D1-051 | Rejects exact duplicate path | Unit | FolderRegistryTest |
+| D1-052 | Rejects nested path | Unit | FolderRegistryTest |
+| D1-053 | Rejects path that contains an existing folder | Unit | FolderRegistryTest |
+| D1-054 | Accepts sibling paths | Unit | FolderRegistryTest |
+| D1-055 | Blank id is rejected by the record itself | Unit | FolderRegistryTest |
+| D1-056 | Persists across registry instances | Unit | JsonFileFolderRegistryTest |
+| D1-057 | Update and remove persist | Unit | JsonFileFolderRegistryTest |
+| D1-058 | Rejects overlap across instances | Unit | JsonFileFolderRegistryTest |
+| D1-059 | Missing store file is treated as empty | Unit | JsonFileFolderRegistryTest |
+| D1-060 | Reassembling chunks reproduces the original bytes | Unit | FastCdcChunkerTest |
+| D1-061 | Chunk sizes stay within the configured limits | Unit | FastCdcChunkerTest |
+| D1-062 | Empty input produces no chunks | Unit | FastCdcChunkerTest |
+| D1-063 | Inserting bytes in a large file changes only nearby chunks | Unit | FastCdcChunkerTest |
+| D1-064 | Same content always produces the same chunk boundaries | Unit | FastCdcChunkerTest |
+| D1-065 | Locates every chunk of a file at its real offset | Unit | ChunkIndexTest |
+| D1-066 | Unknown chunker version is refused | Unit | ChunkIndexTest |
+| D1-067 | Unknown chunk is not found | Unit | ChunkIndexTest |
+| D1-068 | Current version round trips through its id | Unit | ChunkerVersionTest |
+| D1-069 | Unknown version id is refused | Unit | ChunkerVersionTest |
+| D1-070 | Sizes are ordered min, average, max | Unit | ChunkerVersionTest |
+| D1-071 | Missing root is an error, not an empty manifest | Unit | ManifestBuilderTest |
+| D1-072 | Root that is a file is an error | Unit | ManifestBuilderTest |
+| D1-073 | Unreadable root is an error | Unit | ManifestBuilderTest |
+| D1-074 | Empty folder produces an empty manifest, not an error | Unit | ManifestBuilderTest |
+| D1-075 | Empty subfolders are included as entries | Unit | ManifestBuilderTest |
+| D1-076 | Regular file gets size and modification time | Unit | ManifestBuilderTest |
+| D1-077 | Executable bit is captured | Unit | ManifestBuilderTest |
+| D1-078 | Manifest checksum changes only when content changes | Unit | ManifestBuilderTest |
+| D1-079 | Manifest records the chunker version | Unit | ManifestBuilderTest |
+| D1-080 | Symlink inside the folder is recorded | Unit | ManifestBuilderTest |
+| D1-081 | Symlink pointing outside the folder is skipped | Unit | ManifestBuilderTest |
+| D1-082 | Refused Windows name is excluded but rest of scan succeeds | Unit | ManifestBuilderTest |
+| D1-083 | Case-only clash leaves only one winner | Unit | ManifestBuilderTest |
+| D1-084 | Entries are keyed by folder and path, not by the whole record | Unit | LocalFileStatusManagerTest |
+| D1-085 | Update is actually stored and visible immediately | Unit | LocalFileStatusManagerTest |
+| D1-086 | Different folders do not merge even with the same path | Unit | LocalFileStatusManagerTest |
+| D1-087 | State survives a restart | Unit | LocalFileStatusManagerTest |
+| D1-088 | Removed file is gone after save and restart | Unit | LocalFileStatusManagerTest |
+| D1-089 | Unknown folder starts empty rather than throwing | Unit | LocalFileStatusManagerTest |
+| D1-090 | Valid names pass | Unit | WindowsNameValidatorTest |
+| D1-091 | Dot and dot-dot are refused | Unit | WindowsNameValidatorTest |
+| D1-092 | Forbidden characters are refused | Unit | WindowsNameValidatorTest |
+| D1-093 | NUL and control characters are refused | Unit | WindowsNameValidatorTest |
+| D1-094 | Reserved device names are refused | Unit | WindowsNameValidatorTest |
+| D1-095 | Reserved-name lookalikes are allowed | Unit | WindowsNameValidatorTest |
+| D1-096 | Trailing space or period is refused | Unit | WindowsNameValidatorTest |
+| D1-097 | Leading period is fine | Unit | WindowsNameValidatorTest |
+| D1-098 | Case folding is Unicode simple folding | Unit | WindowsNameValidatorTest |
+| D1-099 | Case clash picks the already-synced name regardless of byte order | Unit | WindowsNameValidatorTest |
+| D1-100 | Case clash between two new names picks first in byte order | Unit | WindowsNameValidatorTest |
+| D1-101 | readOrEmpty returns empty array for missing file | Unit | AtomicFilesTest |
+| D1-102 | Write then read round trips | Unit | AtomicFilesTest |
+| D1-103 | Overwrite replaces content completely | Unit | AtomicFilesTest |
+| D1-104 | No temporary file is left behind after a successful write | Unit | AtomicFilesTest |
+| D1-105 | An interrupted write never corrupts the existing file | Unit | AtomicFilesTest |
+| D1-106 | Second acquire in the same JVM is refused while the first holds it | Unit | StateLockTest |
+| D1-107 | Lock is available again after the holder closes | Unit | StateLockTest |
+| D1-108 | A busy lock is retried and eventually times out without changing anything | Unit | StateLockTest |
+| D1-109 | Default wait is thirty seconds per the design doc | Unit | StateLockTest |
+| D1-110 | Two threads in the same JVM contend correctly | Unit | StateLockTest |
+| D1-111 | Lock is released when the holding process dies (released after kill) | Unit | StateLockTest |
+| D1-112 | State directory is created under the given root | Unit | ApplicationDataHelperTest |
+| D1-113 | Targets survive a restart | Unit | ApplicationDataHelperTest |
+| D1-114 | last_synced is per folder and survives a restart | Unit | ApplicationDataHelperTest |
+| D1-115 | pending and index survive a restart | Unit | ApplicationDataHelperTest |
+| D1-116 | A corrupt state file fails loudly instead of silently losing state | Unit | ApplicationDataHelperTest |
+| D1-117 | `check` reports syncs=yes when nothing excludes it | Unit | CheckCommandTest |
+| D1-118 | `check` reports winning exclude rule when excluded | Unit | CheckCommandTest |
+| D1-119 | `check` fails for a path outside any registered folder | Unit | CheckCommandTest |
+| D1-120 | `check` fails for a path that does not exist | Unit | CheckCommandTest |
+| D1-121 | `status` reports file and chunk counts | Unit | StatusCommandTest |
+| D1-122 | `status` reports refused name with rename hint | Unit | StatusCommandTest |
+| D1-123 | `status` fails for unknown folder | Unit | StatusCommandTest |
+| D1-124 | `folder exclude` add then list round-trips through the exclude matcher | Unit | FolderExcludeCommandTest |
+| D1-125 | Windows-style pattern is normalized before storage and matching | Unit | FolderExcludeCommandTest |
+| D1-126 | `folder exclude remove` takes a pattern out and the matcher no longer excludes it | Unit | FolderExcludeCommandTest |
+| D1-127 | Removing a pattern that is not there fails | Unit | FolderExcludeCommandTest |
+| D1-128 | Unknown folder fails for all `folder exclude` subcommands | Unit | FolderExcludeCommandTest |
+| D1-129 | `folder list` lists nothing when empty | Unit | FolderListCommandTest |
+| D1-130 | `folder list` lists registered folders sorted by name | Unit | FolderListCommandTest |
+| D1-131 | `folder list --available` is refused without a server | Unit | FolderListCommandTest |
+| D1-132 | `folder add` writes marker and registers it | Unit | FolderAddCommandTest |
+| D1-133 | `folder add --exclude` stores normalized patterns | Unit | FolderAddCommandTest |
+| D1-134 | Rejects path nested inside an existing folder | Unit | FolderAddCommandTest |
+| D1-135 | Rejects path that contains an existing folder | Unit | FolderAddCommandTest |
+| D1-136 | Rejects duplicate name ignoring case | Unit | FolderAddCommandTest |
+| D1-137 | Rejects blank name | Unit | FolderAddCommandTest |
+
+### D1 manual checklist
+
+Run on the user's own machine (what the Linux test containers cannot show); each step gives the command and the expected result. Does not count toward the 50.
+
+| Id | Command | Expected result |
+|---|---|---|
+| D1-M1 | `git clone` the repo fresh (or `git clean -fdx`), then `mvn test` from the root | Clean build; all 137+ cases pass, no leftover `target/` reused |
+| D1-M2 | On Windows, `nodefilesync folder add <name> <path>` on a folder containing `CON.txt` | Folder is added; `status` lists `CON.txt` as a refused name with a rename hint, rest of the folder syncs |
+| D1-M3 | On Windows, create `Report.TXT` and `report.txt` in the same folder, then `nodefilesync check <path>` | Only one survives the case-only clash; `check` on the loser shows the clash and the winner's name |
+| D1-M4 | On Windows, mark a file executable-equivalent (not applicable on NTFS) vs. on Linux, `chmod +x` a file then re-scan | Linux: `status`/manifest shows the executable bit captured; Windows: no crash, bit recorded as off |
+| D1-M5 | Start `nodefilesync run` (or hold the state lock), then run any state-changing command (e.g. `folder add`) from a second terminal | Second command is refused with a clear "busy" message; state unchanged |
+| D1-M6 | Kill the process holding the lock (Ctrl+C or `kill`), then immediately retry the command from D1-M5 | Command succeeds once the lock is released |
+| D1-M7 | Remove read permission from a subfolder (`chmod 000`) and run `folder add` on its parent | The unreadable subtree is reported, not silently skipped or crashed on; rest of the scan completes |
+| D1-M8 | Interrupt the process mid-write to a state file (e.g. `kill -9` during a large `folder add`), then restart and inspect state | Previous state file is intact (atomic write never left a corrupt file); no state lost |
