@@ -9,6 +9,19 @@ message TMetadata {
   int64 version = 2;
   bytes check_sum = 3; // checksum on the all the full folder/data
   repeated TFileMetadata files = 4;
+  // Chunker version this manifest was built with (see
+  // ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion). A manifest with a
+  // different chunker version than the reader's is refused outright (NFILESYNC-7).
+  int32 chunker_version = 5;
+}
+
+// Type of a manifest entry. Every entry (file, directory, symlink) walked from the
+// folder root gets one, including empty directories, so folder structure syncs.
+enum EEntryType {
+  E_ENTRY_TYPE_UNSPECIFIED = 0;
+  E_ENTRY_TYPE_FILE = 1;
+  E_ENTRY_TYPE_DIRECTORY = 2;
+  E_ENTRY_TYPE_SYMLINK = 3;
 }
 
 message TFileMetadata {
@@ -17,11 +30,22 @@ message TFileMetadata {
   string name_with_extension = 3; // should contain name + extension like file.txt
   bytes check_sum = 4; // check sum per file
   repeated TFileChunkMetadata chunks = 5;
+  EEntryType entry_type = 6;
+  int64 size = 7; // bytes; 0 for directories and symlinks
+  // Last modification time, UTC, milliseconds since the Unix epoch.
+  int64 modified_time_millis = 8;
+  bool executable = 9; // POSIX owner-execute bit; kept for symlinks and regular files
+  // Target of a symlink (only set when entry_type == E_ENTRY_TYPE_SYMLINK). Stored
+  // as given by the filesystem; links resolving outside the shared folder root are
+  // skipped entirely and never appear in the manifest.
+  string symlink_target = 10;
 }
 
 message TFileChunkMetadata {
-  string id = 1;
-  bytes check_sum = 2;
+  string id = 1; // chunk id: SHA-256 of the chunk's bytes, hex-encoded
+  bytes check_sum = 2; // raw SHA-256 digest, same hash as `id` decodes to
+  int64 length = 3; // chunk length in bytes; offset within the file is the running
+                     // sum of the preceding chunks' lengths (not stored, to stay compact)
 }
 
 enum ELocalStatus {
