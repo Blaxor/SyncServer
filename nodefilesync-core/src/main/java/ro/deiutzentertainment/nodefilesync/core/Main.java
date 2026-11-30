@@ -1,10 +1,10 @@
-package ro.deiutzentertainment;
+package ro.deiutzentertainment.nodefilesync.core;
 
 import com.google.protobuf.ByteString;
-import ro.deiutzentertainment.file.LocalFileStatusManager;
-import ro.deiutzentertainment.objects.TFileChunkMetadata;
-import ro.deiutzentertainment.objects.TFileMetadata;
-import ro.deiutzentertainment.objects.TMetadata;
+import ro.deiutzentertainment.nodefilesync.core.file.LocalFileStatusManager;
+import ro.deiutzentertainment.nodefilesync.core.objects.TFileChunkMetadata;
+import ro.deiutzentertainment.nodefilesync.core.objects.TFileMetadata;
+import ro.deiutzentertainment.nodefilesync.core.objects.TMetadata;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

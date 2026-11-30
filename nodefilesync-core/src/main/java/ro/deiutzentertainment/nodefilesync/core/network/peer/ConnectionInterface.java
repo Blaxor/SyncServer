@@ -1,8 +1,8 @@
-package ro.deiutzentertainment.network.peer;
+package ro.deiutzentertainment.nodefilesync.core.network.peer;
 
 import ro.deiutzentertainment.generated.proto.TFileChunkMetadata;
 import ro.deiutzentertainment.generated.proto.TRequestChunkData;
-import ro.deiutzentertainment.network.callbacks.ReadChunkCallBack;
+import ro.deiutzentertainment.nodefilesync.core.network.callbacks.ReadChunkCallBack;
 
 import java.io.IOException;
 

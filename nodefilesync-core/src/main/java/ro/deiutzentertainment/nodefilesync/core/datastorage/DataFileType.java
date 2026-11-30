@@ -1,4 +1,4 @@
-package ro.deiutzentertainment.datastorage;
+package ro.deiutzentertainment.nodefilesync.core.datastorage;
 
 import lombok.Getter;
 

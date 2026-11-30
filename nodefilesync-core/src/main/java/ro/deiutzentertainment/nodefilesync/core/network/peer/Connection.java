@@ -1,11 +1,11 @@
-package ro.deiutzentertainment.network.peer;
+package ro.deiutzentertainment.nodefilesync.core.network.peer;
 
 import com.google.protobuf.ByteString;
 import ro.deiutzblaxo.cloud.net.channel.data.objects.PacketData;
 import ro.deiutzblaxo.cloud.net.channel.network.client.CloudClient;
 import ro.deiutzblaxo.cloud.threads.interfaces.CallBack;
 import ro.deiutzentertainment.generated.proto.*;
-import ro.deiutzentertainment.network.callbacks.ReadChunkCallBack;
+import ro.deiutzentertainment.nodefilesync.core.network.callbacks.ReadChunkCallBack;
 
 import java.io.IOException;
 

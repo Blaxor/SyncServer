@@ -1,4 +1,4 @@
-package ro.deiutzentertainment.objects;
+package ro.deiutzentertainment.nodefilesync.core.objects;
 
 import java.util.List;
 

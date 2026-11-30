@@ -1,7 +1,7 @@
-package ro.deiutzentertainment.file;
+package ro.deiutzentertainment.nodefilesync.core.file;
 
-import ro.deiutzentertainment.datastorage.ApplicationDataHelper;
-import ro.deiutzentertainment.datastorage.model.LocalDataModel;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.ApplicationDataHelper;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.model.LocalDataModel;
 import ro.deiutzentertainment.generated.proto.ELocalStatus;
 import ro.deiutzentertainment.generated.proto.TLocalStatus;
 import ro.deiutzentertainment.generated.proto.TMetadata;

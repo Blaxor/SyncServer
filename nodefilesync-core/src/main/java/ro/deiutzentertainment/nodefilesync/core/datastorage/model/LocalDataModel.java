@@ -1,4 +1,4 @@
-package ro.deiutzentertainment.datastorage.model;
+package ro.deiutzentertainment.nodefilesync.core.datastorage.model;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;

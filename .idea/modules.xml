@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/SyncServer.iml" filepath="$PROJECT_DIR$/SyncServer.iml" />
+      <module fileurl="file://$PROJECT_DIR$/NodeFileSync.iml" filepath="$PROJECT_DIR$/NodeFileSync.iml" />
     </modules>
   </component>
 </project>

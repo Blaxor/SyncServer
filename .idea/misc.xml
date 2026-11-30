@@ -4,10 +4,9 @@
   <component name="MavenProjectsManager">
     <option name="originalFiles">
       <list>
-        <option value="$PROJECT_DIR$/SyncGameServer/pom.xml" />
-        <option value="$PROJECT_DIR$/SyncGameClient/pom.xml" />
-        <option value="$PROJECT_DIR$/FileHandler/pom.xml" />
-        <option value="$PROJECT_DIR$/GUIClient/pom.xml" />
+        <option value="$PROJECT_DIR$/pom.xml" />
+        <option value="$PROJECT_DIR$/nodefilesync-core/pom.xml" />
+        <option value="$PROJECT_DIR$/nodefilesync-proto/pom.xml" />
       </list>
     </option>
   </component>

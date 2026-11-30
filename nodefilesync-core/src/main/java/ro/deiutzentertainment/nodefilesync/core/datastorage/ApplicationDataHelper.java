@@ -1,9 +1,9 @@
-package ro.deiutzentertainment.datastorage;
+package ro.deiutzentertainment.nodefilesync.core.datastorage;
 
 import com.google.gson.Gson;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
-import ro.deiutzentertainment.datastorage.model.LocalDataModel;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.model.LocalDataModel;
 
 import java.io.*;
 
