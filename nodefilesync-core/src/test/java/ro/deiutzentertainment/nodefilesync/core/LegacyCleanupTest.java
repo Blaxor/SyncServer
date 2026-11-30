@@ -13,11 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Regression check for NFILESYNC-4 (Remove broken and legacy core code).
- * Verifies the broken/legacy classes named in scope are actually gone, that nothing in the
- * repo still references the Cloud library, its package or the JitPack repository, and that
- * the deleted classes' actual compilation is exercised by the reactor build itself: this
- * module only builds, and this test only runs, once nodefilesync-core compiles cleanly.
+ * Verifies the broken/legacy classes are actually gone, that nothing in the repo still
+ * references the Cloud library, its package or the JitPack repository, and that the deleted
+ * classes' actual compilation is exercised by the reactor build itself: this module only
+ * builds, and this test only runs, once nodefilesync-core compiles cleanly.
  */
 class LegacyCleanupTest {
 

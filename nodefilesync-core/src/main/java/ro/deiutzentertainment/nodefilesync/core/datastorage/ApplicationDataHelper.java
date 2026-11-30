@@ -14,8 +14,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 
 /**
- * NFILESYNC-5 (Local state store): reads and writes the device's client state files, per the v1
- * design (section 3): {@code targets.pb}, {@code folders/<id>/last_synced.pb}, {@code pending.pb}
+ * Reads and writes the device's client state files, per the v1 design (section 3):
+ * {@code targets.pb}, {@code folders/<id>/last_synced.pb}, {@code pending.pb}
  * and {@code index.pb}, under the per-OS state directory ({@link StateDirectory}).
  *
  * <p>Replaces the previous Gson/JSON {@code LocalDataModel} persistence (kept on disk as a single

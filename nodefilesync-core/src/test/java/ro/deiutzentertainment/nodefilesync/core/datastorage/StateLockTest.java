@@ -21,10 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * NFILESYNC-5: covers the v1 design's "One writer" rule (section 5) -- a second process (or
- * thread) cannot take the lock while it is held, a busy lock makes the caller wait up to 30
- * seconds and then fail without changing anything, and the lock is released when the holding
- * process dies.
+ * Covers the "one writer" rule: a second process (or thread) cannot take the lock while it is
+ * held, a busy lock makes the caller wait up to 30 seconds and then fail without changing
+ * anything, and the lock is released when the holding process dies.
  */
 class StateLockTest {
 

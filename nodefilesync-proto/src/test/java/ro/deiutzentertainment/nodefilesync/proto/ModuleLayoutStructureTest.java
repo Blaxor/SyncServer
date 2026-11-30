@@ -14,11 +14,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Structural regression check for NFILESYNC-2 (Maven multi-module layout and rename).
- * This runs from {@code nodefilesync-core}'s sibling module, which has no production
- * sources yet, so it stays runnable via {@code mvn test} even while nodefilesync-core
- * does not fully compile (compilation is fixed in NFILESYNC-3/-4). It only checks the
- * module layout, naming and pom structure described in the Jira scope, not behaviour.
+ * Checks the Maven multi-module layout, naming and pom structure, not behaviour. This runs
+ * from {@code nodefilesync-core}'s sibling module, which has no production sources yet, so it
+ * stays runnable via {@code mvn test} even while nodefilesync-core does not fully compile.
  */
 class ModuleLayoutStructureTest {
 

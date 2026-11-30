@@ -18,7 +18,7 @@ import java.util.concurrent.Callable;
 /**
  * {@code check <path>}: says whether a file inside a registered folder would sync, which
  * exclude pattern decided that (the "winning" rule, per {@code .gitignore} last-match-wins
- * semantics), and the case mode used to match it (NFILESYNC-26 scope).
+ * semantics), and the case mode used to match it.
  */
 @Command(name = "check", description = "Shows whether a path syncs, the winning exclude rule and the case mode.")
 public final class CheckCommand implements Callable<Integer> {

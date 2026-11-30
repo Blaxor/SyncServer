@@ -21,7 +21,7 @@ import java.util.concurrent.Callable;
 
 /**
  * {@code status <name>}: a local-only scan of one registered folder, without a network --
- * files, chunks, skipped links and refused names with a rename hint (NFILESYNC-26 scope).
+ * files, chunks, skipped links and refused names with a rename hint.
  */
 @Command(name = "status", description = "Shows a local scan of a folder: files, chunks, skipped links, refused names.")
 public final class StatusCommand implements Callable<Integer> {

@@ -56,9 +56,8 @@ class FastCdcChunkerTest {
 
     @Test
     void insertingBytesInALargeFileChangesOnlyNearbyChunks() {
-        // This is the design doc's done-criterion for NFILESYNC-7: content-defined chunking
-        // must localize the effect of an edit to the chunks touching it, unlike fixed-size
-        // chunking where every following boundary shifts.
+        // Content-defined chunking must localize the effect of an edit to the chunks
+        // touching it, unlike fixed-size chunking where every following boundary shifts.
         byte[] original = randomBytes(20 * 1024 * 1024, 42);
         FastCdcChunker chunker = new FastCdcChunker(ChunkerVersion.V1);
         List<Chunk> before = chunker.chunk(original);

@@ -6,11 +6,11 @@ import java.util.Optional;
 /**
  * Registers and looks up a device's {@link FolderRecord}s.
  *
- * <p>This is a storage-agnostic interface on purpose: NFILESYNC-5 (running in parallel) owns the
- * real persistence mechanism (protobuf files, atomic writes, per-OS state dir locking). Whatever
- * backs this interface is responsible for persisting/loading the registry; this task only
- * defines the folder record model, exclude matching, and path-conflict / marker-file logic, which
- * are independent of how the records are stored.
+ * <p>This is a storage-agnostic interface on purpose: a separate component owns the real
+ * persistence mechanism (protobuf files, atomic writes, per-OS state dir locking). Whatever
+ * backs this interface is responsible for persisting/loading the registry; the folder record
+ * model, exclude matching, and path-conflict / marker-file logic are independent of how the
+ * records are stored.
  */
 public interface FolderRegistry {
 

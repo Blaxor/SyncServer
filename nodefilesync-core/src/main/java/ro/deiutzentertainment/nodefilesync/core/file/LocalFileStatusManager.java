@@ -13,7 +13,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * NFILESYNC-5 (Local state store): per-folder record of what this device last synced
+ * Per-folder record of what this device last synced
  * ({@code folders/<id>/last_synced.pb}: path, size, mtime, hash -- v1 design, section 3).
  *
  * <p>Reworked from the previous version, which had two bugs: the in-memory map was keyed by the

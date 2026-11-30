@@ -4,8 +4,8 @@ package ro.deiutzentertainment.nodefilesync.core.chunk;
  * A chunker version fixes the FastCDC size limits a manifest was built with. The manifest
  * records the version (see {@code TMetadata.chunker_version}); a reader that does not
  * recognise, or does not match, the version a manifest was built with refuses it outright
- * (NFILESYNC-7 scope) rather than guessing at compatible boundaries. Changing the version
- * re-transfers every file, by design (design doc §3).
+ * rather than guessing at compatible boundaries. Changing the version re-transfers every
+ * file, by design (design doc §3).
  *
  * <p><b>Placeholder defaults (2026-11-30):</b> {@link #V1} picks sizes for typical game-save
  * files (low-single-digit MB to tens of MB per file, per the design doc's example use case),

@@ -21,11 +21,11 @@ import java.util.Optional;
  * A {@link FolderRegistry} backed by a single JSON file, so CLI invocations (separate JVMs) see
  * folders registered by an earlier invocation.
  *
- * <p>This is a stop-gap: NFILESYNC-5's protobuf state files ({@code targets.pb} etc., see
+ * <p>This is a stop-gap: the protobuf state files ({@code targets.pb} etc., see
  * {@link ro.deiutzentertainment.nodefilesync.core.datastorage.ApplicationDataHelper}) do not yet
  * have a message for the new {@link FolderRecord} model, and wiring the folder registry into that
- * store is out of this task's scope (NFILESYNC-26, CLI commands). Swap this out once that lands.
- * Writes are not atomic/lock-guarded the way NFILESYNC-5's store is; fine for the single-command,
+ * store is not done yet. Swap this out once that lands.
+ * Writes are not atomic/lock-guarded the way the protobuf store is; fine for the single-command,
  * non-concurrent CLI use this currently serves.
  */
 public final class JsonFileFolderRegistry implements FolderRegistry {

@@ -14,12 +14,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Regression check for NFILESYNC-3 (Protobuf code generation in Maven).
- *
  * Confirms that `mvn test` alone (no buf, no generate.ps1) produces the expected generated
  * classes, in the expected package, one class per message/enum (java_multiple_files), and that
- * the Maven wiring (pom.xml, removed buf codegen files, nodefilesync-core's dependency) matches
- * the Jira scope.
+ * the Maven wiring (pom.xml, removed buf codegen files, nodefilesync-core's dependency) is correct.
  */
 class ProtobufCodegenTest {
 

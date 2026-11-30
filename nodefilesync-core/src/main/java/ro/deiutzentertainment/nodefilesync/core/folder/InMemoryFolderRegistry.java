@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Minimal in-memory {@link FolderRegistry}, used as a stand-in until NFILESYNC-5's persistence
+ * Minimal in-memory {@link FolderRegistry}, used as a stand-in until a real persistence
  * layer is available (see the interface's javadoc). Holds no state across process restarts.
  */
 public final class InMemoryFolderRegistry implements FolderRegistry {

@@ -5,10 +5,9 @@ import picocli.CommandLine.Command;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderCommand;
 
 /**
- * {@code nodefilesync <command>} entry point. NFILESYNC-26 wires up exactly what its ticket
- * asks for: the {@code folder} group (add/list/exclude) plus top-level {@code check} and
- * {@code status}. {@code admin}, {@code enroll}, {@code access}, {@code sync} and the rest land
- * with their own deliverables.
+ * {@code nodefilesync <command>} entry point. Wires up the {@code folder} group
+ * (add/list/exclude) plus top-level {@code check} and {@code status}. {@code admin},
+ * {@code enroll}, {@code access}, {@code sync} and the rest land with their own deliverables.
  */
 @Command(name = "nodefilesync",
         mixinStandardHelpOptions = true,
