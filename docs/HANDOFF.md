@@ -4,7 +4,7 @@ Branch: `feature/generalized-sync` (off `master`). Remote: `Blaxor/SyncServer`.
 
 ## State
 - **D1 (clean build, local folder scan) is done. In Review By Human.** D2-D9 not started.
-- Modules: `nodefilesync-parent` (root), `nodefilesync-proto`, `nodefilesync-core`, `nodefilesync-agent` (CLI: `folder add/list/exclude`, `check`, `status`).
+- Modules: `nodefilesync-parent` (root), `nodefilesync-proto`, `nodefilesync-core`, `nodefilesync-client-cli` (CLI: `folder add/list/exclude`, `check`, `status`).
 - 166 automated tests, 0 failures. Cumulative regression suite catalogued in `docs/TEST-PLAN.md` as D1-001..D1-137, plus manual checklist D1-M1..D1-M8 (command + expected result per step).
 - Commits on `feature/generalized-sync`: `b473b72`(-3) `b95a69c`(-4) `6592005`(-5) `c8fa24d`(-6) `11ac5e0`(-7) `c537dc5`+`24703bb`(-26) `c6700b8`(-27), on top of `-2`'s module-layout commits. Not pushed.
 - Documents (this is the order to read them):
@@ -42,4 +42,4 @@ D2 (control channel for server `admin` commands) is the next deliverable, blocke
 - During the review, several sub-agents made stray calls to session-control and messaging tools with placeholder IDs. All were rejected or cancelled. Restrict those tools if the review skill is run again.
 
 ## Code today
-D1 landed: `FileHandler`/`data-schema-definition` renamed and repackaged into `nodefilesync-core`/`nodefilesync-proto`; the non-compiling legacy `Main.java` and other dead classes are deleted; new `nodefilesync-agent` module added for the CLI. Full reactor builds and tests clean (166 tests).
+D1 landed: `FileHandler`/`data-schema-definition` renamed and repackaged into `nodefilesync-core`/`nodefilesync-proto`; the non-compiling legacy `Main.java` and other dead classes are deleted; new `nodefilesync-client-cli` module added for the CLI. Full reactor builds and tests clean (166 tests).

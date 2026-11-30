@@ -14,6 +14,6 @@ Maven multi-module project, Java 25, groupId `ro.deiutzentertainment.nodefilesyn
 - `nodefilesync-proto` — protobuf schema definitions (renamed from the old pre-rewrite schema folder);
   codegen wiring lands in a later task.
 
-`nodefilesync-coordinator` (server) and `nodefilesync-agent` (client) modules are added in later deliverables.
+`nodefilesync-server-core` (server) and `nodefilesync-client-cli` (client) modules are added in later deliverables.
 
 Jira project: `NFILESYNC` (one epic per deliverable: `NFILESYNC-1`, `NFILESYNC-18` to `-25`). Design: `docs/superpowers/specs/2026-11-29-nodefilesync-v1-design.md`.

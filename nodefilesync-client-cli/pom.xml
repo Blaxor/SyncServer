@@ -11,7 +11,7 @@
         <relativePath>..</relativePath>
     </parent>
 
-    <artifactId>nodefilesync-agent</artifactId>
+    <artifactId>nodefilesync-client-cli</artifactId>
 
     <dependencies>
         <dependency>

@@ -283,7 +283,8 @@ Server-only management commands are under `admin`; shared folders are called `fo
 ## 9. Build
 
 - Java 25, Maven, JUnit 5, grpc-java, picocli. groupId `ro.deiutzentertainment.nodefilesync`; the user renames the GitHub repository.
-- Modules: `nodefilesync-proto`, `nodefilesync-core`, `nodefilesync-coordinator`, `nodefilesync-agent`; root `nodefilesync-parent`.
+- Modules: `nodefilesync-proto`, `nodefilesync-core`, `nodefilesync-server-core` (planned), `nodefilesync-client-cli`; root `nodefilesync-parent`.
+  Naming: `nodefilesync-<side>-<kind>` (`<side>` = `client`/`server`, omitted for shared modules like `nodefilesync-core`/`nodefilesync-proto`; `<kind>` = `core`/`cli`/`gui`/...). See the module naming review (`docs/reviews/2026-11-30-module-naming/report.md`) for the full rationale.
 - `com.github.Blaxor:Cloud` and the broken legacy code are removed.
 - No JDK in the agent environment: tests run in `maven:3.9.9-eclipse-temurin-25` (pull awaits approval).
 - V2/V3 (after the core sync logic and CLI are done): add a GUI, likely a web page, on top of the same core/coordinator logic. Module naming must account for this from V1 onward — see the module naming convention review.
