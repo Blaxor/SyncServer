@@ -29,21 +29,22 @@
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java</artifactId>
         </dependency>
-        <!--
-            Legacy dependency from the pre-rewrite codebase. Design doc section 9 calls for
-            removing it along with the rest of the broken legacy code; that cleanup happens as part of
-            getting nodefilesync-core to compile (NFILESYNC-3/-4), not in this module-layout task.
-        -->
-        <dependency>
-            <groupId>com.github.Blaxor</groupId>
-            <artifactId>Cloud</artifactId>
-            <version>1.3.2.6</version>
-            <scope>compile</scope>
-        </dependency>
         <!-- Source: https://mvnrepository.com/artifact/com.google.code.gson/gson -->
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
+        </dependency>
+        <!-- Needed for Lombok's @Slf4j annotation (used by ApplicationDataHelper): the generated
+             code references org.slf4j.Logger/LoggerFactory, which Lombok does not bring in itself. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+        </dependency>
+        <!-- Minimal runtime binding so @Slf4j logging actually prints instead of a "no binding" warning. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <scope>runtime</scope>
         </dependency>
     </dependencies>
 </project>

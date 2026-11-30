@@ -2,9 +2,9 @@ package ro.deiutzentertainment.nodefilesync.core.file;
 
 import ro.deiutzentertainment.nodefilesync.core.datastorage.ApplicationDataHelper;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.model.LocalDataModel;
-import ro.deiutzentertainment.generated.proto.ELocalStatus;
-import ro.deiutzentertainment.generated.proto.TLocalStatus;
-import ro.deiutzentertainment.generated.proto.TMetadata;
+import ro.deiutzentertainment.nodefilesync.proto.ELocalStatus;
+import ro.deiutzentertainment.nodefilesync.proto.TLocalStatus;
+import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 
 import java.util.ArrayList;
 import java.util.HashMap;

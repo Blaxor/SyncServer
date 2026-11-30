@@ -3,7 +3,7 @@ package ro.deiutzentertainment.nodefilesync.core.datastorage.model;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import ro.deiutzentertainment.generated.proto.TLocalStatus;
+import ro.deiutzentertainment.nodefilesync.proto.TLocalStatus;
 
 import java.util.List;
 
