@@ -282,10 +282,10 @@ Server-only management commands are under `admin`; shared folders are called `fo
 
 ## 9. Build
 
-- Java 17, Maven, JUnit 5, grpc-java, picocli. groupId `ro.deiutzentertainment.nodefilesync`; the user renames the GitHub repository.
+- Java 25, Maven, JUnit 5, grpc-java, picocli. groupId `ro.deiutzentertainment.nodefilesync`; the user renames the GitHub repository.
 - Modules: `nodefilesync-proto`, `nodefilesync-core`, `nodefilesync-coordinator`, `nodefilesync-agent`; root `nodefilesync-parent`.
 - `com.github.Blaxor:Cloud` and the broken legacy code are removed.
-- No JDK in the agent environment: tests run in `maven:3.9-eclipse-temurin-17` (pull awaits approval).
+- No JDK in the agent environment: tests run in `maven:3.9.9-eclipse-temurin-25` (pull awaits approval).
 
 ## 10. Delivery plan
 

@@ -58,7 +58,7 @@ Built on the shared `com.github.Blaxor:Cloud:1.3.2.6` library (via JitPack) plus
 
 ## 3. Build / tooling notes
 
-- **Java 17** across all Maven modules.
+- **Java 25** across all Maven modules.
 - `FileHandler` and `data-schema-definition` use groupId `ro.deiutzentertainment` (the `deiutzentartainment` → `deiutzentertainment` rename has been completed as part of the `feature/generalized-sync` checkpoint).
 - **Shared private dependency**: `com.github.Blaxor:Cloud` (via JitPack) provides the `CloudClient`/gateway abstraction, YAML config helpers, and zip/file-transfer utilities, used by `FileHandler` at `1.3.2.6`.
 - The proto schema is managed with `buf` and generates Java sources remotely; it is **not currently wired as a Maven module/dependency** into any Java module's `pom.xml` — see the build-gap note in §2.1.

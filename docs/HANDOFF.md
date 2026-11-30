@@ -28,7 +28,7 @@ Branch: `feature/generalized-sync` (off `master`). Remote: `Blaxor/SyncServer`.
   7. Small: no `folder remove` before D4; D3 does not say whether a locally deleted file returns; `recover accept` missing from the command table; `-13` lacks a blocker link on `-12`; "every enrolled device has full access until D7" only implied.
 - Commit and push: only when the user asks.
 - Build questions: design doc section 11.
-- Images to pull before D1 (needs approval): `maven:3.9.9-eclipse-temurin-17`, `eclipse-temurin:17-jre`.
+- Images to pull before D1 (approved 2026-11-30): `maven:3.9.9-eclipse-temurin-25`, `eclipse-temurin:25-jre`. Build switched from Java 17 to Java 25 at the user's request (2026-11-30); design doc and ARCHITECTURE.md updated.
 
 ## Next
 Start prompt for the build session: `docs/START-PROMPT.md`.
