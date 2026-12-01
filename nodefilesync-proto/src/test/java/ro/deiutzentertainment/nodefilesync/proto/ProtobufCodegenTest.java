@@ -27,28 +27,28 @@ class ProtobufCodegenTest {
     // --- generated classes exist, in the right package, with java_multiple_files (no outer wrapper class) ---
 
     @Test
-    void requestResponseDataClassesAreGenerated() {
-        TRequestChunkData request = TRequestChunkData.newBuilder()
-                .setMetadataId("m1")
-                .setFileId("f1")
-                .setChunkId("c1")
+    void syncServiceRequestHeaderClassIsGenerated() {
+        TRequestHeader header = TRequestHeader.newBuilder()
+                .setDeviceId("d1")
+                .setDeviceSecret("s1")
+                .setDeviceTimeMillis(1234L)
+                .setProtocolVersion(1)
                 .build();
-        assertEquals("m1", request.getMetadataId());
-        assertEquals("f1", request.getFileId());
-        assertEquals("c1", request.getChunkId());
-
-        TResponseChunkData response = TResponseChunkData.newBuilder()
-                .setMetadata(request)
-                .build();
-        assertEquals(request, response.getMetadata());
+        assertEquals("d1", header.getDeviceId());
+        assertEquals(1234L, header.getDeviceTimeMillis());
+        assertEquals(1, header.getProtocolVersion());
     }
 
     @Test
-    void enumerationClassIsGenerated() {
-        assertEquals(0, EOperationType.E_OPERATION_TYPE_UNSPECIFIED.getNumber());
-        assertEquals(1, EOperationType.E_OPERATION_TYPE_READ_CHUNK.getNumber());
-        assertEquals(2, EOperationType.E_OPERATION_TYPE_WRITE_CHUNK.getNumber());
-        assertEquals(3, EOperationType.E_OPERATION_TYPE_GET_AVAILABLE_DATA.getNumber());
+    void syncServiceGrpcStubClassIsGenerated() {
+        assertEquals("sync.v1.SyncService", SyncServiceGrpc.SERVICE_NAME);
+    }
+
+    @Test
+    void replacedDtoMessagesAreRemoved() {
+        assertFalse(Files.exists(MODULE_ROOT.resolve("schema/dto")),
+                "schema/dto (TRequestChunkData/TResponseChunkData/EOperationType) must be removed; "
+                        + "replaced by the sync.v1 SyncService messages and RPCs");
     }
 
     @Test
@@ -98,7 +98,7 @@ class ProtobufCodegenTest {
         // java_multiple_files=true means each type is its own top-level class in java_package,
         // not nested inside an Outer class named after the .proto file.
         for (Class<? extends GeneratedMessageV3> type : new Class[] {
-                TRequestChunkData.class, TResponseChunkData.class,
+                TRequestHeader.class, TEnrollRequest.class, TEnrollResponse.class,
                 TMetadata.class, TFileMetadata.class, TFileChunkMetadata.class,
                 TLocalStatus.class
         }) {
