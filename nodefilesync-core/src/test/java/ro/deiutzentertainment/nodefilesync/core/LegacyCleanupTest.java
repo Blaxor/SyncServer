@@ -76,7 +76,7 @@ class LegacyCleanupTest {
     @Test
     void noSourceOrBuildFileReferencesTheCloudLibraryPackage() throws IOException {
         // The real Cloud library package, as actually imported in the deleted code
-        // (ro.deiutzblaxo.cloud) -- verified against the Jira text's ro.deiutzblaxo.cloud.
+        // (ro.deiutzblaxo.cloud).
         String staleTerm = "deiutzblaxo";
         try (Stream<Path> files = Files.walk(REPO_ROOT)) {
             for (Path file : files

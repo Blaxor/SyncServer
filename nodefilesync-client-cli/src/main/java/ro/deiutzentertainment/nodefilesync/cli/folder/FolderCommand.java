@@ -4,8 +4,9 @@ import picocli.CommandLine.Command;
 
 /**
  * {@code folder}: the shared-folder command group. Holds {@code add}, {@code list},
- * {@code exclude} ({@code remove}/{@code pause}/{@code resume}/{@code join}/{@code delay}
- * need the network/sync layer and are not implemented here).
+ * {@code exclude}. {@code remove}/{@code pause}/{@code resume}/{@code join}/{@code delay}
+ * are not implemented here: some need the network/sync layer, others are simply out of
+ * scope for this module so far.
  */
 @Command(name = "folder",
         description = "Manages shared folders on this device.",
