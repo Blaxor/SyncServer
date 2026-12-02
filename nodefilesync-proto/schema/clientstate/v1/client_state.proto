@@ -1,0 +1,60 @@
+syntax = "proto3";
+package clientstate.v1;
+
+option java_package = "ro.deiutzentertainment.nodefilesync.proto";
+option java_multiple_files = true;
+
+// NFILESYNC-5 (Local state store): the client-side state files named in the v1 design, section 3
+// ("State, outside synced folders"): targets.pb, folders/<id>/last_synced.pb, pending.pb, index.pb.
+// None of the existing generated types (TMetadata/TFileMetadata/TLocalStatus, from NFILESYNC-3's
+// chunk-oriented schema) model these per-file (path, size, mtime, hash) records or the folder
+// registry/pending-operation records, so these are new, minimal messages rather than a reuse of
+// the existing ones. See the NFILESYNC-5 Jira comment for the full reasoning.
+
+// targets.pb: the folders this device knows about and where they live locally.
+message TTarget {
+  string folder_id = 1;
+  string local_path = 2;
+}
+
+message TTargets {
+  repeated TTarget targets = 1;
+}
+
+// folders/<id>/last_synced.pb: per synced file, what this device last synced.
+message TSyncedFile {
+  string path = 1;
+  int64 size = 2;
+  int64 mtime_millis = 3;
+  bytes hash = 4;
+}
+
+message TLastSynced {
+  string folder_id = 1;
+  repeated TSyncedFile files = 2;
+}
+
+// pending.pb: operations queued but not yet applied.
+message TPendingOperation {
+  string folder_id = 1;
+  string path = 2;
+  string operation = 3;
+  int64 queued_at_millis = 4;
+}
+
+message TPendingState {
+  repeated TPendingOperation operations = 1;
+}
+
+// index.pb: this device's cached view of its own on-disk state.
+message TIndexEntry {
+  string folder_id = 1;
+  string path = 2;
+  int64 size = 3;
+  int64 mtime_millis = 4;
+  bytes hash = 5;
+}
+
+message TIndexState {
+  repeated TIndexEntry entries = 1;
+}

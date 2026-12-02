@@ -4,14 +4,13 @@
   <component name="MavenProjectsManager">
     <option name="originalFiles">
       <list>
-        <option value="$PROJECT_DIR$/SyncGameServer/pom.xml" />
-        <option value="$PROJECT_DIR$/SyncGameClient/pom.xml" />
-        <option value="$PROJECT_DIR$/FileHandler/pom.xml" />
-        <option value="$PROJECT_DIR$/GUIClient/pom.xml" />
+        <option value="$PROJECT_DIR$/pom.xml" />
+        <option value="$PROJECT_DIR$/nodefilesync-core/pom.xml" />
+        <option value="$PROJECT_DIR$/nodefilesync-proto/pom.xml" />
       </list>
     </option>
   </component>
-  <component name="ProjectRootManager" version="2" languageLevel="JDK_17_PREVIEW" project-jdk-name="corretto-17" project-jdk-type="JavaSDK">
+  <component name="ProjectRootManager" version="2" languageLevel="JDK_25" project-jdk-name="temurin-25" project-jdk-type="JavaSDK">
     <output url="file://$PROJECT_DIR$/out" />
   </component>
 </project>

@@ -1,0 +1,97 @@
+# NodeFileSync command manual — updated 2026-11-30
+
+Companion to `2026-11-29-nodefilesync-v1-design.md`. All output is illustrative.
+Naming: `admin ...` is management, run on the server only. Shared folders are always `folder`. `<x>` is required, `[x]` optional.
+
+## admin (server only)
+
+Run inside the container: `docker compose exec nodefilesync nodefilesync admin <command>`.
+
+| Command | What it does |
+|---|---|
+| `admin start --files <root> --state <dir> --listen <address:port>` | starts the server; normally run by the container |
+| `admin token create` | one-time enrollment token with an expiry |
+| `... --allow <folder>[:write]` | grants folder access at enrollment, read-only unless `:write`; repeatable |
+| `... --can-create` | the device may create shared folders |
+| `... --quota <size>` | limit on the current file sizes of the folders the device creates, e.g. `10GB`; a warning is printed if `--can-create` is given without it |
+| `... --retention <days>` | removes the device after this many days unseen (default 30, minimum 1) |
+| `... --replaces <device>` | the new device takes this name and the old entry is retired; fails if the device does not exist |
+| `admin token list` / `admin token revoke <id>` | shows (with any `--replaces` target) or cancels unused tokens |
+| `admin device list` | devices, trust, folders, last seen, retention, clock offset; flags upcoming removal and trusted devices on default retention |
+| `admin device trust <device>` / `untrust <device>` | all folders, and may approve access requests |
+| `admin device remove <device>` | retires a device; its files are untouched |
+| `admin device retention <device> <days>` | changes retention (1 day = 86,400 s unseen); 999999 is effectively never |
+| `admin device quota <device> <size\|none>` | changes the limit |
+| `admin device allow-create <device> <on\|off>` | changes the create privilege |
+| `admin folder location <name> [path]` | shows, or sets and moves, where the server stores a folder; destination empty, with enough free space, under the files mount or a mountpoint, and not inside or containing the current path |
+| `admin folder unshare <name>` | ends sharing on all devices; **all files stay**; asks first |
+| `admin webhook set <url>` / `off` / `test` | where alerts are posted (nice to have, built last) |
+| `admin recover` | on a new server with empty volumes: prints a recovery code and the node name |
+| `recover accept <server:port> --code <code>` | run on the chosen trusted device (not on the server): shows the folders, asks to confirm, rebuilds the server from it |
+
+## Device setup
+
+| Command | What it does |
+|---|---|
+| `enroll <server:port> --token <token> --name <device>` | registers this device; names are unique ignoring case, 1-63 characters; a taken name fails without spending the token |
+| `install` / `uninstall` | adds or removes automatic start |
+| `run` / `stop` | runs the agent in the foreground, or stops it |
+
+## folder
+
+| Command | What it does |
+|---|---|
+| `folder add <path> --name <name>` | shares a folder for the first time; may contain files |
+| `folder join <name> <path>` | joins a shared folder; the path must be empty |
+| `... --exclude <pattern>` / `--exclude-file <file>` | on `add` and `join`: excluded from the first sync |
+| `folder list` / `folder list --available` | folders here, or folders you can see on the server |
+| `folder exclude <name> list` / `add <pattern>` / `remove <pattern>` | manages this device's excludes (gitignore rules; `\` is stored as `/`); refused on the server, as are `--exclude` options there |
+| `folder delay <name> <seconds>` | quiet time before a changed file is sent (default 5) |
+| `folder pause <name>` / `folder resume <name>` | stops for now, or catches up |
+| `folder remove <name>` | this device leaves; **deletes its copy**, excluded files included, when folder and marker are present, otherwise only leaves; asks first; changed files are kept and listed, rerun to finish |
+| `... --keep-files` / `--yes` / `--force` | keeps files / no question / works with the server unreachable (skips the "all changes sent" and "server has every file" checks), may lose unsent changes |
+
+## access (trusted devices and server; `request` for others)
+
+| Command | What it does |
+|---|---|
+| `access request <folder> --reason <text>` | asks for access (reason up to 200 characters; requests do not expire) |
+| `access list` | pending requests (count per device) and current access |
+| `access approve <request> [--write]` / `access deny <request>` | answers; read-only unless `--write` |
+| `access grant <device> <folder> [--write]` | access without a request |
+| `access revoke <device> <folder>` | ends access; copied files remain |
+
+## Daily use
+
+| Command | What it does |
+|---|---|
+| `sync [name]` | syncs now, with progress |
+| `status [name]` | state, alerts, waiting and failed files |
+| `status --deleted` | deletion notes still waiting, and the devices they wait for |
+| `check <path>` | whether a file syncs, which rule excludes it, and the case mode used |
+| `logs` | recent activity, including what was deleted and by which device |
+| `--help` / `version` | help and version |
+
+Commands exit with 0 on success and non-zero on failure. A command waits up to 30 seconds if another one holds the state; `enroll`, `run` and `admin start` are refused while an agent is running.
+
+## Walkthrough
+
+```
+server$ nodefilesync admin token create
+
+pc$     nodefilesync enroll <server:port> --token <token> --name pc
+pc$     nodefilesync install
+server$ nodefilesync admin device trust pc
+server$ nodefilesync admin device retention pc 999999
+pc$     nodefilesync folder add "D:\Saves\game" --name game-saves
+
+server$ nodefilesync admin token create
+laptop$ nodefilesync enroll <server:port> --token <token> --name laptop
+laptop$ nodefilesync install
+server$ nodefilesync admin device trust laptop
+laptop$ nodefilesync folder join game-saves ~/saves/game
+```
+
+## Not available in v1
+
+History, trash, restoring files, approval of deletions.
