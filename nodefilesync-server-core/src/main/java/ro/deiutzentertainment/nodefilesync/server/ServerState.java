@@ -1,0 +1,149 @@
+package ro.deiutzentertainment.nodefilesync.server;
+
+import com.google.protobuf.InvalidProtocolBufferException;
+import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+import ro.deiutzentertainment.nodefilesync.proto.TFolderDevices;
+import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
+import ro.deiutzentertainment.nodefilesync.proto.TMoveJournal;
+import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
+import ro.deiutzentertainment.nodefilesync.proto.TServerFolders;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The server's state folder: {@code folders.pb}, {@code move-journal.pb} and, per share,
+ * {@code folders/<id>/manifest.pb}, {@code index.pb} and {@code devices.pb}. Every write is atomic.
+ */
+public final class ServerState {
+
+    private final Path root;
+
+    public ServerState(Path root) {
+        this.root = root.toAbsolutePath().normalize();
+    }
+
+    public Path root() {
+        return root;
+    }
+
+    public synchronized List<TServerFolder> folders() {
+        return readFolders().getFoldersList();
+    }
+
+    public synchronized Optional<TServerFolder> folder(String folderId) {
+        return readFolders().getFoldersList().stream().filter(f -> f.getFolderId().equals(folderId)).findFirst();
+    }
+
+    /** Adds the folder, or replaces the one with the same id. */
+    public synchronized void putFolder(TServerFolder folder) {
+        TServerFolders.Builder b = TServerFolders.newBuilder();
+        boolean replaced = false;
+        for (TServerFolder f : readFolders().getFoldersList()) {
+            if (f.getFolderId().equals(folder.getFolderId())) {
+                b.addFolders(folder);
+                replaced = true;
+            } else {
+                b.addFolders(f);
+            }
+        }
+        if (!replaced) {
+            b.addFolders(folder);
+        }
+        write(root.resolve("folders.pb"), b.build().toByteArray());
+    }
+
+    /** The folder's manifest; version 0 with no entries if none was stored yet. */
+    public synchronized TMetadata manifest(String folderId) {
+        byte[] bytes = read(folderDir(folderId).resolve("manifest.pb"));
+        if (bytes.length == 0) {
+            return TMetadata.newBuilder().setId(folderId).setVersion(0)
+                    .setChunkerVersion(ChunkerVersion.current().id()).build();
+        }
+        return parse(() -> TMetadata.parseFrom(bytes));
+    }
+
+    public synchronized void putManifest(String folderId, TMetadata manifest) {
+        write(folderDir(folderId).resolve("manifest.pb"), manifest.toByteArray());
+    }
+
+    public synchronized TFolderDevices devices(String folderId) {
+        byte[] bytes = read(folderDir(folderId).resolve("devices.pb"));
+        return parse(() -> TFolderDevices.parseFrom(bytes));
+    }
+
+    public synchronized void putDevices(String folderId, TFolderDevices devices) {
+        write(folderDir(folderId).resolve("devices.pb"), devices.toByteArray());
+    }
+
+    /** Where the folder's index cache lives; see {@link ServerIndex}. */
+    public Path indexFile(String folderId) {
+        return folderDir(folderId).resolve("index.pb");
+    }
+
+    public synchronized Optional<TMoveJournal> moveJournal() {
+        byte[] bytes = read(root.resolve("move-journal.pb"));
+        if (bytes.length == 0) {
+            return Optional.empty();
+        }
+        return Optional.of(parse(() -> TMoveJournal.parseFrom(bytes)));
+    }
+
+    public synchronized void putMoveJournal(TMoveJournal journal) {
+        write(root.resolve("move-journal.pb"), journal.toByteArray());
+    }
+
+    public synchronized void clearMoveJournal() {
+        try {
+            Files.deleteIfExists(root.resolve("move-journal.pb"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private Path folderDir(String folderId) {
+        Path dir = root.resolve("folders").resolve(folderId).normalize();
+        if (!dir.getParent().equals(root.resolve("folders"))) {
+            throw new IllegalArgumentException("invalid folder id: " + folderId);
+        }
+        return dir;
+    }
+
+    private TServerFolders readFolders() {
+        byte[] bytes = read(root.resolve("folders.pb"));
+        return parse(() -> TServerFolders.parseFrom(bytes));
+    }
+
+    private static byte[] read(Path p) {
+        try {
+            return AtomicFiles.readOrEmpty(p);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void write(Path p, byte[] content) {
+        try {
+            AtomicFiles.writeAtomic(p, content);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private interface Parser<T> {
+        T parse() throws InvalidProtocolBufferException;
+    }
+
+    private static <T> T parse(Parser<T> parser) {
+        try {
+            return parser.parse();
+        } catch (InvalidProtocolBufferException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

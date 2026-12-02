@@ -1,0 +1,93 @@
+package ro.deiutzentertainment.nodefilesync.server;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ShareJoinerTest {
+
+    @TempDir
+    Path tmp;
+
+    private Path files;
+    private ServerState state;
+    private AlertLog alerts;
+    private ShareJoiner joiner;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        files = Files.createDirectories(tmp.resolve("files"));
+        state = new ServerState(tmp.resolve("state"));
+        alerts = new AlertLog();
+        joiner = new ShareJoiner(state, new ServerFolderPathRules(files, tmp.resolve("state"), Set.of()), alerts);
+    }
+
+    @Test
+    void newShareIsJoinedIntoAnEmptyFolderUnderTheRoot() throws IOException {
+        JoinResult r = joiner.join("GameSaves", "pc");
+        assertNull(r.refusal());
+        Path folder = files.resolve("GameSaves");
+        assertTrue(Files.isDirectory(folder));
+        assertEquals(r.folderId(), FolderMarkerFile.read(folder).orElseThrow());
+        assertEquals(folder.toString(), state.folder(r.folderId()).orElseThrow().getPath());
+        assertEquals(0, state.manifest(r.folderId()).getVersion());
+    }
+
+    @Test
+    void existingEmptyFolderIsJoined() throws IOException {
+        Files.createDirectories(files.resolve("GameSaves"));
+        assertNull(joiner.join("GameSaves", "pc").refusal());
+    }
+
+    @Test
+    void nonEmptyFolderRefusesTheShareTellsTheDeviceAndRaisesAnAlert() throws IOException {
+        Files.createDirectories(files.resolve("GameSaves"));
+        Files.writeString(files.resolve("GameSaves/left-over.txt"), "kept by unshare");
+        JoinResult r = joiner.join("GameSaves", "pc");
+        assertNotNull(r.refusal());
+        assertTrue(state.folders().isEmpty());
+        assertEquals(1, alerts.list().size());
+        assertTrue(alerts.list().getFirst().message().contains("pc"));
+    }
+
+    @Test
+    void invalidNameIsRefusedWithAnAlertAndCreatesNothing() {
+        JoinResult r = joiner.join(".hidden", "pc");
+        assertNotNull(r.refusal());
+        assertTrue(Files.notExists(files.resolve(".hidden")));
+        assertEquals(1, alerts.list().size());
+    }
+
+    @Test
+    void nameTakenIgnoringCaseIsRefused() {
+        assertNull(joiner.join("GameSaves", "pc").refusal());
+        assertNotNull(joiner.join("GAMESAVES", "laptop").refusal());
+        assertEquals(1, state.folders().size());
+    }
+
+    @Test
+    void nameIsStoredInNfcForm() {
+        JoinResult r = joiner.join("café", "pc");
+        assertEquals("café", state.folder(r.folderId()).orElseThrow().getName());
+        assertTrue(Files.isDirectory(files.resolve("café")));
+    }
+
+    @Test
+    void eachShareGetsItsOwnId() {
+        JoinResult a = joiner.join("A", "pc");
+        JoinResult b = joiner.join("B", "pc");
+        assertTrue(!a.folderId().equals(b.folderId()));
+        assertEquals(2, new ServerState(tmp.resolve("state")).folders().size());
+    }
+}
