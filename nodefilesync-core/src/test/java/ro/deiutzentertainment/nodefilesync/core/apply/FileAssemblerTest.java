@@ -167,6 +167,56 @@ class FileAssemblerTest {
     }
 
     @Test
+    void readsChunksOneAtATimeAndClosesEachAfterUse() throws IOException {
+        java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger maxOpen = new java.util.concurrent.atomic.AtomicInteger();
+        List<IncomingChunk> chunks = new java.util.ArrayList<>();
+        StringBuilder all = new StringBuilder();
+        for (int i = 0; i < 20; i++) {
+            String part = "part-" + i + ";";
+            all.append(part);
+            byte[] bytes = part.getBytes(StandardCharsets.UTF_8);
+            chunks.add(new IncomingChunk(hex(bytes), () -> {
+                maxOpen.accumulateAndGet(open.incrementAndGet(), Math::max);
+                return new java.io.FilterInputStream(new java.io.ByteArrayInputStream(bytes)) {
+                    private boolean closed;
+
+                    @Override
+                    public void close() throws IOException {
+                        if (!closed) {
+                            closed = true;
+                            open.decrementAndGet();
+                        }
+                        super.close();
+                    }
+                };
+            }));
+        }
+
+        assembler.apply(folderRoot, tempDir, "f.txt", chunks, fileHash(all.toString()), PreviousFileState.none());
+
+        assertEquals(all.toString(), Files.readString(folderRoot.resolve("f.txt")));
+        assertEquals(1, maxOpen.get());
+        assertEquals(0, open.get());
+    }
+
+    @Test
+    void assemblesWithoutAFileHashWhenTheCallerCheckedTheChunkList() throws IOException {
+        assembler.apply(folderRoot, tempDir, "f.txt", List.of(chunk("a"), chunk("b")), PreviousFileState.none());
+
+        assertEquals("ab", Files.readString(folderRoot.resolve("f.txt")));
+    }
+
+    @Test
+    void stillChecksEachChunkWithoutAFileHash() {
+        IncomingChunk tampered = new IncomingChunk(hex("expected".getBytes(StandardCharsets.UTF_8)),
+                "actually different".getBytes(StandardCharsets.UTF_8));
+        assertThrows(ChunkHashMismatchException.class, () -> assembler.apply(
+                folderRoot, tempDir, "f.txt", List.of(tampered), PreviousFileState.none()));
+        assertTrue(Files.notExists(folderRoot.resolve("f.txt")));
+    }
+
+    @Test
     void doesNotLeaveAPartialFileOnTargetWhenAssemblyFails() {
         List<IncomingChunk> chunks = List.of(chunk("a"), chunk("b"));
         byte[] wrongHash = fileHash("z", "z");

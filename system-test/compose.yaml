@@ -18,11 +18,13 @@ x-device: &device
     HOME: /home/dev
 
 services:
+  # A small heap: the 150 MB file in D2-314 only fits if the server writes files chunk by chunk.
   server:
     <<: *java
     command: ["/opt/nfs/bin/nodefilesync-server", "admin", "start"]
     environment:
       HOME: /tmp
+      NFS_JAVA_OPTS: -Xmx64m
       NODEFILESYNC_STATE: /state
       NODEFILESYNC_FILES: /files
       NODEFILESYNC_LISTEN: 0.0.0.0:7443

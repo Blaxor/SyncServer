@@ -92,7 +92,7 @@ build() {
     cp "$BUILD"/repo/nodefilesync-server-cli/target/nodefilesync-server-cli-*.jar "$RUN/bin/server/nodefilesync.jar"
     cp -r "$BUILD/repo/nodefilesync-client-cli/target/lib" "$RUN/bin/client/"
     cp "$BUILD"/repo/nodefilesync-client-cli/target/nodefilesync-client-cli-*.jar "$RUN/bin/client/nodefilesync.jar"
-    printf '#!/bin/sh\nexec java --enable-native-access=ALL-UNNAMED -jar /opt/nfs/server/nodefilesync.jar "$@"\n' \
+    printf '#!/bin/sh\nexec java $NFS_JAVA_OPTS --enable-native-access=ALL-UNNAMED -jar /opt/nfs/server/nodefilesync.jar "$@"\n' \
         >"$RUN/bin/bin/nodefilesync-server"
     printf '#!/bin/sh\nexec java --enable-native-access=ALL-UNNAMED -jar /opt/nfs/client/nodefilesync.jar "$@"\n' \
         >"$RUN/bin/bin/nodefilesync"

@@ -13,6 +13,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
@@ -212,22 +213,27 @@ public final class ShareWriter {
             if (freeSpace.usableBytes(root) < 2 * e.getSize()) {
                 throw new InsufficientDiskSpaceException(new IOException("No space left on device"));
             }
+            // Each chunk is only checked here; its bytes are read again, one chunk at a time,
+            // while the file is assembled, so a large file is never held in memory.
             List<IncomingChunk> chunks = new ArrayList<>();
             boolean complete = true;
             for (TFileChunkMetadata c : e.getChunksList()) {
-                Optional<byte[]> bytes = store.get(folderId, c.getId()).or(() -> readFromShare(root, serverChunks, c.getId()));
-                if (bytes.isEmpty()) {
-                    missing.add(c.getId());
+                String id = c.getId();
+                if (find(folderId, root, serverChunks, id).isEmpty()) {
+                    missing.add(id);
                     complete = false;
                 } else if (complete) {
-                    chunks.add(new IncomingChunk(c.getId(), bytes.get()));
+                    chunks.add(new IncomingChunk(id, () -> new ByteArrayInputStream(find(folderId, root, serverChunks, id)
+                            .orElseThrow(() -> new IOException("Chunk " + id + " is no longer available")))));
                 }
             }
             if (!complete || !chunkListMatches(e)) {
                 return false;
             }
             try {
-                assembler.apply(root, assembleDir, path, chunks, contentHash(chunks), diskState(target));
+                // The chunk list matches the manifest and each chunk is checked against its id,
+                // so the assembled file is the scanned one without a separate content hash.
+                assembler.apply(root, assembleDir, path, chunks, diskState(target));
             } finally {
                 deleteTree(assembleDir);
             }
@@ -249,11 +255,9 @@ public final class ShareWriter {
         return MessageDigest.isEqual(d.digest(), e.getCheckSum().toByteArray());
     }
 
-    /** SHA-256 of the chunks' bytes joined in order, which is the whole file's content hash. */
-    private static byte[] contentHash(List<IncomingChunk> chunks) {
-        MessageDigest d = sha256();
-        chunks.forEach(c -> d.update(c.bytes()));
-        return d.digest();
+    /** One chunk's bytes from the uploaded chunks or from the share's files, checked against its id. */
+    private Optional<byte[]> find(String folderId, Path root, ChunkIndex serverChunks, String chunkId) {
+        return store.get(folderId, chunkId).or(() -> readFromShare(root, serverChunks, chunkId));
     }
 
     private static MessageDigest sha256() {

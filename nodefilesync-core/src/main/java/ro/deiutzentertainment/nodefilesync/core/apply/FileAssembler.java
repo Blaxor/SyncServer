@@ -1,6 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.core.apply;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileSystemException;
@@ -28,6 +29,7 @@ public final class FileAssembler {
 
     private static final int OPEN_FILE_MAX_ATTEMPTS = 5;
     private static final long OPEN_FILE_RETRY_DELAY_MILLIS = 100;
+    private static final int COPY_BUFFER_BYTES = 64 * 1024;
 
     /**
      * @param folderRoot     the synced folder's root; {@code relativePath} must resolve inside it
@@ -44,6 +46,16 @@ public final class FileAssembler {
      * @throws TargetChangedSinceScanException   the target no longer matches {@code previousState}
      * @throws FileStillOpenException            the target stayed open on every retry
      * @throws InsufficientDiskSpaceException    ran out of space; staged chunks are left in {@code tempDir}
+     */
+    public void apply(Path folderRoot, Path tempDir, String relativePath, List<IncomingChunk> chunks,
+                       PreviousFileState previousState) throws IOException {
+        apply(folderRoot, tempDir, relativePath, chunks, null, previousState);
+    }
+
+    /**
+     * Same as the other {@code apply}, and also checks the assembled file against
+     * {@code expectedFileHash} unless it is null. Pass null only when the caller has already
+     * checked that the chunk list is the file's; each chunk is still checked against its id.
      */
     public void apply(Path folderRoot, Path tempDir, String relativePath, List<IncomingChunk> chunks,
                        byte[] expectedFileHash, PreviousFileState previousState) throws IOException {
@@ -97,14 +109,17 @@ public final class FileAssembler {
         try (FileChannel out = FileChannel.open(assembled, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
             for (IncomingChunk chunk : chunks) {
                 Path staged = stageChunk(tempDir, chunk);
-                byte[] bytes = Files.readAllBytes(staged);
-                fileDigest.update(bytes);
-                out.write(ByteBuffer.wrap(bytes));
+                try (InputStream in = Files.newInputStream(staged)) {
+                    copy(in, out, fileDigest);
+                }
             }
             out.force(true);
+        } catch (IOException | RuntimeException e) {
+            Files.deleteIfExists(assembled);
+            throw e;
         }
         byte[] actualFileHash = fileDigest.digest();
-        if (!java.util.Arrays.equals(actualFileHash, expectedFileHash)) {
+        if (expectedFileHash != null && !java.util.Arrays.equals(actualFileHash, expectedFileHash)) {
             Files.deleteIfExists(assembled);
             throw new AssembledFileHashMismatchException(relativePath);
         }
@@ -112,23 +127,42 @@ public final class FileAssembler {
     }
 
     /** Writes (or reuses, if already staged from a previous crashed attempt) one chunk's bytes
-     * as its own file named by hex id, verified against that id before being trusted. */
+     * as its own file named by hex id, verified against that id before being trusted. The bytes
+     * are copied as a stream, so only a small buffer is held in memory. */
     private Path stageChunk(Path tempDir, IncomingChunk chunk) throws IOException {
         Path staged = tempDir.resolve("chunk-" + chunk.hexId());
-        if (Files.exists(staged) && hexSha256(Files.readAllBytes(staged)).equals(chunk.hexId())) {
+        if (Files.exists(staged) && hexSha256(staged).equals(chunk.hexId())) {
             return staged;
         }
-        String actualHexId = hexSha256(chunk.bytes());
-        if (!actualHexId.equals(chunk.hexId())) {
-            throw new ChunkHashMismatchException(chunk.hexId());
-        }
         Path tmp = Files.createTempFile(tempDir, "chunk-" + chunk.hexId() + "-", ".part");
-        try (FileChannel out = FileChannel.open(tmp, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
-            out.write(ByteBuffer.wrap(chunk.bytes()));
-            out.force(true);
+        try {
+            MessageDigest digest = newSha256();
+            try (InputStream in = chunk.source().open();
+                 FileChannel out = FileChannel.open(tmp, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                copy(in, out, digest);
+                out.force(true);
+            }
+            if (!hex(digest.digest()).equals(chunk.hexId())) {
+                throw new ChunkHashMismatchException(chunk.hexId());
+            }
+            Files.move(tmp, staged, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            return staged;
+        } finally {
+            Files.deleteIfExists(tmp);
         }
-        Files.move(tmp, staged, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        return staged;
+    }
+
+    /** Copies the stream to the channel and feeds every byte to the digest. */
+    private static void copy(InputStream in, FileChannel out, MessageDigest digest) throws IOException {
+        byte[] buffer = new byte[COPY_BUFFER_BYTES];
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            digest.update(buffer, 0, n);
+            ByteBuffer slice = ByteBuffer.wrap(buffer, 0, n);
+            while (slice.hasRemaining()) {
+                out.write(slice);
+            }
+        }
     }
 
     private void checkNotChangedSinceScan(Path target, String relativePath, PreviousFileState previousState) throws IOException {
@@ -179,8 +213,19 @@ public final class FileAssembler {
         return message != null && message.toLowerCase(java.util.Locale.ROOT).contains("space");
     }
 
-    private static String hexSha256(byte[] bytes) {
-        byte[] hash = newSha256().digest(bytes);
+    private static String hexSha256(Path file) throws IOException {
+        MessageDigest digest = newSha256();
+        byte[] buffer = new byte[COPY_BUFFER_BYTES];
+        try (InputStream in = Files.newInputStream(file)) {
+            int n;
+            while ((n = in.read(buffer)) > 0) {
+                digest.update(buffer, 0, n);
+            }
+        }
+        return hex(digest.digest());
+    }
+
+    private static String hex(byte[] hash) {
         StringBuilder sb = new StringBuilder(hash.length * 2);
         for (byte b : hash) {
             sb.append(Character.forDigit((b >> 4) & 0xF, 16));

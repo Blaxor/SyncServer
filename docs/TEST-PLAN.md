@@ -261,11 +261,12 @@ Run on the user's own machine (what the Linux test containers cannot show); each
 
 ## D2 cases (NFILESYNC-30)
 
-268 new automated cases: `D2-001` to `D2-243` run with `mvn test` (186 Unit, 57 Integration: in-process gRPC or a local server in one JVM), and `D2-301` to `D2-325` are System cases run by `system-test/run.sh` (Docker Compose: two servers, one with a 24 MiB disk, devices pc, laptop, agent-1, agent-2 and a never-enrolled intruder on an internal network, no published ports). Each parameterized test counts once. Two D1 cases were rewritten (see the change log); the regression suite is now 405 cases (137 D1 + 268 D2), above the 100 required after D2. All pass: `mvn test` 409 test runs (parameterized variants included), 0 failures; `system-test/run.sh` 25 passed, 0 failed.
+271 new automated cases: `D2-001` to `D2-246` run with `mvn test` (189 Unit, 57 Integration: in-process gRPC or a local server in one JVM), and `D2-301` to `D2-325` are System cases run by `system-test/run.sh` (Docker Compose: two servers, one with a 24 MiB disk, devices pc, laptop, agent-1, agent-2 and a never-enrolled intruder on an internal network, no published ports). Each parameterized test counts once. Two D1 cases were rewritten (see the change log); the regression suite is now 408 cases (137 D1 + 271 D2), above the 100 required after D2. All pass: `mvn test` 412 test runs (parameterized variants included), 0 failures; `system-test/run.sh` 25 passed, 0 failed.
 
 Bugs found by the D2 system cases, each with a case that failed before the fix:
 - The client read a whole file into memory to chunk it and ran out of heap on a 150 MB file (D2-314). Chunking now streams: D2-034.
 - After a full disk, the server never finished writing a file: the space check allowed for the file once, but writing needs room for the staged chunk copies and the assembled file, and a failed write left its temporary files behind, filling the disk for good (D2-321). Fixed: D2-221, D2-222.
+- The server held all of a file's chunks in memory while writing it, so a file of several GB could run it out of memory. It now stages and assembles one chunk at a time: D2-244 to D2-246, and D2-314 runs the server with a 64 MB heap while it receives a 150 MB file.
 
 Theme coverage (ticket scope):
 - **Enroll, tokens, device names, intruder** — DeviceRegistryTest, DeviceNameRulesTest, EnrollCommandTest, AuthInterceptorTest; D2-302 to D2-306, D2-322.
@@ -525,6 +526,9 @@ Theme coverage (ticket scope):
 | D2-241 | An unknown token is refused | Integration | SyncServiceImplTest |
 | D2-242 | A taken name is refused and the token stays unspent | Integration | SyncServiceImplTest |
 | D2-243 | An unsupported protocol version is refused and the token stays unspent | Integration | SyncServiceImplTest |
+| D2-244 | Chunks are read one at a time and each stream is closed after use | Unit | FileAssemblerTest |
+| D2-245 | Assembles without a file hash when the caller checked the chunk list | Unit | FileAssemblerTest |
+| D2-246 | Still checks each chunk against its id without a file hash | Unit | FileAssemblerTest |
 | D2-301 | Server and a second server start on the private network | System | system-test/run.sh |
 | D2-302 | Device enrolls over the network with a fresh token | System | system-test/run.sh |
 | D2-303 | Intruder that never enrolled cannot sync | System | system-test/run.sh |
@@ -538,7 +542,7 @@ Theme coverage (ticket scope):
 | D2-311 | Refused name is reported and not sent | System | system-test/run.sh |
 | D2-312 | Rename to a refused name deletes nothing on the server | System | system-test/run.sh |
 | D2-313 | Network split: sync says unreachable, then completes after reconnect | System | system-test/run.sh |
-| D2-314 | Device killed mid-upload resumes and the copies match | System | system-test/run.sh |
+| D2-314 | Device killed mid-upload resumes and the copies match (150 MB file, server heap 64 MB) | System | system-test/run.sh |
 | D2-315 | Server restart keeps files and version | System | system-test/run.sh |
 | D2-316 | Share joins an existing empty folder on the server | System | system-test/run.sh |
 | D2-317 | Non-empty leftover folder is refused and left untouched | System | system-test/run.sh |
@@ -563,5 +567,5 @@ Run on the user's own machines; does not count toward the totals.
 | D2-M4 | On the PC, create `CON.txt` in the folder, then sync | `CON.txt` is reported as a refused name and not sent; the rest syncs |
 | D2-M5 | On the server, run `nodefilesync-server admin device list` as a different OS user | Refused: only the user who runs the server may use `admin` |
 | D2-M6 | Pause the server process (`kill -STOP <pid>`), run `nodefilesync-server admin device list`, then `kill -CONT <pid>` | The command reports the server is not answering instead of hanging; works again after resume |
-| D2-M7 | Sync a folder holding one very large file (several GB) | It finishes; client memory stays bounded. Known gap: the server holds a file's chunks in memory while writing it, so very large files may need more server memory |
+| D2-M7 | Sync a folder holding one very large file (several GB) | It finishes; client and server memory stay bounded (both read one chunk at a time) |
 | D2-M8 | Disconnect Tailscale on the PC mid-sync, reconnect, sync again | First sync says the server is unreachable; the second completes and the copies match |
