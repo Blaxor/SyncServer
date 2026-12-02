@@ -75,6 +75,8 @@ message TEnrollmentToken {
   bytes token_hash = 1;
   int64 created_millis = 2;
   int64 expires_millis = 3;
+  // Short id shown by `admin token list` and used by `admin token revoke`.
+  string token_id = 4;
 }
 
 message TEnrollmentTokens {

@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package control.v1;
+
+option java_package = "ro.deiutzentertainment.nodefilesync.proto";
+option java_multiple_files = true;
+
+// One command sent over the local control channel (a Unix socket in the state folder) to the
+// process that owns the state. Each message is length-delimited; one request per connection.
+message TControlRequest {
+  // The command line as typed, without the program name.
+  repeated string args = 1;
+}
+
+message TControlResponse {
+  int32 exit_code = 1;
+  string stdout = 2;
+  string stderr = 3;
+}

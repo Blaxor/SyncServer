@@ -21,8 +21,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,8 +40,13 @@ public final class DeviceRegistry {
     static final long LAST_SEEN_WRITE_INTERVAL_MILLIS = 60_000;
 
     private static final int SECRET_BYTES = 32;
+    private static final int TOKEN_ID_BYTES = 4;
 
     public record Enrollment(String deviceId, String secret) {
+    }
+
+    /** A new token: {@code id} names it in lists, {@code token} is the secret handed to the device. */
+    public record CreatedToken(String id, String token, long expiresMillis) {
     }
 
     public enum AuthOutcome {
@@ -74,21 +81,45 @@ public final class DeviceRegistry {
     }
 
     /** Creates a one-time token that expires after {@code validFor}. Only its hash is stored. */
-    public synchronized String createToken(Duration validFor) {
+    public synchronized CreatedToken createToken(Duration validFor) {
         String token = randomString();
         long now = clock.millis();
-        TEnrollmentTokens.Builder b = TEnrollmentTokens.newBuilder();
-        for (TEnrollmentToken t : readTokens().getTokensList()) {
-            if (t.getExpiresMillis() > now) {
-                b.addTokens(t);
-            }
-        }
+        List<TEnrollmentToken> open = tokens();
+        String id;
+        do {
+            id = HexFormat.of().formatHex(randomBytes(TOKEN_ID_BYTES));
+        } while (containsId(open, id));
+        long expires = now + validFor.toMillis();
+        TEnrollmentTokens.Builder b = TEnrollmentTokens.newBuilder().addAllTokens(open);
         b.addTokens(TEnrollmentToken.newBuilder()
+                .setTokenId(id)
                 .setTokenHash(hash(token))
                 .setCreatedMillis(now)
-                .setExpiresMillis(now + validFor.toMillis()));
+                .setExpiresMillis(expires));
         write(tokensFile, b.build().toByteArray());
-        return token;
+        return new CreatedToken(id, token, expires);
+    }
+
+    /** Unspent tokens that have not expired, oldest first. */
+    public synchronized List<TEnrollmentToken> tokens() {
+        long now = clock.millis();
+        return readTokens().getTokensList().stream().filter(t -> t.getExpiresMillis() > now).toList();
+    }
+
+    /** Cancels an unspent token. False if no open token has this id. */
+    public synchronized boolean revokeToken(String id) {
+        List<TEnrollmentToken> open = tokens();
+        if (!containsId(open, id)) {
+            return false;
+        }
+        write(tokensFile, TEnrollmentTokens.newBuilder()
+                .addAllTokens(open.stream().filter(t -> !t.getTokenId().equals(id)).toList())
+                .build().toByteArray());
+        return true;
+    }
+
+    private static boolean containsId(List<TEnrollmentToken> tokens, String id) {
+        return tokens.stream().anyMatch(t -> t.getTokenId().equals(id));
     }
 
     /**
@@ -195,6 +226,16 @@ public final class DeviceRegistry {
         return Optional.ofNullable(devices.get(deviceId));
     }
 
+    /** The device with this id, or else with this name ignoring case. */
+    public synchronized Optional<TEnrolledDevice> deviceByIdOrName(String idOrName) {
+        TEnrolledDevice byId = devices.get(idOrName);
+        if (byId != null) {
+            return Optional.of(byId);
+        }
+        String folded = idOrName.toLowerCase(Locale.ROOT);
+        return devices.values().stream().filter(d -> d.getName().toLowerCase(Locale.ROOT).equals(folded)).findFirst();
+    }
+
     /** Writes the exact last-seen times now, for example before the server stops. */
     public synchronized void flush() {
         devices.keySet().forEach(id -> lastSeenWritten.put(id, devices.get(id).getLastSeenMillis()));
@@ -206,9 +247,13 @@ public final class DeviceRegistry {
     }
 
     private String randomString() {
-        byte[] bytes = new byte[SECRET_BYTES];
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(SECRET_BYTES));
+    }
+
+    private byte[] randomBytes(int count) {
+        byte[] bytes = new byte[count];
         random.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return bytes;
     }
 
     private static ByteString hash(String value) {

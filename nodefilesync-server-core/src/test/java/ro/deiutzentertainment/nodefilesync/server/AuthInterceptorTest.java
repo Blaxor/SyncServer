@@ -52,7 +52,7 @@ class AuthInterceptorTest {
     @BeforeEach
     void setUp() throws Exception {
         registry = new DeviceRegistry(state, new MutableClock(Instant.parse("2026-12-01T10:00:00Z")));
-        laptop = registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
+        laptop = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
         String name = "auth-" + System.nanoTime();
         server = InProcessServerBuilder.forName(name).directExecutor()
                 .addService(ServerInterceptors.intercept(new CountingService(), new AuthInterceptor(registry)))

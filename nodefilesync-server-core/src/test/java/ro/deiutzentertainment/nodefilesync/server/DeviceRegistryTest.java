@@ -33,7 +33,7 @@ class DeviceRegistryTest {
 
     @Test
     void aTokenIsExchangedForAnIdAndASecret() throws Exception {
-        String token = registry.createToken(Duration.ofHours(1));
+        String token = registry.createToken(Duration.ofHours(1)).token();
         DeviceRegistry.Enrollment e = registry.enroll(token, "laptop");
 
         assertFalse(e.deviceId().isEmpty());
@@ -44,9 +44,9 @@ class DeviceRegistryTest {
 
     @Test
     void theServerStoresNeitherTheSecretNorTheToken() throws Exception {
-        String token = registry.createToken(Duration.ofHours(1));
+        String token = registry.createToken(Duration.ofHours(1)).token();
         DeviceRegistry.Enrollment e = registry.enroll(token, "laptop");
-        String other = registry.createToken(Duration.ofHours(1));
+        String other = registry.createToken(Duration.ofHours(1)).token();
 
         try (var files = Files.walk(state)) {
             for (Path p : files.filter(Files::isRegularFile).toList()) {
@@ -60,7 +60,7 @@ class DeviceRegistryTest {
 
     @Test
     void aTokenWorksOnlyOnce() throws Exception {
-        String token = registry.createToken(Duration.ofHours(1));
+        String token = registry.createToken(Duration.ofHours(1)).token();
         registry.enroll(token, "laptop");
 
         EnrollmentException ex = assertThrows(EnrollmentException.class, () -> registry.enroll(token, "desktop"));
@@ -70,7 +70,7 @@ class DeviceRegistryTest {
 
     @Test
     void anExpiredTokenIsRefused() {
-        String token = registry.createToken(Duration.ofMinutes(10));
+        String token = registry.createToken(Duration.ofMinutes(10)).token();
         clock.advance(Duration.ofMinutes(10));
 
         EnrollmentException ex = assertThrows(EnrollmentException.class, () -> registry.enroll(token, "laptop"));
@@ -85,8 +85,8 @@ class DeviceRegistryTest {
 
     @Test
     void aTakenNameFailsBeforeTheTokenIsSpent() throws Exception {
-        registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
-        String token = registry.createToken(Duration.ofHours(1));
+        registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
+        String token = registry.createToken(Duration.ofHours(1)).token();
 
         EnrollmentException ex = assertThrows(EnrollmentException.class, () -> registry.enroll(token, "LAPTOP"));
         assertEquals(EnrollmentException.Reason.INVALID_NAME, ex.reason());
@@ -99,22 +99,22 @@ class DeviceRegistryTest {
 
     @Test
     void anInvalidNameFailsBeforeTheTokenIsSpent() throws Exception {
-        String token = registry.createToken(Duration.ofHours(1));
+        String token = registry.createToken(Duration.ofHours(1)).token();
         assertThrows(EnrollmentException.class, () -> registry.enroll(token, "my pc"));
         registry.enroll(token, "my-pc");
     }
 
     @Test
     void eachEnrollmentGetsItsOwnIdAndSecret() throws Exception {
-        DeviceRegistry.Enrollment a = registry.enroll(registry.createToken(Duration.ofHours(1)), "a");
-        DeviceRegistry.Enrollment b = registry.enroll(registry.createToken(Duration.ofHours(1)), "b");
+        DeviceRegistry.Enrollment a = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "a");
+        DeviceRegistry.Enrollment b = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "b");
         assertNotEquals(a.deviceId(), b.deviceId());
         assertNotEquals(a.secret(), b.secret());
     }
 
     @Test
     void anUnknownDeviceOrAWrongSecretIsRefusedWithoutAReason() throws Exception {
-        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
 
         DeviceRegistry.AuthResult wrongSecret = registry.authenticate(e.deviceId(), "nope");
         assertEquals(DeviceRegistry.AuthOutcome.UNKNOWN, wrongSecret.outcome());
@@ -124,7 +124,7 @@ class DeviceRegistryTest {
 
     @Test
     void aRemovedDeviceWithItsSecretIsToldWhy() throws Exception {
-        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
         assertTrue(registry.remove(e.deviceId(), "laptop was sold"));
 
         DeviceRegistry.AuthResult r = registry.authenticate(e.deviceId(), e.secret());
@@ -136,10 +136,10 @@ class DeviceRegistryTest {
 
     @Test
     void removalFreesTheName() throws Exception {
-        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
         registry.remove(e.deviceId(), "reinstalled");
 
-        DeviceRegistry.Enrollment again = registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
+        DeviceRegistry.Enrollment again = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
         assertNotEquals(e.deviceId(), again.deviceId());
         assertEquals(DeviceRegistry.AuthOutcome.REMOVED, registry.authenticate(e.deviceId(), e.secret()).outcome());
     }
@@ -151,7 +151,7 @@ class DeviceRegistryTest {
 
     @Test
     void lastSeenIsTheServerClockAtTheLastAuthenticatedCall() throws Exception {
-        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
         assertEquals(clock.millis(), registry.device(e.deviceId()).orElseThrow().getLastSeenMillis());
 
         clock.advance(Duration.ofHours(2));
@@ -166,7 +166,7 @@ class DeviceRegistryTest {
 
     @Test
     void lastSeenSurvivesARestartToTheMinute() throws Exception {
-        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)), "laptop");
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
         clock.advance(Duration.ofHours(3));
         registry.authenticate(e.deviceId(), e.secret());
         long seen = clock.millis();
@@ -179,15 +179,56 @@ class DeviceRegistryTest {
 
     @Test
     void devicesTokensAndRemovalsSurviveARestart() throws Exception {
-        DeviceRegistry.Enrollment kept = registry.enroll(registry.createToken(Duration.ofHours(1)), "kept");
-        DeviceRegistry.Enrollment gone = registry.enroll(registry.createToken(Duration.ofHours(1)), "gone");
+        DeviceRegistry.Enrollment kept = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "kept");
+        DeviceRegistry.Enrollment gone = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "gone");
         registry.remove(gone.deviceId(), "old");
-        String open = registry.createToken(Duration.ofHours(1));
+        String open = registry.createToken(Duration.ofHours(1)).token();
 
         DeviceRegistry reloaded = new DeviceRegistry(state, clock);
         assertEquals(DeviceRegistry.AuthOutcome.OK, reloaded.authenticate(kept.deviceId(), kept.secret()).outcome());
         assertEquals(DeviceRegistry.AuthOutcome.REMOVED, reloaded.authenticate(gone.deviceId(), gone.secret()).outcome());
         reloaded.enroll(open, "new");
         assertEquals(2, reloaded.devices().size());
+    }
+
+    @Test
+    void openTokensAreListedByIdWithTheirExpiry() {
+        DeviceRegistry.CreatedToken a = registry.createToken(Duration.ofHours(1));
+        DeviceRegistry.CreatedToken b = registry.createToken(Duration.ofHours(2));
+
+        var listed = registry.tokens();
+        assertEquals(java.util.List.of(a.id(), b.id()), listed.stream().map(t -> t.getTokenId()).toList());
+        assertEquals(clock.millis() + Duration.ofHours(2).toMillis(), listed.get(1).getExpiresMillis());
+        assertEquals(b.expiresMillis(), listed.get(1).getExpiresMillis());
+        assertNotEquals(a.id(), a.token());
+    }
+
+    @Test
+    void spentAndExpiredTokensAreNotListed() throws Exception {
+        DeviceRegistry.CreatedToken spent = registry.createToken(Duration.ofHours(1));
+        registry.createToken(Duration.ofMinutes(1));
+        DeviceRegistry.CreatedToken open = registry.createToken(Duration.ofHours(1));
+        registry.enroll(spent.token(), "laptop");
+        clock.advance(Duration.ofMinutes(2));
+
+        assertEquals(java.util.List.of(open.id()), registry.tokens().stream().map(t -> t.getTokenId()).toList());
+    }
+
+    @Test
+    void aRevokedTokenCanNoLongerBeUsed() {
+        DeviceRegistry.CreatedToken t = registry.createToken(Duration.ofHours(1));
+        assertTrue(registry.revokeToken(t.id()));
+
+        assertTrue(registry.tokens().isEmpty());
+        EnrollmentException e = assertThrows(EnrollmentException.class, () -> registry.enroll(t.token(), "laptop"));
+        assertEquals(EnrollmentException.Reason.INVALID_TOKEN, e.reason());
+    }
+
+    @Test
+    void revokingAnUnknownTokenChangesNothing() {
+        DeviceRegistry.CreatedToken t = registry.createToken(Duration.ofHours(1));
+        assertFalse(registry.revokeToken("nope"));
+        assertEquals(1, registry.tokens().size());
+        assertEquals(t.id(), registry.tokens().get(0).getTokenId());
     }
 }

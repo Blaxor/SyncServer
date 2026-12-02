@@ -6,13 +6,12 @@ import ro.deiutzentertainment.nodefilesync.cli.folder.FolderCommand;
 
 /**
  * {@code nodefilesync <command>} entry point. Wires up the {@code folder} group
- * (add/list/exclude) plus top-level {@code check} and {@code status}. {@code admin},
- * {@code enroll}, {@code access}, {@code sync} and the rest land with their own deliverables.
+ * (add/list/exclude) plus top-level {@code check}, {@code status} and {@code enroll}. {@code access}, {@code sync} and the rest land with their own deliverables.
  */
 @Command(name = "nodefilesync",
         mixinStandardHelpOptions = true,
         version = "nodefilesync 1.0-SNAPSHOT",
-        subcommands = {FolderCommand.class, CheckCommand.class, StatusCommand.class})
+        subcommands = {FolderCommand.class, CheckCommand.class, StatusCommand.class, EnrollCommand.class})
 public final class NodeFileSyncCli implements Runnable {
 
     @Override

@@ -12,6 +12,9 @@ import java.util.Optional;
 /** This device's id and secret on the server, kept in a file readable by its own user only. */
 public final class DeviceCredentialsFile {
 
+    /** Name of the credentials file in the client state folder. */
+    public static final String FILE_NAME = "device-credentials.pb";
+
     private DeviceCredentialsFile() {
     }
 
