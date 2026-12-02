@@ -1,5 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.core.chunk;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -35,49 +37,69 @@ public final class FastCdcChunker {
      * each with SHA-256. */
     public List<Chunk> chunk(byte[] data) {
         List<Chunk> chunks = new ArrayList<>();
-        if (data.length == 0) {
-            return chunks;
-        }
-
-        int min = version.minChunkSize();
-        int avg = version.averageChunkSize();
-        int max = version.maxChunkSize();
-        int maskSmall = maskForSize(avg * 2); // stricter (more bits) below the midpoint
-        int maskLarge = maskForSize(avg / 2); // looser (fewer bits) above the midpoint
-        int midpoint = avg;
-
         int start = 0;
-        int n = data.length;
-        while (start < n) {
-            int remaining = n - start;
-            if (remaining <= min) {
-                chunks.add(hashChunk(data, start, remaining));
-                break;
-            }
-
-            int limit = Math.min(remaining, max);
-            long hash = 0L;
-            int cut = limit; // default: cut at max if no boundary found
-            int i = min;
-            while (i < limit) {
-                hash = (hash << 1) + GEAR[data[start + i] & 0xFF];
-                int mask = (i < midpoint) ? maskSmall : maskLarge;
-                if ((hash & mask) == 0) {
-                    cut = i + 1;
-                    break;
-                }
-                i++;
-            }
-
-            chunks.add(hashChunk(data, start, cut));
+        while (start < data.length) {
+            int cut = cutLength(data, start, data.length - start);
+            chunks.add(new Chunk(sha256(data, start, cut), start, cut));
             start += cut;
         }
         return chunks;
     }
 
-    private Chunk hashChunk(byte[] data, int offset, int length) {
-        byte[] digest = sha256(data, offset, length);
-        return new Chunk(digest, offset, length);
+    /** Splits the bytes read from {@code in} into the same chunks {@link #chunk(byte[])} gives for
+     * those bytes, holding at most two maximum-size chunks in memory. Does not close the stream. */
+    public List<Chunk> chunk(InputStream in) throws IOException {
+        List<Chunk> chunks = new ArrayList<>();
+        int max = version.maxChunkSize();
+        byte[] buf = new byte[max * 2];
+        int pos = 0;
+        int end = 0;
+        long offset = 0;
+        boolean eof = false;
+        while (true) {
+            if (!eof && end - pos < max) {
+                System.arraycopy(buf, pos, buf, 0, end - pos);
+                end -= pos;
+                pos = 0;
+                while (end < buf.length) {
+                    int n = in.read(buf, end, buf.length - end);
+                    if (n < 0) {
+                        eof = true;
+                        break;
+                    }
+                    end += n;
+                }
+            }
+            if (pos == end) {
+                return chunks;
+            }
+            int cut = cutLength(buf, pos, end - pos);
+            chunks.add(new Chunk(sha256(buf, pos, cut), offset, cut));
+            pos += cut;
+            offset += cut;
+        }
+    }
+
+    /** Length of the chunk that starts at {@code start}, where {@code remaining} is either every byte
+     * left in the input or at least one maximum-size chunk of it. */
+    private int cutLength(byte[] data, int start, int remaining) {
+        int min = version.minChunkSize();
+        if (remaining <= min) {
+            return remaining;
+        }
+        int avg = version.averageChunkSize();
+        int maskSmall = maskForSize(avg * 2); // stricter (more bits) below the midpoint
+        int maskLarge = maskForSize(avg / 2); // looser (fewer bits) above the midpoint
+        int limit = Math.min(remaining, version.maxChunkSize());
+        long hash = 0L;
+        for (int i = min; i < limit; i++) {
+            hash = (hash << 1) + GEAR[data[start + i] & 0xFF];
+            int mask = (i < avg) ? maskSmall : maskLarge;
+            if ((hash & mask) == 0) {
+                return i + 1;
+            }
+        }
+        return limit; // no boundary found: cut at the maximum
     }
 
     private static byte[] sha256(byte[] data, int offset, int length) {

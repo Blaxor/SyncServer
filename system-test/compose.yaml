@@ -1,0 +1,82 @@
+# System test environment: two servers, four devices and an intruder on one private network.
+# Started and removed by system-test/run.sh; RUN is that run's folder under /data/cache/containers/nodefilesync/.
+# No published ports, no added privileges, sync user 995:983, memory and CPU limits on every container.
+name: nfs-systest
+
+x-java: &java
+  image: maven:3.9.11-eclipse-temurin-25
+  user: "995:983"
+  mem_limit: 768m
+  cpus: 1.0
+  networks: [sync]
+  entrypoint: []
+
+x-device: &device
+  <<: *java
+  command: ["sleep", "infinity"]
+  environment:
+    HOME: /home/dev
+
+services:
+  server:
+    <<: *java
+    command: ["/opt/nfs/bin/nodefilesync-server", "admin", "start"]
+    environment:
+      HOME: /tmp
+      NODEFILESYNC_STATE: /state
+      NODEFILESYNC_FILES: /files
+      NODEFILESYNC_LISTEN: 0.0.0.0:7443
+    volumes:
+      - ${RUN:?set RUN}/bin:/opt/nfs:ro
+      - ${RUN}/server/state:/state
+      - ${RUN}/server/files:/files
+
+  # A server whose files folder is a 24 MiB tmpfs, for the disk-full scenario.
+  smallserver:
+    <<: *java
+    command: ["/opt/nfs/bin/nodefilesync-server", "admin", "start"]
+    environment:
+      HOME: /tmp
+      NODEFILESYNC_STATE: /state
+      NODEFILESYNC_FILES: /files
+      NODEFILESYNC_LISTEN: 0.0.0.0:7443
+    tmpfs:
+      - /files:size=24m,uid=995,gid=983,mode=0755
+    volumes:
+      - ${RUN}/bin:/opt/nfs:ro
+      - ${RUN}/smallserver/state:/state
+
+  pc:
+    <<: *device
+    volumes:
+      - ${RUN}/bin:/opt/nfs:ro
+      - ${RUN}/pc:/home/dev
+
+  laptop:
+    <<: *device
+    volumes:
+      - ${RUN}/bin:/opt/nfs:ro
+      - ${RUN}/laptop:/home/dev
+
+  agent-1:
+    <<: *device
+    volumes:
+      - ${RUN}/bin:/opt/nfs:ro
+      - ${RUN}/agent-1:/home/dev
+
+  agent-2:
+    <<: *device
+    volumes:
+      - ${RUN}/bin:/opt/nfs:ro
+      - ${RUN}/agent-2:/home/dev
+
+  # Never enrolled; tries to reach the server anyway.
+  intruder:
+    <<: *device
+    volumes:
+      - ${RUN}/bin:/opt/nfs:ro
+      - ${RUN}/intruder:/home/dev
+
+networks:
+  sync:
+    internal: true

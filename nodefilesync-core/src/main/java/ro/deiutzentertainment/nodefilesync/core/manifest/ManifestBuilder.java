@@ -11,6 +11,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -241,7 +242,7 @@ public final class ManifestBuilder {
     }
 
     private TFileMetadata buildFileEntry(Path file, String relativeDir, String name) throws IOException {
-        byte[] content;
+        List<Chunk> chunks;
         long size;
         long modifiedMillis;
         boolean executable;
@@ -250,10 +251,13 @@ public final class ManifestBuilder {
             attempts++;
             long sizeBefore = Files.size(file);
             long mtimeBefore = Files.getLastModifiedTime(file).toMillis();
-            content = Files.readAllBytes(file);
+            try (InputStream in = Files.newInputStream(file)) {
+                chunks = chunker.chunk(in);
+            }
+            long bytesRead = chunks.stream().mapToLong(Chunk::length).sum();
             long sizeAfter = Files.size(file);
             long mtimeAfter = Files.getLastModifiedTime(file).toMillis();
-            if (sizeBefore == sizeAfter && mtimeBefore == mtimeAfter && content.length == sizeAfter) {
+            if (sizeBefore == sizeAfter && mtimeBefore == mtimeAfter && bytesRead == sizeAfter) {
                 size = sizeAfter;
                 modifiedMillis = mtimeAfter;
                 executable = isExecutable(file);
@@ -265,7 +269,6 @@ public final class ManifestBuilder {
             }
         }
 
-        List<Chunk> chunks = chunker.chunk(content);
         MessageDigest fileDigest = newSha256();
         TFileMetadata.Builder entry = TFileMetadata.newBuilder()
                 .setId(UUID.randomUUID().toString())

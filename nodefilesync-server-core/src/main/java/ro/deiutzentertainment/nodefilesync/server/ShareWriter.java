@@ -160,7 +160,6 @@ public final class ShareWriter {
             paused.remove(folderId);
             chunkIds(manifest).forEach(id -> store.remove(folderId, id));
             store.prune(folderId, Set.of(), ORPHAN_CHUNK_AGE);
-            deleteTree(assembleDir);
         }
         return new Result(complete, false, List.copyOf(missing));
     }
@@ -209,7 +208,8 @@ public final class ShareWriter {
                 && have.getCheckSum().equals(e.getCheckSum()) && have.getSize() == e.getSize()
                 && Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS);
         if (!sameContent) {
-            if (freeSpace.usableBytes(root) < e.getSize()) {
+            // The chunks are staged as copies and the file is assembled beside them before the rename.
+            if (freeSpace.usableBytes(root) < 2 * e.getSize()) {
                 throw new InsufficientDiskSpaceException(new IOException("No space left on device"));
             }
             List<IncomingChunk> chunks = new ArrayList<>();
@@ -226,7 +226,11 @@ public final class ShareWriter {
             if (!complete || !chunkListMatches(e)) {
                 return false;
             }
-            assembler.apply(root, assembleDir, path, chunks, contentHash(chunks), diskState(target));
+            try {
+                assembler.apply(root, assembleDir, path, chunks, contentHash(chunks), diskState(target));
+            } finally {
+                deleteTree(assembleDir);
+            }
         }
         Files.setLastModifiedTime(target, FileTime.fromMillis(e.getModifiedTimeMillis()));
         setExecutable(target, e.getExecutable());

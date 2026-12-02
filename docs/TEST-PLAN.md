@@ -21,6 +21,8 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 
 | Date | Case | Change | Reason |
 |---|---|---|---|
+| 2026-12-02 | D1-009 | Rewritten: `requestResponseDataClassesAreGenerated` became `syncServiceRequestHeaderClassIsGenerated` | The design replaced the request/response DTO messages with the gRPC SyncService; the case now checks the service request header class is generated |
+| 2026-12-02 | D1-010 | Rewritten: `enumerationClassIsGenerated` became `replacedDtoMessagesAreRemoved` | The design replaced the DTO messages (and their enumeration) with the gRPC SyncService; the case now checks the replaced messages are gone |
 
 ## Layers
 
@@ -256,3 +258,310 @@ Run on the user's own machine (what the Linux test containers cannot show); each
 | D1-M6 | Kill the process holding the lock (Ctrl+C or `kill`), then immediately retry the command from D1-M5 | Command succeeds once the lock is released |
 | D1-M7 | Remove read permission from a subfolder (`chmod 000`) and run `folder add` on its parent | The unreadable subtree is reported, not silently skipped or crashed on; rest of the scan completes |
 | D1-M8 | Interrupt the process mid-write to a state file (e.g. `kill -9` during a large `folder add`), then restart and inspect state | Previous state file is intact (atomic write never left a corrupt file); no state lost |
+
+## D2 cases (NFILESYNC-30)
+
+268 new automated cases: `D2-001` to `D2-243` run with `mvn test` (186 Unit, 57 Integration: in-process gRPC or a local server in one JVM), and `D2-301` to `D2-325` are System cases run by `system-test/run.sh` (Docker Compose: two servers, one with a 24 MiB disk, devices pc, laptop, agent-1, agent-2 and a never-enrolled intruder on an internal network, no published ports). Each parameterized test counts once. Two D1 cases were rewritten (see the change log); the regression suite is now 405 cases (137 D1 + 268 D2), above the 100 required after D2. All pass: `mvn test` 409 test runs (parameterized variants included), 0 failures; `system-test/run.sh` 25 passed, 0 failed.
+
+Bugs found by the D2 system cases, each with a case that failed before the fix:
+- The client read a whole file into memory to chunk it and ran out of heap on a 150 MB file (D2-314). Chunking now streams: D2-034.
+- After a full disk, the server never finished writing a file: the space check allowed for the file once, but writing needs room for the staged chunk copies and the assembled file, and a failed write left its temporary files behind, filling the disk for good (D2-321). Fixed: D2-221, D2-222.
+
+Theme coverage (ticket scope):
+- **Enroll, tokens, device names, intruder** — DeviceRegistryTest, DeviceNameRulesTest, EnrollCommandTest, AuthInterceptorTest; D2-302 to D2-306, D2-322.
+- **Auto-join and non-empty leftover refusal, share name and path rules** — ShareJoinerTest, ShareNameRulesTest, ServerFolderPathRulesTest, FolderMoverTest; D2-316 to D2-318.
+- **Add and edit reach the server, nothing sent without changes** — CoordinatorPushTest, ShareWriterTest, FolderSyncTest, SyncCommandTest; D2-307 to D2-309, D2-319.
+- **Compression round trip** — TransitCodecTest; D2-310.
+- **Version mismatch** — SyncServiceSmokeTest, SyncServiceImplTest.
+- **Refused names, rename to a refused name** — D2-311, D2-312.
+- **Stale index chunk** — ServerIndexTest, D2-009.
+- **Disk full** — ShareWriterTest, ChunkStoreTest; D2-320, D2-321.
+- **Network split, crash mid-upload, server restart** — D2-313 to D2-315.
+- **`admin` through the control channel, other user refused** — ControlChannelTest, AdminCommandsTest, ServerRuntimeTest; D2-323, D2-324.
+- **No partial or temporary files** — FileAssemblerTest, D2-222, D2-325.
+
+| Id | Description | Layer | Test |
+|---|---|---|---|
+| D2-001 | Enrolling stores the credentials readable by the owner only | Integration | EnrollCommandTest |
+| D2-002 | A refused enrollment stores nothing | Integration | EnrollCommandTest |
+| D2-003 | An unreachable server is reported | Integration | EnrollCommandTest |
+| D2-004 | A server address without a port is rejected | Integration | EnrollCommandTest |
+| D2-005 | Sends new files and they are identical on the server | Integration | FolderSyncTest |
+| D2-006 | Second sync without changes uploads nothing and keeps the version | Integration | FolderSyncTest |
+| D2-007 | Changed file is sent again with only its new chunks | Integration | FolderSyncTest |
+| D2-008 | Resumes after an interrupted upload without resending stored chunks | Integration | FolderSyncTest |
+| D2-009 | Chunk the server index places in a file edited on the server is uploaded again | Integration | FolderSyncTest |
+| D2-010 | Excluded entries and the marker are not sent | Integration | FolderSyncTest |
+| D2-011 | Refused names are listed and not sent | Integration | FolderSyncTest |
+| D2-012 | Second sync of the same folder at the same time is refused | Integration | FolderSyncTest |
+| D2-013 | Syncs one folder and prints progress | Unit | SyncCommandTest |
+| D2-014 | Without a name syncs every folder | Unit | SyncCommandTest |
+| D2-015 | Second sync reports nothing to send | Unit | SyncCommandTest |
+| D2-016 | Unknown folder name | Unit | SyncCommandTest |
+| D2-017 | Not enrolled | Unit | SyncCommandTest |
+| D2-018 | Unreachable server | Unit | SyncCommandTest |
+| D2-019 | Full server disk says so and the next sync finishes | Unit | SyncCommandTest |
+| D2-020 | Refused names are reported | Unit | SyncCommandTest |
+| D2-021 | Folder add uploads when enrolled | Unit | SyncCommandTest |
+| D2-022 | Folder add without enrollment only registers | Unit | SyncCommandTest |
+| D2-023 | Assembles new file from chunks | Unit | FileAssemblerTest |
+| D2-024 | Replaces existing file when previous state matches | Unit | FileAssemblerTest |
+| D2-025 | Refuses to overwrite file changed since scan | Unit | FileAssemblerTest |
+| D2-026 | Refuses to create file that already exists unexpectedly | Unit | FileAssemblerTest |
+| D2-027 | Rejects path traversal above folder root | Unit | FileAssemblerTest |
+| D2-028 | Rejects absolute path | Unit | FileAssemblerTest |
+| D2-029 | Rejects path that escapes through a symlinked directory | Unit | FileAssemblerTest |
+| D2-030 | Rejects chunk whose bytes do not match its claimed hash | Unit | FileAssemblerTest |
+| D2-031 | Rejects assembled file that does not match expected file hash | Unit | FileAssemblerTest |
+| D2-032 | Staged chunks survive a failed assembly for reuse | Unit | FileAssemblerTest |
+| D2-033 | Does not leave a partial file on target when assembly fails | Unit | FileAssemblerTest |
+| D2-034 | Reading from a stream gives the same chunks as reading from memory | Unit | FastCdcChunkerTest |
+| D2-035 | A request reaches the handler and its reply comes back | Integration | ControlChannelTest |
+| D2-036 | The socket is readable and writable by its owner only | Integration | ControlChannelTest |
+| D2-037 | Nothing answers when there is no socket | Integration | ControlChannelTest |
+| D2-038 | A socket file left by a stopped process does not answer | Integration | ControlChannelTest |
+| D2-039 | Starting replaces a left over socket file | Integration | ControlChannelTest |
+| D2-040 | Closing removes the socket | Integration | ControlChannelTest |
+| D2-041 | A handler failure is reported as a failed command | Integration | ControlChannelTest |
+| D2-042 | A socket path too long for the system is refused with a clear message | Integration | ControlChannelTest |
+| D2-043 | With no agent the command runs directly under the lock | Unit | OneWriterTest |
+| D2-044 | With a running agent the command goes through the channel | Unit | OneWriterTest |
+| D2-045 | A lock held without an answering channel fails and changes nothing | Unit | OneWriterTest |
+| D2-046 | A busy lock is waited for and the command then runs directly | Unit | OneWriterTest |
+| D2-047 | An agent is seen as running only while its channel answers | Unit | OneWriterTest |
+| D2-048 | Writes and reads back | Unit | DeviceCredentialsFileTest |
+| D2-049 | A missing file means not enrolled | Unit | DeviceCredentialsFileTest |
+| D2-050 | The file is readable by its owner only | Unit | DeviceCredentialsFileTest |
+| D2-051 | Rewriting keeps the file owner only | Unit | DeviceCredentialsFileTest |
+| D2-052 | Both sides already match with no prior sync is none | Unit | ChangeDetectorTest |
+| D2-053 | Unchanged file on both sides is none | Unit | ChangeDetectorTest |
+| D2-054 | Only local changed is upload | Unit | ChangeDetectorTest |
+| D2-055 | Only remote changed is download | Unit | ChangeDetectorTest |
+| D2-056 | Local change with old timestamp still counts as change | Unit | ChangeDetectorTest |
+| D2-057 | Both changed to same content is none | Unit | ChangeDetectorTest |
+| D2-058 | Both changed newest local wins | Unit | ChangeDetectorTest |
+| D2-059 | Both changed newest remote wins | Unit | ChangeDetectorTest |
+| D2-060 | Both changed tie keeps local | Unit | ChangeDetectorTest |
+| D2-061 | Round trips arbitrary bytes and the hash taken before compression still matches after decompression | Unit | TransitCodecTest |
+| D2-062 | Compressed form is smaller for compressible data | Unit | TransitCodecTest |
+| D2-063 | Round trips empty data | Unit | TransitCodecTest |
+| D2-064 | Decompressing damaged data is rejected | Unit | TransitCodecTest |
+| D2-065 | Decompressing data that exceeds the declared limit is rejected without allocating it | Unit | TransitCodecTest |
+| D2-066 | Decompressing data at exactly the limit succeeds | Unit | TransitCodecTest |
+| D2-067 | Sync service grpc stub class is generated | Unit | ProtobufCodegenTest |
+| D2-068 | Enroll is a unary call | Integration | SyncServiceSmokeTest |
+| D2-069 | List folders carries the request header through | Integration | SyncServiceSmokeTest |
+| D2-070 | Get manifest returns a manifest | Integration | SyncServiceSmokeTest |
+| D2-071 | Push with a stale base version is rejected with the current manifest | Integration | SyncServiceSmokeTest |
+| D2-072 | Push with the current base version is accepted | Integration | SyncServiceSmokeTest |
+| D2-073 | Query missing chunks returns only the ones the server does not have | Integration | SyncServiceSmokeTest |
+| D2-074 | Upload chunk is client streaming | Integration | SyncServiceSmokeTest |
+| D2-075 | Download chunk is server streaming | Integration | SyncServiceSmokeTest |
+| D2-076 | An unsupported protocol version is refused and changes nothing | Integration | SyncServiceSmokeTest |
+| D2-077 | A created token is listed and can be revoked | Unit | AdminCommandsTest |
+| D2-078 | Revoking an unknown token fails | Unit | AdminCommandsTest |
+| D2-079 | A token must be valid for at least one hour | Unit | AdminCommandsTest |
+| D2-080 | Devices are listed and removed by name | Unit | AdminCommandsTest |
+| D2-081 | Removing an unknown device fails | Unit | AdminCommandsTest |
+| D2-082 | Folder location prints and moves a share | Unit | AdminCommandsTest |
+| D2-083 | Folder location of an unknown share fails | Unit | AdminCommandsTest |
+| D2-084 | A command fails without changes when the lock is held and nothing answers | Unit | AdminCommandsTest |
+| D2-085 | A token created through the channel enrolls a device | Integration | ServerRuntimeTest |
+| D2-086 | A second start on the same state is refused | Integration | ServerRuntimeTest |
+| D2-087 | Start forwarded to a running server is refused | Integration | ServerRuntimeTest |
+| D2-088 | Closing releases the state folder | Integration | ServerRuntimeTest |
+| D2-089 | An enrolled device is let through | Integration | AuthInterceptorTest |
+| D2-090 | An unknown device is refused with a generic error | Integration | AuthInterceptorTest |
+| D2-091 | A wrong secret is refused | Integration | AuthInterceptorTest |
+| D2-092 | A call without credentials is refused | Integration | AuthInterceptorTest |
+| D2-093 | A removed device is refused and told why | Integration | AuthInterceptorTest |
+| D2-094 | Enroll needs no credentials | Integration | AuthInterceptorTest |
+| D2-095 | Every message of a stream is checked | Integration | AuthInterceptorTest |
+| D2-096 | A valid stream completes | Integration | AuthInterceptorTest |
+| D2-097 | Stored chunk is returned and survives a new store | Unit | ChunkStoreTest |
+| D2-098 | Chunks live in the reserved temporary folder | Unit | ChunkStoreTest |
+| D2-099 | Bytes that do not match the id are refused and not stored | Unit | ChunkStoreTest |
+| D2-100 | Malformed id is refused | Unit | ChunkStoreTest |
+| D2-101 | Chunks are kept per share | Unit | ChunkStoreTest |
+| D2-102 | Removed chunk is gone | Unit | ChunkStoreTest |
+| D2-103 | Corrupted chunk on disk is not returned | Unit | ChunkStoreTest |
+| D2-104 | Full disk throws and stores nothing | Unit | ChunkStoreTest |
+| D2-105 | Chunks not kept are removed by prune | Unit | ChunkStoreTest |
+| D2-106 | New folder starts at version zero | Unit | CoordinatorPushTest |
+| D2-107 | Push from the current version is accepted and bumps the version | Unit | CoordinatorPushTest |
+| D2-108 | Of two pushes from one base only the first is accepted | Unit | CoordinatorPushTest |
+| D2-109 | Of two concurrent pushes from one base exactly one is accepted | Unit | CoordinatorPushTest |
+| D2-110 | Push referencing missing chunks is rejected listing them | Unit | CoordinatorPushTest |
+| D2-111 | Unchanged files are not checked for chunks again | Unit | CoordinatorPushTest |
+| D2-112 | Refused windows name drops only that entry | Unit | CoordinatorPushTest |
+| D2-113 | Refused folder name also refuses its content | Unit | CoordinatorPushTest |
+| D2-114 | Refused entries need no chunks | Unit | CoordinatorPushTest |
+| D2-115 | Case clash keeps the name already synced | Unit | CoordinatorPushTest |
+| D2-116 | Case clash between two new names keeps the first in byte order | Unit | CoordinatorPushTest |
+| D2-117 | Entries missing from a push are kept because deletes are not synced yet | Unit | CoordinatorPushTest |
+| D2-118 | Rename to a refused name deletes nothing | Unit | CoordinatorPushTest |
+| D2-119 | An edit replaces the entry | Unit | CoordinatorPushTest |
+| D2-120 | Push that changes nothing keeps the version | Unit | CoordinatorPushTest |
+| D2-121 | Unknown folder is rejected | Unit | CoordinatorPushTest |
+| D2-122 | Different chunker version is rejected | Unit | CoordinatorPushTest |
+| D2-123 | Push while the folder is moving gets retry later | Unit | CoordinatorPushTest |
+| D2-124 | A second move of the same folder is refused while one runs | Unit | CoordinatorPushTest |
+| D2-125 | Accepted push records the devices applied version | Unit | CoordinatorPushTest |
+| D2-126 | Version and manifest survive a restart | Unit | CoordinatorPushTest |
+| D2-127 | Stored manifest carries the folder id and version | Unit | CoordinatorPushTest |
+| D2-128 | Accepts letters digits dash underscore and dot | Unit | DeviceNameRulesTest |
+| D2-129 | Refuses an empty name | Unit | DeviceNameRulesTest |
+| D2-130 | Refuses a name starting with punctuation | Unit | DeviceNameRulesTest |
+| D2-131 | Refuses characters outside the allowed set | Unit | DeviceNameRulesTest |
+| D2-132 | Allows sixty three characters but not sixty four | Unit | DeviceNameRulesTest |
+| D2-133 | Refuses a name taken ignoring case | Unit | DeviceNameRulesTest |
+| D2-134 | A token is exchanged for an id and a secret | Unit | DeviceRegistryTest |
+| D2-135 | The server stores neither the secret nor the token | Unit | DeviceRegistryTest |
+| D2-136 | A token works only once | Unit | DeviceRegistryTest |
+| D2-137 | An expired token is refused | Unit | DeviceRegistryTest |
+| D2-138 | An unknown token is refused | Unit | DeviceRegistryTest |
+| D2-139 | A taken name fails before the token is spent | Unit | DeviceRegistryTest |
+| D2-140 | An invalid name fails before the token is spent | Unit | DeviceRegistryTest |
+| D2-141 | Each enrollment gets its own id and secret | Unit | DeviceRegistryTest |
+| D2-142 | An unknown device or a wrong secret is refused without a reason | Unit | DeviceRegistryTest |
+| D2-143 | A removed device with its secret is told why | Unit | DeviceRegistryTest |
+| D2-144 | Removal frees the name | Unit | DeviceRegistryTest |
+| D2-145 | Removing an unknown device returns false | Unit | DeviceRegistryTest |
+| D2-146 | Last seen is the server clock at the last authenticated call | Unit | DeviceRegistryTest |
+| D2-147 | Last seen survives a restart to the minute | Unit | DeviceRegistryTest |
+| D2-148 | Devices tokens and removals survive a restart | Unit | DeviceRegistryTest |
+| D2-149 | Open tokens are listed by id with their expiry | Unit | DeviceRegistryTest |
+| D2-150 | Spent and expired tokens are not listed | Unit | DeviceRegistryTest |
+| D2-151 | A revoked token can no longer be used | Unit | DeviceRegistryTest |
+| D2-152 | Revoking an unknown token changes nothing | Unit | DeviceRegistryTest |
+| D2-153 | Move copies everything switches the state and removes the old copy | Unit | FolderMoverTest |
+| D2-154 | Move keeps modified time mode and symlinks | Unit | FolderMoverTest |
+| D2-155 | Move to a mount root is allowed | Unit | FolderMoverTest |
+| D2-156 | Non empty destination is refused before copying | Unit | FolderMoverTest |
+| D2-157 | Destination inside the current path is refused | Unit | FolderMoverTest |
+| D2-158 | Destination containing the current path is refused | Unit | FolderMoverTest |
+| D2-159 | Destination overlapping another share is refused | Unit | FolderMoverTest |
+| D2-160 | Not enough free space is refused before copying | Unit | FolderMoverTest |
+| D2-161 | Unknown folder is refused | Unit | FolderMoverTest |
+| D2-162 | Pushes get retry later and local edits are held while copying | Unit | FolderMoverTest |
+| D2-163 | File changed during the copy is copied again | Unit | FolderMoverTest |
+| D2-164 | Crash while copying rolls back on recovery | Unit | FolderMoverTest |
+| D2-165 | Crash after the destination marker but before the switch rolls back | Unit | FolderMoverTest |
+| D2-166 | Crash after the switch resumes removing the old copy | Unit | FolderMoverTest |
+| D2-167 | Crash after the old marker is removed resumes removal | Unit | FolderMoverTest |
+| D2-168 | Recover with no journal changes nothing | Unit | FolderMoverTest |
+| D2-169 | Folder can be moved again after a rolled back move | Unit | FolderMoverTest |
+| D2-170 | Moved folder still accepts pushes afterwards | Unit | FolderMoverTest |
+| D2-171 | Existing folder under the files mount is accepted | Unit | ServerFolderPathRulesTest |
+| D2-172 | Missing folder is refused | Unit | ServerFolderPathRulesTest |
+| D2-173 | The files mount itself is refused | Unit | ServerFolderPathRulesTest |
+| D2-174 | Path outside any mount is refused naming the files mount | Unit | ServerFolderPathRulesTest |
+| D2-175 | A mount root is accepted | Unit | ServerFolderPathRulesTest |
+| D2-176 | Path inside another mount root is refused | Unit | ServerFolderPathRulesTest |
+| D2-177 | Path containing another mount root is refused | Unit | ServerFolderPathRulesTest |
+| D2-178 | Path inside another share is refused | Unit | ServerFolderPathRulesTest |
+| D2-179 | Path containing another share is refused | Unit | ServerFolderPathRulesTest |
+| D2-180 | Path inside the state folder is refused | Unit | ServerFolderPathRulesTest |
+| D2-181 | Path containing the state folder is refused | Unit | ServerFolderPathRulesTest |
+| D2-182 | The reserved temporary folder is refused | Unit | ServerFolderPathRulesTest |
+| D2-183 | Emptiness ignores lost and found | Unit | ServerFolderPathRulesTest |
+| D2-184 | Hidden file makes a folder non empty | Unit | ServerFolderPathRulesTest |
+| D2-185 | Missing index is rebuilt from the files without the marker | Unit | ServerIndexTest |
+| D2-186 | Corrupt index is rebuilt | Unit | ServerIndexTest |
+| D2-187 | Stored index is used until a rescan | Unit | ServerIndexTest |
+| D2-188 | Unknown folder is refused | Unit | ServerIndexTest |
+| D2-189 | New share is joined into an empty folder under the root | Unit | ShareJoinerTest |
+| D2-190 | Existing empty folder is joined | Unit | ShareJoinerTest |
+| D2-191 | Non empty folder refuses the share tells the device and raises an alert | Unit | ShareJoinerTest |
+| D2-192 | Invalid name is refused with an alert and creates nothing | Unit | ShareJoinerTest |
+| D2-193 | Name taken ignoring case is refused | Unit | ShareJoinerTest |
+| D2-194 | Name is stored in nfc form | Unit | ShareJoinerTest |
+| D2-195 | Share is created under the id the device chose | Unit | ShareJoinerTest |
+| D2-196 | Asking again for an existing id succeeds and changes nothing | Unit | ShareJoinerTest |
+| D2-197 | Id that is not a uuid is refused | Unit | ShareJoinerTest |
+| D2-198 | Each share gets its own id | Unit | ShareJoinerTest |
+| D2-199 | Plain name is accepted | Unit | ShareNameRulesTest |
+| D2-200 | Name with separator is refused | Unit | ShareNameRulesTest |
+| D2-201 | Dot dot is refused | Unit | ShareNameRulesTest |
+| D2-202 | Empty name is refused | Unit | ShareNameRulesTest |
+| D2-203 | Windows reserved name is refused | Unit | ShareNameRulesTest |
+| D2-204 | Leading dot is refused | Unit | ShareNameRulesTest |
+| D2-205 | Sixty three characters are accepted and sixty four refused | Unit | ShareNameRulesTest |
+| D2-206 | Length is counted after nfc normalisation | Unit | ShareNameRulesTest |
+| D2-207 | Name differing only in case from an existing share is refused | Unit | ShareNameRulesTest |
+| D2-208 | Name equal after nfc to an existing share is refused | Unit | ShareNameRulesTest |
+| D2-209 | Different name is accepted next to existing shares | Unit | ShareNameRulesTest |
+| D2-210 | Normalise returns nfc form | Unit | ShareNameRulesTest |
+| D2-211 | Files folders and contents match the manifest | Unit | ShareWriterTest |
+| D2-212 | Executable bit is kept | Unit | ShareWriterTest |
+| D2-213 | Symlink inside the folder is recreated | Unit | ShareWriterTest |
+| D2-214 | Marker file is never touched | Unit | ShareWriterTest |
+| D2-215 | Index is saved and used chunks are removed | Unit | ShareWriterTest |
+| D2-216 | Unchanged file is not rewritten | Unit | ShareWriterTest |
+| D2-217 | Changed file is rebuilt from unchanged chunks already on the server | Unit | ShareWriterTest |
+| D2-218 | Missing chunk leaves that file out lists the chunk and writes the rest | Unit | ShareWriterTest |
+| D2-219 | Full disk pauses the share keeps chunks and raises an alert | Unit | ShareWriterTest |
+| D2-220 | Paused share resumes once there is space | Unit | ShareWriterTest |
+| D2-221 | Writing a file needs room for its staged chunks and the assembled copy | Unit | ShareWriterTest |
+| D2-222 | Incomplete write leaves no temporary files behind | Unit | ShareWriterTest |
+| D2-223 | Share being moved is not written | Unit | ShareWriterTest |
+| D2-224 | Entry escaping the share is skipped | Unit | ShareWriterTest |
+| D2-225 | File whose chunk list does not match its checksum is not written | Unit | ShareWriterTest |
+| D2-226 | Empty file is written | Unit | ShareWriterTest |
+| D2-227 | File time is set even when only the time changed | Unit | ShareWriterTest |
+| D2-228 | Create folder makes the share and asking again is safe | Integration | SyncServiceFilesTest |
+| D2-229 | Refused share name tells the device why | Integration | SyncServiceFilesTest |
+| D2-230 | Manifest of an unknown share is not found | Integration | SyncServiceFilesTest |
+| D2-231 | An unsupported protocol version is refused on every call | Integration | SyncServiceFilesTest |
+| D2-232 | Query lists only the chunks the server lacks | Integration | SyncServiceFilesTest |
+| D2-233 | Uploaded chunk is stored only when it matches its id | Integration | SyncServiceFilesTest |
+| D2-234 | Upload to a full disk is refused as out of space | Integration | SyncServiceFilesTest |
+| D2-235 | Push with every chunk uploaded writes the files on the server | Integration | SyncServiceFilesTest |
+| D2-236 | Pushing the same folder again does not bump the version | Integration | SyncServiceFilesTest |
+| D2-237 | Push without the chunks lists what is missing | Integration | SyncServiceFilesTest |
+| D2-238 | Push on an old base gets the current manifest back | Integration | SyncServiceFilesTest |
+| D2-239 | Push to an unknown share is not found | Integration | SyncServiceFilesTest |
+| D2-240 | Enrolling returns credentials that authenticate | Integration | SyncServiceImplTest |
+| D2-241 | An unknown token is refused | Integration | SyncServiceImplTest |
+| D2-242 | A taken name is refused and the token stays unspent | Integration | SyncServiceImplTest |
+| D2-243 | An unsupported protocol version is refused and the token stays unspent | Integration | SyncServiceImplTest |
+| D2-301 | Server and a second server start on the private network | System | system-test/run.sh |
+| D2-302 | Device enrolls over the network with a fresh token | System | system-test/run.sh |
+| D2-303 | Intruder that never enrolled cannot sync | System | system-test/run.sh |
+| D2-304 | Intruder with a made-up token is refused and not listed | System | system-test/run.sh |
+| D2-305 | A spent token is refused on a second device | System | system-test/run.sh |
+| D2-306 | Taken and invalid names are refused without spending the token | System | system-test/run.sh |
+| D2-307 | Folder add uploads; server copy identical by hash, executable bit kept | System | system-test/run.sh |
+| D2-308 | Edits and a new file reach the server | System | system-test/run.sh |
+| D2-309 | Sync without changes sends nothing | System | system-test/run.sh |
+| D2-310 | Compressible files round trip through compression | System | system-test/run.sh |
+| D2-311 | Refused name is reported and not sent | System | system-test/run.sh |
+| D2-312 | Rename to a refused name deletes nothing on the server | System | system-test/run.sh |
+| D2-313 | Network split: sync says unreachable, then completes after reconnect | System | system-test/run.sh |
+| D2-314 | Device killed mid-upload resumes and the copies match | System | system-test/run.sh |
+| D2-315 | Server restart keeps files and version | System | system-test/run.sh |
+| D2-316 | Share joins an existing empty folder on the server | System | system-test/run.sh |
+| D2-317 | Non-empty leftover folder is refused and left untouched | System | system-test/run.sh |
+| D2-318 | Reserved Windows share name is refused | System | system-test/run.sh |
+| D2-319 | Two devices fill two shares on one server | System | system-test/run.sh |
+| D2-320 | Full server disk is reported and no partial file is written | System | system-test/run.sh |
+| D2-321 | After space is available the next sync finishes | System | system-test/run.sh |
+| D2-322 | Removed device is refused and told why | System | system-test/run.sh |
+| D2-323 | Admin command from another user is refused | System | system-test/run.sh |
+| D2-324 | Admin token commands go through the running server | System | system-test/run.sh |
+| D2-325 | No partial or temporary file in any share | System | system-test/run.sh |
+
+### D2 manual checklist
+
+Run on the user's own machines; does not count toward the totals.
+
+| Id | Command | Expected result |
+|---|---|---|
+| D2-M1 | On the server machine: `nodefilesync-server admin token create`, then on the Windows PC over Tailscale: `nodefilesync enroll <server>:7443 --token <token> --name pc` | `enrolled as pc`; `nodefilesync-server admin device list` shows `pc` |
+| D2-M2 | On the PC: `nodefilesync folder add <folder> --name <share>`, then `nodefilesync sync <share>` | Progress lines, then `sent N entries`; the server folder matches the PC folder by hash |
+| D2-M3 | Edit one file on the PC, then `nodefilesync sync <share>` | Only that file's changed chunks are sent; the server copy matches |
+| D2-M4 | On the PC, create `CON.txt` in the folder, then sync | `CON.txt` is reported as a refused name and not sent; the rest syncs |
+| D2-M5 | On the server, run `nodefilesync-server admin device list` as a different OS user | Refused: only the user who runs the server may use `admin` |
+| D2-M6 | Pause the server process (`kill -STOP <pid>`), run `nodefilesync-server admin device list`, then `kill -CONT <pid>` | The command reports the server is not answering instead of hanging; works again after resume |
+| D2-M7 | Sync a folder holding one very large file (several GB) | It finishes; client memory stays bounded. Known gap: the server holds a file's chunks in memory while writing it, so very large files may need more server memory |
+| D2-M8 | Disconnect Tailscale on the PC mid-sync, reconnect, sync again | First sync says the server is unreachable; the second completes and the copies match |

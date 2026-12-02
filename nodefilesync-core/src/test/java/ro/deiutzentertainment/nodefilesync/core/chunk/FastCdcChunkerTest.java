@@ -102,6 +102,32 @@ class FastCdcChunkerTest {
     }
 
     @Test
+    void readingFromAStreamGivesTheSameChunksAsReadingFromMemory() throws Exception {
+        FastCdcChunker chunker = new FastCdcChunker(ChunkerVersion.V1);
+        for (int size : new int[]{0, 1, 1000, 3 * 1024 * 1024 + 17}) {
+            byte[] data = randomBytes(size, size);
+            List<Chunk> fromMemory = chunker.chunk(data);
+
+            List<Chunk> fromStream = chunker.chunk(new java.io.ByteArrayInputStream(data));
+            List<Chunk> fromTrickle = chunker.chunk(new java.io.FilterInputStream(new java.io.ByteArrayInputStream(data)) {
+                @Override
+                public int read(byte[] b, int off, int len) throws java.io.IOException {
+                    return super.read(b, off, Math.min(len, 7));
+                }
+            });
+
+            for (List<Chunk> other : List.of(fromStream, fromTrickle)) {
+                assertEquals(fromMemory.size(), other.size(), "size " + size);
+                for (int i = 0; i < fromMemory.size(); i++) {
+                    assertEquals(fromMemory.get(i).hexId(), other.get(i).hexId());
+                    assertEquals(fromMemory.get(i).offset(), other.get(i).offset());
+                    assertEquals(fromMemory.get(i).length(), other.get(i).length());
+                }
+            }
+        }
+    }
+
+    @Test
     void sameContentAlwaysProducesTheSameChunkBoundaries() {
         byte[] data = randomBytes(2 * 1024 * 1024, 7);
         List<Chunk> first = new FastCdcChunker(ChunkerVersion.V1).chunk(data);

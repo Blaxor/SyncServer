@@ -138,6 +138,20 @@ class FolderSyncTest {
     }
 
     @Test
+    void chunkTheServerIndexPlacesInAFileEditedOnTheServerIsUploadedAgain() throws Exception {
+        byte[] content = randomBytes(200_000, 4);
+        Files.write(local.resolve("a.bin"), content);
+        sync.sync(folder, (d, t) -> { });
+        Files.write(onServer("a.bin"), randomBytes(200_000, 5));
+
+        Files.write(local.resolve("b.bin"), content);
+        FolderSync.Outcome o = sync.sync(folder, (d, t) -> { });
+
+        assertArrayEquals(content, Files.readAllBytes(onServer("b.bin")));
+        assertFalse(o.serverCopyIncomplete());
+    }
+
+    @Test
     void excludedEntriesAndTheMarkerAreNotSent() throws Exception {
         FolderMarkerFile.write(local, FOLDER_ID);
         Files.writeString(local.resolve("keep.txt"), "k");

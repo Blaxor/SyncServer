@@ -19,6 +19,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -254,6 +255,39 @@ class ShareWriterTest {
         assertTrue(r.complete());
         assertFalse(writer.isPaused(FOLDER_ID));
         assertSameFile("save.dat");
+    }
+
+    @Test
+    void writingAFileNeedsRoomForItsStagedChunksAndTheAssembledCopy() throws IOException {
+        Files.write(device.resolve("save.dat"), random(200_000, 6));
+        publish();
+        freeBytes.set(300_000);
+
+        ShareWriter.Result r = writer.materialize(FOLDER_ID);
+
+        assertTrue(r.diskFull());
+        assertTrue(Files.notExists(share.resolve("save.dat")));
+    }
+
+    @Test
+    void incompleteWriteLeavesNoTemporaryFilesBehind() throws IOException {
+        Files.write(device.resolve("a.bin"), random(200_000, 7));
+        Files.write(device.resolve("b.bin"), random(200_000, 8));
+        TMetadata scanned = new ManifestBuilder(device).build();
+        String withheld = scanned.getFilesList().stream().filter(f -> f.getNameWithExtension().equals("b.bin"))
+                .findFirst().orElseThrow().getChunks(0).getId();
+        publish(Set.of(withheld));
+
+        ShareWriter.Result r = writer.materialize(FOLDER_ID);
+
+        assertFalse(r.complete());
+        assertSameFile("a.bin");
+        Path assemble = rules.temporaryDirectory().resolve("assemble");
+        try (var left = Files.walk(assemble)) {
+            assertEquals(List.of(), left.filter(Files::isRegularFile).toList());
+        } catch (java.nio.file.NoSuchFileException gone) {
+            // nothing left at all
+        }
     }
 
     @Test
