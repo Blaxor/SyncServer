@@ -11,7 +11,6 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
-import ro.deiutzentertainment.nodefilesync.core.datastorage.StateDirectory;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
@@ -32,8 +31,6 @@ public final class EnrollCommand implements Callable<Integer> {
 
     private static final long DEADLINE_SECONDS = 30;
 
-    private static volatile Path stateRootOverride;
-
     @Parameters(paramLabel = "<host:port>", description = "the server's Tailscale address and port")
     String server;
 
@@ -49,7 +46,7 @@ public final class EnrollCommand implements Callable<Integer> {
 
     /** Points the command at this client state folder instead of the per-OS default. */
     public static void setStateRootForTesting(Path root) {
-        stateRootOverride = root;
+        ClientStateRoot.setForTesting(root);
     }
 
     @Override
@@ -61,7 +58,7 @@ public final class EnrollCommand implements Callable<Integer> {
             err.println("error: expected the server as <host:port>, got '" + server + "'");
             return 2;
         }
-        Path root = stateRootOverride != null ? stateRootOverride : new StateDirectory().root();
+        Path root = ClientStateRoot.get();
         Files.createDirectories(root);
         try (StateLock ignored = StateLock.acquire(root)) {
             Path file = root.resolve(DeviceCredentialsFile.FILE_NAME);

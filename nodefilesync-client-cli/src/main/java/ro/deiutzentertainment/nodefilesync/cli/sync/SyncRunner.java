@@ -1,0 +1,117 @@
+package ro.deiutzentertainment.nodefilesync.cli.sync;
+
+import io.grpc.ManagedChannel;
+import io.grpc.StatusRuntimeException;
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
+import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
+import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
+import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+
+/** Sends folders to the server this device is enrolled with and prints progress and results. */
+public final class SyncRunner {
+
+    private SyncRunner() {
+    }
+
+    /** The saved enrollment of this device, if it has one. */
+    public static Optional<TDeviceCredentials> credentials() throws IOException {
+        return DeviceCredentialsFile.read(ClientStateRoot.get().resolve(DeviceCredentialsFile.FILE_NAME));
+    }
+
+    /** Syncs each folder in turn; returns 0 when all of them finished, 1 otherwise. */
+    public static int run(TDeviceCredentials credentials, List<FolderRecord> folders, PrintStream out, PrintStream err) {
+        Path stateRoot = ClientStateRoot.get();
+        ManagedChannel channel = NettyChannelBuilder.forTarget(credentials.getServerAddress()).usePlaintext().build();
+        int exit = 0;
+        try {
+            FolderSync sync = new FolderSync(channel, credentials, stateRoot);
+            for (FolderRecord folder : folders) {
+                if (!syncOne(sync, folder, credentials.getServerAddress(), out, err)) {
+                    exit = 1;
+                }
+            }
+        } finally {
+            channel.shutdownNow();
+            try {
+                channel.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return exit;
+    }
+
+    private static boolean syncOne(FolderSync sync, FolderRecord folder, String address, PrintStream out,
+                                   PrintStream err) {
+        String name = folder.name();
+        int[] lastTenth = {-1};
+        try {
+            FolderSync.Outcome o = sync.sync(folder, (done, total) -> {
+                int tenth = total == 0 ? 10 : (int) (done * 10 / total);
+                if (tenth != lastTenth[0]) {
+                    lastTenth[0] = tenth;
+                    out.println(name + ": " + tenth * 10 + "% (" + size(done) + " of " + size(total) + ")");
+                }
+            });
+            if (o.entriesSent() == 0 && o.refusedByServer().isEmpty()) {
+                out.println(name + ": up to date (server version " + o.version() + ")");
+            } else {
+                out.println(name + ": sent " + o.entriesSent() + " entries, server version " + o.version());
+            }
+            for (RefusedEntry r : o.refusedHere()) {
+                out.println(name + ": not sent: " + r.relativePath() + " (" + r.reason() + ")");
+            }
+            for (RefusedEntry r : o.refusedByServer()) {
+                out.println(name + ": refused by the server: " + r.relativePath() + " (" + r.reason() + ")");
+            }
+            if (o.serverCopyIncomplete()) {
+                out.println(name + ": the server has not written every file yet; sync again later");
+            }
+            return true;
+        } catch (FolderSync.SyncException e) {
+            err.println(name + ": " + e.getMessage());
+        } catch (StatusRuntimeException e) {
+            err.println(name + ": " + describe(e, address));
+        } catch (IOException | RuntimeException e) {
+            err.println(name + ": sync failed: " + e.getMessage());
+        }
+        return false;
+    }
+
+    private static String describe(StatusRuntimeException e, String address) {
+        String detail = e.getStatus().getDescription() == null ? "" : e.getStatus().getDescription();
+        return switch (e.getStatus().getCode()) {
+            case UNAVAILABLE, DEADLINE_EXCEEDED -> "cannot reach the server at " + address
+                    + (detail.isEmpty() ? "" : " (" + detail + ")") + "; sync again when it is back";
+            case RESOURCE_EXHAUSTED -> "the server disk is full; the chunks already sent are kept,"
+                    + " free space on the server, then sync again";
+            case UNAUTHENTICATED, PERMISSION_DENIED -> "the server refused this device: " + detail;
+            default -> "the server answered " + e.getStatus().getCode() + (detail.isEmpty() ? "" : ": " + detail);
+        };
+    }
+
+    /** A byte count as B, KiB, MiB or GiB with one decimal. */
+    static String size(long bytes) {
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+        String[] units = {"KiB", "MiB", "GiB", "TiB"};
+        double v = bytes;
+        int u = -1;
+        while (v >= 1024 && u < units.length - 1) {
+            v /= 1024;
+            u++;
+        }
+        return String.format(Locale.ROOT, "%.1f %s", v, units[u]);
+    }
+}

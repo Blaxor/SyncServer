@@ -84,6 +84,32 @@ class ShareJoinerTest {
     }
 
     @Test
+    void shareIsCreatedUnderTheIdTheDeviceChose() throws IOException {
+        String id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        JoinResult r = joiner.join("GameSaves", "pc", id);
+        assertEquals(id, r.folderId());
+        assertEquals(id, FolderMarkerFile.read(files.resolve("GameSaves")).orElseThrow());
+    }
+
+    @Test
+    void askingAgainForAnExistingIdSucceedsAndChangesNothing() {
+        String id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        joiner.join("GameSaves", "pc", id);
+        JoinResult again = joiner.join("GameSaves", "pc", id);
+        assertNull(again.refusal());
+        assertEquals(id, again.folderId());
+        assertEquals(1, state.folders().size());
+        assertTrue(alerts.list().isEmpty());
+    }
+
+    @Test
+    void idThatIsNotAUuidIsRefused() {
+        assertNotNull(joiner.join("GameSaves", "pc", "../../etc").refusal());
+        assertTrue(state.folders().isEmpty());
+        assertTrue(Files.notExists(files.resolve("GameSaves")));
+    }
+
+    @Test
     void eachShareGetsItsOwnId() {
         JoinResult a = joiner.join("A", "pc");
         JoinResult b = joiner.join("B", "pc");

@@ -1,0 +1,85 @@
+package ro.deiutzentertainment.nodefilesync.cli.sync;
+
+import io.grpc.ManagedChannel;
+import io.grpc.Server;
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
+import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
+import ro.deiutzentertainment.nodefilesync.server.AlertLog;
+import ro.deiutzentertainment.nodefilesync.server.ChunkStore;
+import ro.deiutzentertainment.nodefilesync.server.Coordinator;
+import ro.deiutzentertainment.nodefilesync.server.DeviceRegistry;
+import ro.deiutzentertainment.nodefilesync.server.FreeSpace;
+import ro.deiutzentertainment.nodefilesync.server.ServerFolderPathRules;
+import ro.deiutzentertainment.nodefilesync.server.ServerIndex;
+import ro.deiutzentertainment.nodefilesync.server.ServerState;
+import ro.deiutzentertainment.nodefilesync.server.ShareJoiner;
+import ro.deiutzentertainment.nodefilesync.server.ShareWriter;
+import ro.deiutzentertainment.nodefilesync.server.SyncServiceImpl;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+
+/** A real server on a free local port, with its shares under {@code <dir>/files}. */
+public final class TestSyncServer implements AutoCloseable {
+
+    public final Path files;
+    public final ChunkStore store;
+    public final AtomicLong freeBytes = new AtomicLong(Long.MAX_VALUE);
+    private final DeviceRegistry registry;
+    private final Server server;
+
+    public TestSyncServer(Path dir) throws IOException {
+        files = Files.createDirectories(dir.resolve("files"));
+        Path stateDir = dir.resolve("state");
+        registry = new DeviceRegistry(dir.resolve("registry"), Clock.systemUTC());
+        ServerState state = new ServerState(stateDir);
+        ServerFolderPathRules rules = new ServerFolderPathRules(files, stateDir, Set.of());
+        AlertLog alerts = new AlertLog();
+        FreeSpace space = path -> freeBytes.get();
+        store = new ChunkStore(rules, space);
+        Coordinator coordinator = new Coordinator(state);
+        ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts, space);
+        SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
+                new ShareJoiner(state, rules, alerts), store, writer);
+        server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(SyncServiceImpl.withAuthentication(service, registry)).build().start();
+    }
+
+    public String address() {
+        return "127.0.0.1:" + server.getPort();
+    }
+
+    public ManagedChannel channel() {
+        return NettyChannelBuilder.forTarget(address()).usePlaintext().build();
+    }
+
+    /** Enrolls a device the way {@code enroll} does and returns what it would save. */
+    public TDeviceCredentials enroll(String name) {
+        ManagedChannel channel = channel();
+        try {
+            TEnrollResponse r = SyncServiceGrpc.newBlockingStub(channel).enroll(TEnrollRequest.newBuilder()
+                    .setEnrollmentToken(registry.createToken(Duration.ofHours(1)).token()).setRequestedName(name)
+                    .setProtocolVersion(ProtocolVersion.CURRENT).build());
+            return TDeviceCredentials.newBuilder().setServerAddress(address()).setDeviceId(r.getDeviceId())
+                    .setDeviceSecret(r.getDeviceSecret()).build();
+        } finally {
+            channel.shutdownNow();
+        }
+    }
+
+    @Override
+    public void close() {
+        server.shutdownNow();
+    }
+}

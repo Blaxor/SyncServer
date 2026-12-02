@@ -1,0 +1,344 @@
+package ro.deiutzentertainment.nodefilesync.server;
+
+import com.google.protobuf.ByteString;
+import io.grpc.ManagedChannel;
+import io.grpc.Server;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.grpc.inprocess.InProcessChannelBuilder;
+import io.grpc.inprocess.InProcessServerBuilder;
+import io.grpc.stub.StreamObserver;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
+import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
+import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
+import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
+import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
+import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
+import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
+import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TPushResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TQueryMissingChunksRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TRequestHeader;
+import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkResponse;
+
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SyncServiceFilesTest {
+
+    private static final String FOLDER_ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+    @TempDir
+    Path tmp;
+
+    private Path device;
+    private Path files;
+    private ServerState state;
+    private ChunkStore store;
+    private AtomicLong freeBytes;
+    private Server server;
+    private ManagedChannel channel;
+    private SyncServiceGrpc.SyncServiceBlockingStub stub;
+    private SyncServiceGrpc.SyncServiceStub async;
+    private TRequestHeader header;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        device = Files.createDirectories(tmp.resolve("device"));
+        files = Files.createDirectories(tmp.resolve("files"));
+        DeviceRegistry registry = new DeviceRegistry(tmp.resolve("registry"),
+                new MutableClock(Instant.parse("2026-12-01T10:00:00Z")));
+        state = new ServerState(tmp.resolve("state"));
+        ServerFolderPathRules rules = new ServerFolderPathRules(files, tmp.resolve("state"), Set.of());
+        AlertLog alerts = new AlertLog();
+        freeBytes = new AtomicLong(Long.MAX_VALUE);
+        FreeSpace space = path -> freeBytes.get();
+        store = new ChunkStore(rules, space);
+        Coordinator coordinator = new Coordinator(state);
+        ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts, space);
+        SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
+                new ShareJoiner(state, rules, alerts), store, writer);
+
+        String name = "files-" + System.nanoTime();
+        server = InProcessServerBuilder.forName(name).directExecutor()
+                .addService(SyncServiceImpl.withAuthentication(service, registry)).build().start();
+        channel = InProcessChannelBuilder.forName(name).directExecutor().build();
+        stub = SyncServiceGrpc.newBlockingStub(channel);
+        async = SyncServiceGrpc.newStub(channel);
+
+        TEnrollResponse enrolled = stub.enroll(TEnrollRequest.newBuilder()
+                .setEnrollmentToken(registry.createToken(Duration.ofHours(1)).token())
+                .setRequestedName("pc").setProtocolVersion(ProtocolVersion.CURRENT).build());
+        header = TRequestHeader.newBuilder().setDeviceId(enrolled.getDeviceId())
+                .setDeviceSecret(enrolled.getDeviceSecret()).setProtocolVersion(ProtocolVersion.CURRENT).build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        channel.shutdownNow();
+        server.shutdownNow();
+    }
+
+    private void createFolder(String name) {
+        stub.createFolder(TCreateFolderRequest.newBuilder().setHeader(header).setFolderId(FOLDER_ID).setName(name).build());
+    }
+
+    private TMetadata manifest() {
+        return stub.getManifest(TGetManifestRequest.newBuilder().setHeader(header).setFolderId(FOLDER_ID).build())
+                .getManifest();
+    }
+
+    /** The device folder's manifest, without entry ids, plus each chunk's bytes by id. */
+    private record Scan(TMetadata manifest, Map<String, byte[]> chunks) {
+    }
+
+    private Scan scan() throws IOException {
+        TMetadata scanned = new ManifestBuilder(device).build();
+        TMetadata.Builder b = scanned.toBuilder().clearFiles();
+        Map<String, byte[]> chunks = new LinkedHashMap<>();
+        for (TFileMetadata f : scanned.getFilesList()) {
+            b.addFiles(f.toBuilder().setId(""));
+            if (f.getEntryType() != EEntryType.E_ENTRY_TYPE_FILE) {
+                continue;
+            }
+            long offset = 0;
+            try (RandomAccessFile in = new RandomAccessFile(device.resolve(Coordinator.relativePath(f)).toFile(), "r")) {
+                for (TFileChunkMetadata c : f.getChunksList()) {
+                    byte[] bytes = new byte[(int) c.getLength()];
+                    in.seek(offset);
+                    in.readFully(bytes);
+                    offset += c.getLength();
+                    chunks.put(c.getId(), bytes);
+                }
+            }
+        }
+        return new Scan(b.build(), chunks);
+    }
+
+    private TUploadChunkResponse upload(String chunkId, byte[] raw) throws Exception {
+        CompletableFuture<TUploadChunkResponse> done = new CompletableFuture<>();
+        StreamObserver<TUploadChunkRequest> out = async.uploadChunk(new StreamObserver<>() {
+            @Override
+            public void onNext(TUploadChunkResponse value) {
+                done.complete(value);
+            }
+
+            @Override
+            public void onError(Throwable t) {
+                done.completeExceptionally(t);
+            }
+
+            @Override
+            public void onCompleted() {
+            }
+        });
+        byte[] compressed = TransitCodec.compress(raw);
+        int half = compressed.length / 2;
+        out.onNext(TUploadChunkRequest.newBuilder().setHeader(header).setFolderId(FOLDER_ID).setChunkId(chunkId)
+                .setData(ByteString.copyFrom(compressed, 0, half)).build());
+        out.onNext(TUploadChunkRequest.newBuilder().setHeader(header).setFolderId(FOLDER_ID).setChunkId(chunkId)
+                .setData(ByteString.copyFrom(compressed, half, compressed.length - half)).build());
+        out.onCompleted();
+        try {
+            return done.get(10, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            throw (Exception) e.getCause();
+        }
+    }
+
+    private TPushResponse push(long base, TMetadata manifest) {
+        return stub.push(TPushRequest.newBuilder().setHeader(header).setFolderId(FOLDER_ID).setBaseVersion(base)
+                .setManifest(manifest).build());
+    }
+
+    private static byte[] random(int size, long seed) {
+        byte[] b = new byte[size];
+        new Random(seed).nextBytes(b);
+        return b;
+    }
+
+    @Test
+    void createFolderMakesTheShareAndAskingAgainIsSafe() {
+        createFolder("Saves");
+        createFolder("Saves");
+
+        List<String> names = stub.listFolders(TListFoldersRequest.newBuilder().setHeader(header).build())
+                .getFoldersList().stream().map(f -> f.getFolderId() + "=" + f.getName()).toList();
+        assertEquals(List.of(FOLDER_ID + "=Saves"), names);
+        assertTrue(Files.isDirectory(files.resolve("Saves")));
+        assertEquals(0, manifest().getVersion());
+    }
+
+    @Test
+    void refusedShareNameTellsTheDeviceWhy() {
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> createFolder(".hidden"));
+        assertEquals(Status.Code.FAILED_PRECONDITION, e.getStatus().getCode());
+        assertFalse(e.getStatus().getDescription().isBlank());
+    }
+
+    @Test
+    void manifestOfAnUnknownShareIsNotFound() {
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, this::manifest);
+        assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
+    }
+
+    @Test
+    void anUnsupportedProtocolVersionIsRefusedOnEveryCall() {
+        header = header.toBuilder().setProtocolVersion(999).build();
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> createFolder("Saves"));
+        assertEquals(Status.Code.FAILED_PRECONDITION, e.getStatus().getCode());
+    }
+
+    @Test
+    void queryListsOnlyTheChunksTheServerLacks() throws Exception {
+        createFolder("Saves");
+        Files.write(device.resolve("a.dat"), random(300_000, 1));
+        Scan s = scan();
+        List<String> ids = new ArrayList<>(s.chunks().keySet());
+        upload(ids.getFirst(), s.chunks().get(ids.getFirst()));
+
+        List<String> missing = stub.queryMissingChunks(TQueryMissingChunksRequest.newBuilder().setHeader(header)
+                .setFolderId(FOLDER_ID).addAllChunkIds(ids).build()).getMissingChunkIdsList();
+
+        assertEquals(ids.subList(1, ids.size()), missing);
+    }
+
+    @Test
+    void uploadedChunkIsStoredOnlyWhenItMatchesItsId() throws Exception {
+        createFolder("Saves");
+        byte[] raw = random(20_000, 2);
+        String id = ChunkStore.sha256Hex(raw);
+
+        assertTrue(upload(id, raw).getStored());
+        assertTrue(store.has(FOLDER_ID, id));
+
+        String wrong = ChunkStore.sha256Hex(random(10, 3));
+        Exception e = assertThrows(Exception.class, () -> upload(wrong, raw));
+        assertEquals(Status.Code.INVALID_ARGUMENT, assertInstanceOf(StatusRuntimeException.class, e).getStatus().getCode());
+        assertFalse(store.has(FOLDER_ID, wrong));
+    }
+
+    @Test
+    void uploadToAFullDiskIsRefusedAsOutOfSpace() {
+        createFolder("Saves");
+        freeBytes.set(0);
+        byte[] raw = random(20_000, 4);
+
+        Exception e = assertThrows(Exception.class, () -> upload(ChunkStore.sha256Hex(raw), raw));
+        assertEquals(Status.Code.RESOURCE_EXHAUSTED,
+                assertInstanceOf(StatusRuntimeException.class, e).getStatus().getCode());
+    }
+
+    @Test
+    void pushWithEveryChunkUploadedWritesTheFilesOnTheServer() throws Exception {
+        createFolder("Saves");
+        Files.createDirectories(device.resolve("slot1"));
+        Files.write(device.resolve("slot1/save.dat"), random(500_000, 5));
+        Files.writeString(device.resolve("notes.txt"), "hello");
+        Scan s = scan();
+        for (Map.Entry<String, byte[]> c : s.chunks().entrySet()) {
+            upload(c.getKey(), c.getValue());
+        }
+
+        TPushResponse r = push(0, s.manifest());
+
+        assertTrue(r.getAccepted());
+        assertEquals(1, r.getNewVersion());
+        assertFalse(r.getServerCopyIncomplete());
+        assertArrayEquals(Files.readAllBytes(device.resolve("slot1/save.dat")),
+                Files.readAllBytes(files.resolve("Saves/slot1/save.dat")));
+        assertEquals("hello", Files.readString(files.resolve("Saves/notes.txt")));
+        assertEquals(1, manifest().getVersion());
+    }
+
+    @Test
+    void pushingTheSameFolderAgainDoesNotBumpTheVersion() throws Exception {
+        createFolder("Saves");
+        Files.writeString(device.resolve("notes.txt"), "hello");
+        Scan s = scan();
+        for (Map.Entry<String, byte[]> c : s.chunks().entrySet()) {
+            upload(c.getKey(), c.getValue());
+        }
+        push(0, s.manifest());
+
+        TPushResponse again = push(1, scan().manifest());
+
+        assertTrue(again.getAccepted());
+        assertEquals(1, again.getNewVersion());
+    }
+
+    @Test
+    void pushWithoutTheChunksListsWhatIsMissing() throws Exception {
+        createFolder("Saves");
+        Files.write(device.resolve("a.dat"), random(100_000, 6));
+        Scan s = scan();
+
+        TPushResponse r = push(0, s.manifest());
+
+        assertFalse(r.getAccepted());
+        assertEquals(List.copyOf(s.chunks().keySet()), r.getMissingChunkIdsList());
+        assertEquals(0, manifest().getVersion());
+    }
+
+    @Test
+    void pushOnAnOldBaseGetsTheCurrentManifestBack() throws Exception {
+        createFolder("Saves");
+        Files.writeString(device.resolve("notes.txt"), "hello");
+        Scan s = scan();
+        for (Map.Entry<String, byte[]> c : s.chunks().entrySet()) {
+            upload(c.getKey(), c.getValue());
+        }
+        push(0, s.manifest());
+        Files.writeString(device.resolve("notes.txt"), "changed");
+        Scan changed = scan();
+        for (Map.Entry<String, byte[]> c : changed.chunks().entrySet()) {
+            upload(c.getKey(), c.getValue());
+        }
+
+        TPushResponse r = push(0, changed.manifest());
+
+        assertFalse(r.getAccepted());
+        assertEquals(1, r.getCurrentManifest().getVersion());
+        assertTrue(r.getMissingChunkIdsList().isEmpty());
+    }
+
+    @Test
+    void pushToAnUnknownShareIsNotFound() throws Exception {
+        Files.writeString(device.resolve("notes.txt"), "hello");
+        TMetadata m = scan().manifest();
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> push(0, m));
+        assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
+    }
+}

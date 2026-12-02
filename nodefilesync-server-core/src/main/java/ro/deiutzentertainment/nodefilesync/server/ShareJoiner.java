@@ -29,6 +29,20 @@ public final class ShareJoiner {
      * @param deviceId the device asking, named in any alert
      */
     public synchronized JoinResult join(String name, String deviceId) {
+        return join(name, deviceId, UUID.randomUUID().toString());
+    }
+
+    /**
+     * Creates the share under the id the device chose. If a share with that id already exists
+     * it is returned unchanged, so asking twice is safe.
+     */
+    public synchronized JoinResult join(String name, String deviceId, String folderId) {
+        if (!isUuid(folderId)) {
+            return refuse(name, deviceId, "the folder id '" + folderId + "' is not a valid id");
+        }
+        if (state.folder(folderId).isPresent()) {
+            return JoinResult.joined(folderId);
+        }
         List<TServerFolder> existing = state.folders();
         String reason = ShareNameRules.validate(name, existing.stream().map(TServerFolder::getName).toList());
         if (reason != null) {
@@ -50,7 +64,6 @@ public final class ShareJoiner {
                 }
                 return refuse(n, deviceId, pathReason);
             }
-            String folderId = UUID.randomUUID().toString();
             FolderMarkerFile.write(folder, folderId);
             state.putFolder(TServerFolder.newBuilder().setFolderId(folderId).setName(n)
                     .setPath(folder.toString()).build());
@@ -58,6 +71,18 @@ public final class ShareJoiner {
             return JoinResult.joined(folderId);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
+        }
+    }
+
+    /** True for a UUID in its canonical lower-case text form. */
+    static boolean isUuid(String id) {
+        if (id == null) {
+            return false;
+        }
+        try {
+            return UUID.fromString(id).toString().equals(id);
+        } catch (IllegalArgumentException e) {
+            return false;
         }
     }
 

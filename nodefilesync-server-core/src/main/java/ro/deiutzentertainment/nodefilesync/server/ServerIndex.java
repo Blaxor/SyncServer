@@ -56,6 +56,15 @@ public final class ServerIndex {
         return index;
     }
 
+    /** Replaces the cache with what the server has just written to the share's folder. */
+    public void save(String folderId, TMetadata index) {
+        try {
+            AtomicFiles.writeAtomic(state.indexFile(folderId), index.toBuilder().setId(folderId).build().toByteArray());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private TServerFolder folder(String folderId) {
         return state.folder(folderId).orElseThrow(() -> new IllegalArgumentException("no share with id " + folderId));
     }

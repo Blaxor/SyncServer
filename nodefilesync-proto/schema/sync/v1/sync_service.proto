@@ -42,6 +42,17 @@ message TListFoldersResponse {
   repeated TFolderSummary folders = 1;
 }
 
+// Creates a share on the server under the id the device chose, so the marker file in every
+// copy holds the same id. Asking again for an id that already exists succeeds and changes nothing.
+message TCreateFolderRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+  string name = 3;
+}
+
+message TCreateFolderResponse {
+}
+
 message TGetManifestRequest {
   TRequestHeader header = 1;
   string folder_id = 2;
@@ -66,6 +77,18 @@ message TPushResponse {
   int64 new_version = 2;
   // Set only when rejected for a stale base_version, so the caller can pull and merge.
   metadata.v1.TMetadata current_manifest = 3;
+  // Set when rejected because the server lacks chunks the push needs; upload them and push again.
+  repeated string missing_chunk_ids = 4;
+  // Entries the server left out of an accepted push, and why.
+  repeated TRefusedPath refused = 5;
+  // The manifest was accepted but the server could not write every file yet (for example a full
+  // disk); it keeps the verified chunks and finishes when space is free.
+  bool server_copy_incomplete = 6;
+}
+
+message TRefusedPath {
+  string path = 1;
+  string reason = 2;
 }
 
 message TQueryMissingChunksRequest {
@@ -80,6 +103,7 @@ message TQueryMissingChunksResponse {
 
 // Any device holding the folder can answer these (swarm transfer, design doc §4), not only the
 // coordinator; the chunk index behind it is reused for both.
+// Upload data is the chunk zstd-compressed (TransitCodec), split over as many messages as needed.
 message TUploadChunkRequest {
   TRequestHeader header = 1;
   string folder_id = 2;
@@ -104,6 +128,7 @@ message TDownloadChunkResponse {
 service SyncService {
   rpc Enroll(TEnrollRequest) returns (TEnrollResponse);
   rpc ListFolders(TListFoldersRequest) returns (TListFoldersResponse);
+  rpc CreateFolder(TCreateFolderRequest) returns (TCreateFolderResponse);
   rpc GetManifest(TGetManifestRequest) returns (TGetManifestResponse);
   rpc Push(TPushRequest) returns (TPushResponse);
   rpc QueryMissingChunks(TQueryMissingChunksRequest) returns (TQueryMissingChunksResponse);

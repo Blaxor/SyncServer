@@ -18,6 +18,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -38,10 +39,20 @@ class SyncServiceImplTest {
         registry = new DeviceRegistry(state, new MutableClock(Instant.parse("2026-12-01T10:00:00Z")));
         String name = "sync-" + System.nanoTime();
         server = InProcessServerBuilder.forName(name).directExecutor()
-                .addService(SyncServiceImpl.withAuthentication(new SyncServiceImpl(registry), registry))
+                .addService(SyncServiceImpl.withAuthentication(service(), registry))
                 .build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
         stub = SyncServiceGrpc.newBlockingStub(channel);
+    }
+
+    private SyncServiceImpl service() {
+        ServerState serverState = new ServerState(state.resolve("server"));
+        ServerFolderPathRules rules = new ServerFolderPathRules(state.resolve("files"), state.resolve("server"), Set.of());
+        AlertLog alerts = new AlertLog();
+        ChunkStore store = new ChunkStore(rules, FreeSpace.DISK);
+        Coordinator coordinator = new Coordinator(serverState);
+        return new SyncServiceImpl(registry, serverState, coordinator, new ShareJoiner(serverState, rules, alerts), store,
+                new ShareWriter(serverState, new ServerIndex(serverState), store, coordinator, rules, alerts, FreeSpace.DISK));
     }
 
     @AfterEach

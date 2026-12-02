@@ -65,7 +65,7 @@ final class ServerRuntime implements AutoCloseable {
             ServerServices served = services;
             control = ControlServer.start(OneWriter.socketPath(stateDir), args -> handle(served, args));
             Server grpc = NettyServerBuilder.forAddress(listen)
-                    .addService(SyncServiceImpl.withAuthentication(new SyncServiceImpl(services.registry()),
+                    .addService(SyncServiceImpl.withAuthentication(services.syncService(),
                             services.registry()))
                     .build()
                     .start();
