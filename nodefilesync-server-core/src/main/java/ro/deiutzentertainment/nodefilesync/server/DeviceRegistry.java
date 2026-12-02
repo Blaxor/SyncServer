@@ -1,0 +1,264 @@
+package ro.deiutzentertainment.nodefilesync.server;
+
+import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrolledDevice;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrolledDevices;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollmentToken;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollmentTokens;
+import ro.deiutzentertainment.nodefilesync.proto.TRemovedDevice;
+import ro.deiutzentertainment.nodefilesync.proto.TRemovedDevices;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The devices allowed to call the server. A one-time expiring token is exchanged for a device
+ * id and a random secret; only hashes of tokens and secrets are stored, in
+ * {@code enrollment-tokens.pb}, {@code enrolled-devices.pb} and {@code removed-devices.pb}.
+ */
+public final class DeviceRegistry {
+
+    /** Last seen is written to disk at most this often per device; it is kept exact in memory. */
+    static final long LAST_SEEN_WRITE_INTERVAL_MILLIS = 60_000;
+
+    private static final int SECRET_BYTES = 32;
+
+    public record Enrollment(String deviceId, String secret) {
+    }
+
+    public enum AuthOutcome {
+        OK,
+        /** The device was removed; {@link AuthResult#reason()} says why. */
+        REMOVED,
+        /** Unknown device or wrong secret. */
+        UNKNOWN
+    }
+
+    public record AuthResult(AuthOutcome outcome, String reason) {
+    }
+
+    private final Path tokensFile;
+    private final Path devicesFile;
+    private final Path removedFile;
+    private final Clock clock;
+    private final SecureRandom random = new SecureRandom();
+
+    private final Map<String, TEnrolledDevice> devices = new LinkedHashMap<>();
+    private final Map<String, Long> lastSeenWritten = new LinkedHashMap<>();
+
+    public DeviceRegistry(Path stateRoot, Clock clock) {
+        this.tokensFile = stateRoot.resolve("enrollment-tokens.pb");
+        this.devicesFile = stateRoot.resolve("enrolled-devices.pb");
+        this.removedFile = stateRoot.resolve("removed-devices.pb");
+        this.clock = clock;
+        for (TEnrolledDevice d : readDevices().getDevicesList()) {
+            devices.put(d.getDeviceId(), d);
+            lastSeenWritten.put(d.getDeviceId(), d.getLastSeenMillis());
+        }
+    }
+
+    /** Creates a one-time token that expires after {@code validFor}. Only its hash is stored. */
+    public synchronized String createToken(Duration validFor) {
+        String token = randomString();
+        long now = clock.millis();
+        TEnrollmentTokens.Builder b = TEnrollmentTokens.newBuilder();
+        for (TEnrollmentToken t : readTokens().getTokensList()) {
+            if (t.getExpiresMillis() > now) {
+                b.addTokens(t);
+            }
+        }
+        b.addTokens(TEnrollmentToken.newBuilder()
+                .setTokenHash(hash(token))
+                .setCreatedMillis(now)
+                .setExpiresMillis(now + validFor.toMillis()));
+        write(tokensFile, b.build().toByteArray());
+        return token;
+    }
+
+    /**
+     * Spends the token and enrolls a device under {@code name}. The name is checked first, so a
+     * refused name leaves the token unspent.
+     */
+    public synchronized Enrollment enroll(String token, String name) throws EnrollmentException {
+        List<String> names = devices.values().stream().map(TEnrolledDevice::getName).toList();
+        String nameProblem = DeviceNameRules.validate(name, names);
+        if (nameProblem != null) {
+            throw new EnrollmentException(EnrollmentException.Reason.INVALID_NAME,
+                    "device name '" + name + "' " + nameProblem
+                            + ". Choose another name with --name, or remove the existing device on the"
+                            + " server first with 'admin device remove <name>'. The token was not used.");
+        }
+
+        long now = clock.millis();
+        ByteString tokenHash = hash(token == null ? "" : token);
+        TEnrollmentTokens.Builder remaining = TEnrollmentTokens.newBuilder();
+        boolean found = false;
+        for (TEnrollmentToken t : readTokens().getTokensList()) {
+            if (t.getExpiresMillis() <= now) {
+                continue;
+            }
+            if (!found && MessageDigest.isEqual(t.getTokenHash().toByteArray(), tokenHash.toByteArray())) {
+                found = true;
+                continue;
+            }
+            remaining.addTokens(t);
+        }
+        if (!found) {
+            throw new EnrollmentException(EnrollmentException.Reason.INVALID_TOKEN,
+                    "the enrollment token is unknown, expired or already used; create a new one on the server");
+        }
+
+        String deviceId = UUID.randomUUID().toString();
+        String secret = randomString();
+        TEnrolledDevice device = TEnrolledDevice.newBuilder()
+                .setDeviceId(deviceId)
+                .setName(name)
+                .setSecretHash(hash(secret))
+                .setEnrolledMillis(now)
+                .setLastSeenMillis(now)
+                .build();
+        devices.put(deviceId, device);
+        lastSeenWritten.put(deviceId, now);
+        write(tokensFile, remaining.build().toByteArray());
+        writeDevices();
+        return new Enrollment(deviceId, secret);
+    }
+
+    /** Checks a call's credentials and, if they are valid, records the server's clock as last seen. */
+    public synchronized AuthResult authenticate(String deviceId, String secret) {
+        if (deviceId == null || deviceId.isEmpty() || secret == null || secret.isEmpty()) {
+            return new AuthResult(AuthOutcome.UNKNOWN, null);
+        }
+        byte[] given = hash(secret).toByteArray();
+        TEnrolledDevice device = devices.get(deviceId);
+        if (device != null) {
+            if (!MessageDigest.isEqual(device.getSecretHash().toByteArray(), given)) {
+                return new AuthResult(AuthOutcome.UNKNOWN, null);
+            }
+            long now = clock.millis();
+            devices.put(deviceId, device.toBuilder().setLastSeenMillis(now).build());
+            if (now - lastSeenWritten.getOrDefault(deviceId, 0L) >= LAST_SEEN_WRITE_INTERVAL_MILLIS) {
+                lastSeenWritten.put(deviceId, now);
+                writeDevices();
+            }
+            return new AuthResult(AuthOutcome.OK, null);
+        }
+        for (TRemovedDevice r : readRemoved().getDevicesList()) {
+            if (r.getDeviceId().equals(deviceId) && MessageDigest.isEqual(r.getSecretHash().toByteArray(), given)) {
+                return new AuthResult(AuthOutcome.REMOVED, "this device ('" + r.getName() + "') was removed from the server: "
+                        + r.getReason() + ". Enroll again and join into empty folders.");
+            }
+        }
+        return new AuthResult(AuthOutcome.UNKNOWN, null);
+    }
+
+    /** Removes a device: its calls are refused from now on and its name is free. Files are not touched. */
+    public synchronized boolean remove(String deviceId, String reason) {
+        TEnrolledDevice device = devices.remove(deviceId);
+        if (device == null) {
+            return false;
+        }
+        lastSeenWritten.remove(deviceId);
+        TRemovedDevices.Builder removed = readRemoved().toBuilder();
+        removed.addDevices(TRemovedDevice.newBuilder()
+                .setDeviceId(deviceId)
+                .setName(device.getName())
+                .setSecretHash(device.getSecretHash())
+                .setRemovedMillis(clock.millis())
+                .setReason(reason == null ? "" : reason));
+        write(removedFile, removed.build().toByteArray());
+        writeDevices();
+        return true;
+    }
+
+    public synchronized List<TEnrolledDevice> devices() {
+        return new ArrayList<>(devices.values());
+    }
+
+    public synchronized Optional<TEnrolledDevice> device(String deviceId) {
+        return Optional.ofNullable(devices.get(deviceId));
+    }
+
+    /** Writes the exact last-seen times now, for example before the server stops. */
+    public synchronized void flush() {
+        devices.keySet().forEach(id -> lastSeenWritten.put(id, devices.get(id).getLastSeenMillis()));
+        writeDevices();
+    }
+
+    private void writeDevices() {
+        write(devicesFile, TEnrolledDevices.newBuilder().addAllDevices(devices.values()).build().toByteArray());
+    }
+
+    private String randomString() {
+        byte[] bytes = new byte[SECRET_BYTES];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static ByteString hash(String value) {
+        try {
+            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private TEnrolledDevices readDevices() {
+        byte[] bytes = read(devicesFile);
+        return parse(() -> TEnrolledDevices.parseFrom(bytes));
+    }
+
+    private TEnrollmentTokens readTokens() {
+        byte[] bytes = read(tokensFile);
+        return parse(() -> TEnrollmentTokens.parseFrom(bytes));
+    }
+
+    private TRemovedDevices readRemoved() {
+        byte[] bytes = read(removedFile);
+        return parse(() -> TRemovedDevices.parseFrom(bytes));
+    }
+
+    private interface Parser<T> {
+        T parse() throws InvalidProtocolBufferException;
+    }
+
+    private static <T> T parse(Parser<T> parser) {
+        try {
+            return parser.parse();
+        } catch (InvalidProtocolBufferException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static byte[] read(Path file) {
+        try {
+            return AtomicFiles.readOrEmpty(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void write(Path file, byte[] bytes) {
+        try {
+            AtomicFiles.writeAtomic(file, bytes);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

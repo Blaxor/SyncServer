@@ -58,3 +58,10 @@ message TIndexEntry {
 message TIndexState {
   repeated TIndexEntry entries = 1;
 }
+
+// credentials.pb: this device's identity on the server, readable by its own user only.
+message TDeviceCredentials {
+  string server_address = 1;
+  string device_id = 2;
+  string device_secret = 3;
+}
