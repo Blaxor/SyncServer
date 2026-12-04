@@ -44,7 +44,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `folder add <path> --name <name>` | shares a folder for the first time; may contain files |
 | `folder join <name> <path>` | joins a shared folder; the path must be empty |
 | `... --exclude <pattern>` / `--exclude-file <file>` | on `add` and `join`: excluded from the first sync |
-| `folder list` / `folder list --available` | folders here, or folders you can see on the server |
+| `folder list` / `folder list --available` | folders here, or folders you can see on the server, grouped by name (`project/in-sky` under `project`) with size; folder names may contain `/` at any depth, and one folder may not sit inside another |
 | `folder exclude <name> list` / `add <pattern>` / `remove <pattern>` | manages this device's excludes (gitignore rules; `\` is stored as `/`); refused on the server, as are `--exclude` options there |
 | `folder delay <name> <seconds>` | quiet time before a changed file is sent (default 5) |
 | `folder pause <name>` / `folder resume <name>` | stops for now, or catches up |
