@@ -1,0 +1,346 @@
+#!/bin/bash
+# Runs the D2 system cases: builds both command-line tools, starts system-test/compose.yaml on a private
+# network, drives the devices through their command line and compares folders by hash.
+# Usage: system-test/run.sh            (KEEP=1 keeps the run folder and containers for inspection)
+# Prints one PASS/FAIL line per case and exits non-zero when any case fails.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+REPO=$(dirname "$HERE")
+IMAGE=maven:3.9.11-eclipse-temurin-25
+BASE=/data/cache/containers/nodefilesync
+BUILD=$BASE/build
+export RUN=$BASE/run-$(date +%Y%m%d-%H%M%S)
+PROJECT=nfs-systest
+PASSED=0
+FAILED=0
+FAILED_IDS=()
+
+dc() { docker compose -p "$PROJECT" -f "$HERE/compose.yaml" "$@"; }
+ex() { local svc=$1; shift; dc exec -T "$svc" "$@" </dev/null; }
+nfs() { local dev=$1; shift; ex "$dev" /opt/nfs/bin/nodefilesync "$@"; }
+admin() { local srv=$1; shift; ex "$srv" /opt/nfs/bin/nodefilesync-server admin "$@"; }
+sh_in() { local svc=$1; shift; ex "$svc" sh -c "$*"; }
+token() { admin "$1" token create | awk '/^token:/{print $2}'; }
+
+cleanup() {
+    if [ "${KEEP:-0}" = 1 ]; then
+        echo "kept: $RUN (remove with: docker compose -p $PROJECT -f $HERE/compose.yaml down -v)"
+        return
+    fi
+    dc down -v --remove-orphans >/dev/null 2>&1
+    rm -rf "$RUN"
+}
+trap cleanup EXIT
+
+# Lists a folder's entries with a content hash for files and the executable files, skipping the marker
+# and the server's reserved temporary folder, so two copies can be compared as text.
+tree_of() {
+    sh_in "$1" "cd '$2' && find . -name .nodefilesync-tmp -prune -o ! -name .nodefilesync-folder-id -print | sort \
+        && find . -name .nodefilesync-tmp -prune -o -type f ! -name .nodefilesync-folder-id -print0 | sort -z | xargs -0 -r sha256sum \
+        && echo executable: && find . -name .nodefilesync-tmp -prune -o -type f -perm -u+x -print | sort"
+}
+
+same_tree() { # <device> <device folder> <server> <server folder>
+    local a b
+    a=$(tree_of "$1" "$2") || return 1
+    b=$(tree_of "$3" "$4") || return 1
+    if [ "$a" != "$b" ]; then
+        diff <(echo "$a") <(echo "$b") | head -20
+        return 1
+    fi
+}
+
+wait_listening() {
+    for _ in $(seq 1 60); do
+        dc logs "$1" 2>/dev/null | grep -q "listening on" && return 0
+        sleep 1
+    done
+    dc logs "$1" | tail -20
+    return 1
+}
+
+# Runs one case function; its output goes to the run's log folder and is shown only when it fails.
+check() {
+    local id=$1 desc=$2 fn=$3 log="$RUN/logs/$1.log"
+    if ( set -e; $fn ) >"$log" 2>&1; then
+        PASSED=$((PASSED + 1))
+        echo "PASS $id $desc"
+    else
+        FAILED=$((FAILED + 1))
+        FAILED_IDS+=("$id")
+        echo "FAIL $id $desc"
+        sed 's/^/     /' "$log" | tail -25
+    fi
+}
+
+contains() { # <text> <expected part>
+    case "$1" in *"$2"*) return 0 ;; esac
+    echo "expected to contain: $2"
+    echo "got: $1"
+    return 1
+}
+
+build() {
+    mkdir -p "$BUILD/repo" "$BUILD/m2" "$RUN"/{bin/bin,bin/server,bin/client,logs,server/state,server/files,smallserver/state}
+    mkdir -p "$RUN"/{pc,laptop,agent-1,agent-2,intruder}
+    rm -rf "$BUILD/repo"/*
+    (cd "$REPO" && tar --exclude=.git --exclude=target --exclude=docs/reviews -cf - .) | tar -xf - -C "$BUILD/repo"
+    timeout 900 docker run --rm --user 995:983 --memory 3g --cpus 2 -v "$BUILD/repo:/work" -v "$BUILD/m2:/tmp/.m2" \
+        -w /work -e HOME=/tmp "$IMAGE" mvn -B -q -Dmaven.repo.local=/tmp/.m2/repository -DskipTests \
+        -pl nodefilesync-server-cli,nodefilesync-client-cli -am package </dev/null || return 1
+    cp -r "$BUILD/repo/nodefilesync-server-cli/target/lib" "$RUN/bin/server/"
+    cp "$BUILD"/repo/nodefilesync-server-cli/target/nodefilesync-server-cli-*.jar "$RUN/bin/server/nodefilesync.jar"
+    cp -r "$BUILD/repo/nodefilesync-client-cli/target/lib" "$RUN/bin/client/"
+    cp "$BUILD"/repo/nodefilesync-client-cli/target/nodefilesync-client-cli-*.jar "$RUN/bin/client/nodefilesync.jar"
+    printf '#!/bin/sh\nexec java $NFS_JAVA_OPTS --enable-native-access=ALL-UNNAMED -jar /opt/nfs/server/nodefilesync.jar "$@"\n' \
+        >"$RUN/bin/bin/nodefilesync-server"
+    printf '#!/bin/sh\nexec java --enable-native-access=ALL-UNNAMED -jar /opt/nfs/client/nodefilesync.jar "$@"\n' \
+        >"$RUN/bin/bin/nodefilesync"
+    chmod 755 "$RUN"/bin/bin/*
+}
+
+# ---- cases --------------------------------------------------------------------------------------
+
+c_server_starts() {
+    wait_listening server
+    wait_listening smallserver
+}
+
+c_enroll_over_network() {
+    local t out
+    t=$(token server)
+    out=$(nfs pc enroll server:7443 --token "$t" --name pc)
+    contains "$out" "enrolled as pc"
+    contains "$(admin server device list)" "pc  id "
+}
+
+c_intruder_without_enrollment() {
+    local out
+    sh_in intruder "mkdir -p /home/dev/Loot && echo x > /home/dev/Loot/a.txt"
+    nfs intruder folder add /home/dev/Loot --name Loot
+    if out=$(nfs intruder sync Loot 2>&1); then echo "sync succeeded: $out"; return 1; fi
+    contains "$out" "not enrolled"
+    sh_in server "test ! -e /files/Loot"
+}
+
+c_intruder_unknown_token() {
+    local out
+    if out=$(nfs intruder enroll server:7443 --token made-up-token --name intruder 2>&1); then return 1; fi
+    contains "$out" "enrollment refused"
+    if contains "$(admin server device list)" "intruder"; then return 1; fi
+}
+
+c_reused_token_refused() {
+    local t out
+    t=$(token server)
+    nfs agent-2 enroll server:7443 --token "$t" --name agent-2
+    if out=$(nfs laptop enroll server:7443 --token "$t" --name laptop 2>&1); then return 1; fi
+    contains "$out" "enrollment refused"
+}
+
+c_taken_name_keeps_token() {
+    local t out
+    t=$(token server)
+    if out=$(nfs laptop enroll server:7443 --token "$t" --name PC 2>&1); then return 1; fi
+    contains "$out" "enrollment refused"
+    if out=$(nfs laptop enroll server:7443 --token "$t" --name -laptop 2>&1); then return 1; fi
+    contains "$out" "enrollment refused"
+    out=$(nfs laptop enroll server:7443 --token "$t" --name laptop)
+    contains "$out" "enrolled as laptop"
+}
+
+c_add_reaches_server() {
+    sh_in pc "mkdir -p /home/dev/Saves/slot1 /home/dev/Saves/empty \
+        && head -c 3000000 /dev/urandom > /home/dev/Saves/slot1/save.dat \
+        && echo hello > /home/dev/Saves/notes.txt \
+        && printf '#!/bin/sh\necho run\n' > /home/dev/Saves/run.sh && chmod +x /home/dev/Saves/run.sh"
+    nfs pc folder add /home/dev/Saves --name Saves
+    same_tree pc /home/dev/Saves server /files/Saves
+}
+
+c_edit_reaches_server() {
+    local out
+    sh_in pc "head -c 100000 /dev/urandom >> /home/dev/Saves/slot1/save.dat && echo more >> /home/dev/Saves/notes.txt \
+        && echo new > /home/dev/Saves/slot1/new.txt"
+    out=$(nfs pc sync Saves)
+    contains "$out" "Saves: sent 2 entries"
+    same_tree pc /home/dev/Saves server /files/Saves
+}
+
+c_no_change_sends_nothing() {
+    local out
+    out=$(nfs pc sync Saves)
+    contains "$out" "Saves: up to date"
+    if contains "$out" "%"; then return 1; fi
+}
+
+c_compressible_file_round_trips() {
+    sh_in pc "head -c 20000000 /dev/zero > /home/dev/Saves/zeros.bin && yes line | head -c 5000000 > /home/dev/Saves/text.log"
+    nfs pc sync Saves
+    same_tree pc /home/dev/Saves server /files/Saves
+}
+
+c_refused_name_reported() {
+    local out
+    sh_in pc "echo no > '/home/dev/Saves/bad:name.txt'"
+    out=$(nfs pc sync Saves)
+    contains "$out" "not sent: bad:name.txt"
+    sh_in server "test ! -e '/files/Saves/bad:name.txt'"
+    sh_in pc "rm '/home/dev/Saves/bad:name.txt'"
+}
+
+c_rename_to_refused_name_deletes_nothing() {
+    local out
+    sh_in pc "mv /home/dev/Saves/notes.txt '/home/dev/Saves/notes?.txt'"
+    out=$(nfs pc sync Saves)
+    contains "$out" "not sent: notes?.txt"
+    sh_in server "test -s /files/Saves/notes.txt && test ! -e '/files/Saves/notes?.txt'"
+    sh_in pc "mv '/home/dev/Saves/notes?.txt' /home/dev/Saves/notes.txt"
+}
+
+c_network_split_then_sync() {
+    local out net
+    net="${PROJECT}_sync"
+    sh_in pc "echo offline-edit >> /home/dev/Saves/notes.txt"
+    docker network disconnect "$net" "$(dc ps -q pc)"
+    if out=$(nfs pc sync Saves 2>&1); then docker network connect "$net" "$(dc ps -q pc)"; return 1; fi
+    docker network connect --alias pc "$net" "$(dc ps -q pc)"
+    contains "$out" "cannot reach the server at server:7443"
+    nfs pc sync Saves
+    same_tree pc /home/dev/Saves server /files/Saves
+}
+
+c_crash_mid_upload_then_resume() {
+    sh_in pc "head -c 150000000 /dev/urandom > /home/dev/Saves/big.bin"
+    dc exec -d -T pc /opt/nfs/bin/nodefilesync sync Saves </dev/null
+    sleep 3
+    docker kill "$(dc ps -q pc)" >/dev/null
+    dc start pc >/dev/null
+    nfs pc sync Saves
+    same_tree pc /home/dev/Saves server /files/Saves
+}
+
+c_server_restart_keeps_everything() {
+    local out
+    dc restart server >/dev/null
+    sleep 2
+    wait_listening server
+    out=$(nfs pc sync Saves)
+    contains "$out" "Saves: up to date"
+    same_tree pc /home/dev/Saves server /files/Saves
+}
+
+c_join_existing_empty_folder() {
+    sh_in server "mkdir -p /files/Music"
+    sh_in laptop "mkdir -p /home/dev/Music && echo song > /home/dev/Music/a.txt"
+    nfs laptop folder add /home/dev/Music --name Music
+    same_tree laptop /home/dev/Music server /files/Music
+}
+
+c_non_empty_leftover_refused() {
+    local out
+    sh_in server "mkdir -p /files/Old && echo keep > /files/Old/kept.txt"
+    sh_in laptop "mkdir -p /home/dev/Old && echo mine > /home/dev/Old/kept.txt"
+    nfs laptop folder add /home/dev/Old --name Old || true
+    if out=$(nfs laptop sync Old 2>&1); then echo "$out"; return 1; fi
+    contains "$out" "Old"
+    test "$(sh_in server 'cat /files/Old/kept.txt')" = keep
+}
+
+c_invalid_share_name_refused() {
+    local out
+    sh_in laptop "mkdir -p /home/dev/Con && echo x > /home/dev/Con/a.txt"
+    nfs laptop folder add /home/dev/Con --name CON || true
+    if out=$(nfs laptop sync CON 2>&1); then echo "$out"; return 1; fi
+    sh_in server "test ! -e /files/CON"
+}
+
+c_two_devices_two_shares() {
+    sh_in agent-2 "mkdir -p /home/dev/Mods && head -c 500000 /dev/urandom > /home/dev/Mods/mod.jar"
+    nfs agent-2 folder add /home/dev/Mods --name Mods
+    same_tree agent-2 /home/dev/Mods server /files/Mods
+    same_tree pc /home/dev/Saves server /files/Saves
+}
+
+c_disk_full_reported() {
+    local t out
+    t=$(token smallserver)
+    nfs agent-1 enroll smallserver:7443 --token "$t" --name agent-1
+    sh_in smallserver "head -c 20000000 /dev/zero > /files/filler.bin"
+    sh_in agent-1 "mkdir -p /home/dev/Big && head -c 6000000 /dev/urandom > /home/dev/Big/big.bin"
+    nfs agent-1 folder add /home/dev/Big --name Big || true
+    if out=$(nfs agent-1 sync Big 2>&1); then echo "$out"; return 1; fi
+    contains "$out" "the server disk is full"
+    sh_in smallserver "test ! -e /files/Big/big.bin"
+}
+
+c_disk_full_then_space_finishes() {
+    sh_in smallserver "rm /files/filler.bin"
+    nfs agent-1 sync Big
+    same_tree agent-1 /home/dev/Big smallserver /files/Big
+}
+
+c_removed_device_refused() {
+    local out
+    admin server device remove laptop
+    if out=$(nfs laptop sync Music 2>&1); then return 1; fi
+    contains "$out" "the server refused this device"
+}
+
+c_admin_other_user_refused() {
+    if dc exec -T --user 1000:1000 server /opt/nfs/bin/nodefilesync-server admin token list </dev/null; then
+        return 1
+    fi
+}
+
+c_admin_through_running_server() {
+    local out id
+    out=$(admin server token create)
+    id=$(echo "$out" | awk '/^id:/{print $2}')
+    contains "$(admin server token list)" "$id"
+    admin server token revoke "$id"
+    if contains "$(admin server token list)" "$id"; then return 1; fi
+}
+
+c_no_partial_files_in_shares() {
+    if sh_in server "find /files -path /files/.nodefilesync-tmp -prune -o -name '*.part' -print -o -name '*.tmp' -print" \
+        | grep .; then
+        return 1
+    fi
+}
+
+# ---- run ----------------------------------------------------------------------------------------
+
+echo "run folder: $RUN"
+build || { echo "build failed"; exit 1; }
+dc up -d >/dev/null 2>&1 || { dc up -d; exit 1; }
+
+check D2-301 "server and a second server start on the private network" c_server_starts
+check D2-302 "device enrolls over the network with a fresh token" c_enroll_over_network
+check D2-303 "intruder that never enrolled cannot sync" c_intruder_without_enrollment
+check D2-304 "intruder with a made-up token is refused and not listed" c_intruder_unknown_token
+check D2-305 "a spent token is refused on a second device" c_reused_token_refused
+check D2-306 "taken and invalid names are refused without spending the token" c_taken_name_keeps_token
+check D2-307 "folder add uploads; server copy identical by hash, executable bit kept" c_add_reaches_server
+check D2-308 "edits and a new file reach the server" c_edit_reaches_server
+check D2-309 "sync without changes sends nothing" c_no_change_sends_nothing
+check D2-310 "compressible files round trip through compression" c_compressible_file_round_trips
+check D2-311 "refused name is reported and not sent" c_refused_name_reported
+check D2-312 "rename to a refused name deletes nothing on the server" c_rename_to_refused_name_deletes_nothing
+check D2-313 "network split: sync says unreachable, then completes after reconnect" c_network_split_then_sync
+check D2-314 "device killed mid-upload resumes and the copies match" c_crash_mid_upload_then_resume
+check D2-315 "server restart keeps files and version" c_server_restart_keeps_everything
+check D2-316 "share joins an existing empty folder on the server" c_join_existing_empty_folder
+check D2-317 "non-empty leftover folder is refused and left untouched" c_non_empty_leftover_refused
+check D2-318 "reserved Windows share name is refused" c_invalid_share_name_refused
+check D2-319 "two devices fill two shares on one server" c_two_devices_two_shares
+check D2-320 "full server disk is reported and no partial file is written" c_disk_full_reported
+check D2-321 "after space is available the next sync finishes" c_disk_full_then_space_finishes
+check D2-322 "removed device is refused and told why" c_removed_device_refused
+check D2-323 "admin command from another user is refused" c_admin_other_user_refused
+check D2-324 "admin token commands go through the running server" c_admin_through_running_server
+check D2-325 "no partial or temporary file in any share" c_no_partial_files_in_shares
+
+echo
+echo "system cases: $PASSED passed, $FAILED failed${FAILED_IDS[*]:+ (${FAILED_IDS[*]})}"
+[ "$FAILED" = 0 ]

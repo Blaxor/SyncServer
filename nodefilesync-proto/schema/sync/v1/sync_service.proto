@@ -1,0 +1,139 @@
+syntax = "proto3";
+package sync.v1;
+
+import "metadata/v1/file_metadata.proto";
+
+option java_package = "ro.deiutzentertainment.nodefilesync.proto";
+option java_multiple_files = true;
+
+// Carried on every authenticated call (design doc §2, "Each connection states its protocol
+// version" and "every authenticated call carries the device's UTC time"). The coordinator
+// refuses a call whose protocol_version it does not support, with a clear status and no other
+// effect; a supported-but-older version is accepted and `status` suggests updating.
+message TRequestHeader {
+  string device_id = 1;
+  string device_secret = 2;
+  int64 device_time_millis = 3;
+  int32 protocol_version = 4;
+}
+
+message TEnrollRequest {
+  string enrollment_token = 1;
+  string requested_name = 2;
+  int32 protocol_version = 3;
+}
+
+message TEnrollResponse {
+  string device_id = 1;
+  string device_secret = 2;
+}
+
+message TListFoldersRequest {
+  TRequestHeader header = 1;
+}
+
+message TFolderSummary {
+  string folder_id = 1;
+  string name = 2;
+  bool read_only = 3;
+}
+
+message TListFoldersResponse {
+  repeated TFolderSummary folders = 1;
+}
+
+// Creates a share on the server under the id the device chose, so the marker file in every
+// copy holds the same id. Asking again for an id that already exists succeeds and changes nothing.
+message TCreateFolderRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+  string name = 3;
+}
+
+message TCreateFolderResponse {
+}
+
+message TGetManifestRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+}
+
+message TGetManifestResponse {
+  metadata.v1.TMetadata manifest = 1;
+}
+
+// A push names the version it was built from (`base_version`); the coordinator rejects it if
+// that is no longer the folder's current version, returning the current manifest so the caller
+// can pull and merge (design doc §4).
+message TPushRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+  int64 base_version = 3;
+  metadata.v1.TMetadata manifest = 4;
+}
+
+message TPushResponse {
+  bool accepted = 1;
+  int64 new_version = 2;
+  // Set only when rejected for a stale base_version, so the caller can pull and merge.
+  metadata.v1.TMetadata current_manifest = 3;
+  // Set when rejected because the server lacks chunks the push needs; upload them and push again.
+  repeated string missing_chunk_ids = 4;
+  // Entries the server left out of an accepted push, and why.
+  repeated TRefusedPath refused = 5;
+  // The manifest was accepted but the server could not write every file yet (for example a full
+  // disk); it keeps the verified chunks and finishes when space is free.
+  bool server_copy_incomplete = 6;
+}
+
+message TRefusedPath {
+  string path = 1;
+  string reason = 2;
+}
+
+message TQueryMissingChunksRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+  repeated string chunk_ids = 3;
+}
+
+message TQueryMissingChunksResponse {
+  repeated string missing_chunk_ids = 1;
+}
+
+// Any device holding the folder can answer these (swarm transfer, design doc §4), not only the
+// coordinator; the chunk index behind it is reused for both.
+// Upload data is the chunk zstd-compressed (TransitCodec), split over as many messages as needed.
+message TUploadChunkRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+  string chunk_id = 3;
+  bytes data = 4;
+}
+
+message TUploadChunkResponse {
+  bool stored = 1;
+}
+
+message TDownloadChunkRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+  string chunk_id = 3;
+}
+
+message TDownloadChunkResponse {
+  bytes data = 1;
+}
+
+service SyncService {
+  rpc Enroll(TEnrollRequest) returns (TEnrollResponse);
+  rpc ListFolders(TListFoldersRequest) returns (TListFoldersResponse);
+  rpc CreateFolder(TCreateFolderRequest) returns (TCreateFolderResponse);
+  rpc GetManifest(TGetManifestRequest) returns (TGetManifestResponse);
+  rpc Push(TPushRequest) returns (TPushResponse);
+  rpc QueryMissingChunks(TQueryMissingChunksRequest) returns (TQueryMissingChunksResponse);
+  // Client-streaming: large chunks are sent as a sequence of messages, not one oversized one.
+  rpc UploadChunk(stream TUploadChunkRequest) returns (TUploadChunkResponse);
+  // Server-streaming for the same reason, in the other direction.
+  rpc DownloadChunk(TDownloadChunkRequest) returns (stream TDownloadChunkResponse);
+}

@@ -1,0 +1,280 @@
+package ro.deiutzentertainment.nodefilesync.server;
+
+import io.grpc.ServerInterceptors;
+import io.grpc.ServerServiceDefinition;
+import io.grpc.Status;
+import io.grpc.stub.StreamObserver;
+import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceException;
+import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
+import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
+import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
+import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
+import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TFolderSummary;
+import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TListFoldersResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TPushResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TQueryMissingChunksRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TQueryMissingChunksResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TRefusedPath;
+import ro.deiutzentertainment.nodefilesync.proto.TRequestHeader;
+import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
+import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkResponse;
+
+import java.io.ByteArrayOutputStream;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+/** The server's side of the sync protocol. Calls not implemented here answer UNIMPLEMENTED. */
+public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
+
+    /** The most compressed bytes one chunk upload may carry, well above any real chunk. */
+    static final int MAX_UPLOAD_BYTES = 2 * ChunkerVersion.current().maxChunkSize() + 64 * 1024;
+
+    private final DeviceRegistry registry;
+    private final ServerState state;
+    private final Coordinator coordinator;
+    private final ShareJoiner joiner;
+    private final ChunkStore store;
+    private final ShareWriter writer;
+
+    public SyncServiceImpl(DeviceRegistry registry, ServerState state, Coordinator coordinator, ShareJoiner joiner,
+                           ChunkStore store, ShareWriter writer) {
+        this.registry = registry;
+        this.state = state;
+        this.coordinator = coordinator;
+        this.joiner = joiner;
+        this.store = store;
+        this.writer = writer;
+    }
+
+    /** The service with every call except Enroll checked by {@link AuthInterceptor}. */
+    public static ServerServiceDefinition withAuthentication(SyncServiceImpl service, DeviceRegistry registry) {
+        return ServerInterceptors.intercept(service, new AuthInterceptor(registry));
+    }
+
+    @Override
+    public void enroll(TEnrollRequest request, StreamObserver<TEnrollResponse> response) {
+        if (refuseVersion(request.getProtocolVersion(), response)) {
+            return;
+        }
+        try {
+            DeviceRegistry.Enrollment e = registry.enroll(request.getEnrollmentToken(), request.getRequestedName());
+            response.onNext(TEnrollResponse.newBuilder().setDeviceId(e.deviceId()).setDeviceSecret(e.secret()).build());
+            response.onCompleted();
+        } catch (EnrollmentException e) {
+            Status status = e.reason() == EnrollmentException.Reason.INVALID_NAME
+                    ? Status.INVALID_ARGUMENT : Status.PERMISSION_DENIED;
+            response.onError(status.withDescription(e.getMessage()).asRuntimeException());
+        }
+    }
+
+    @Override
+    public void listFolders(TListFoldersRequest request, StreamObserver<TListFoldersResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        TListFoldersResponse.Builder b = TListFoldersResponse.newBuilder();
+        for (TServerFolder f : state.folders()) {
+            b.addFolders(TFolderSummary.newBuilder().setFolderId(f.getFolderId()).setName(f.getName()));
+        }
+        response.onNext(b.build());
+        response.onCompleted();
+    }
+
+    @Override
+    public void createFolder(TCreateFolderRequest request, StreamObserver<TCreateFolderResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        JoinResult r = joiner.join(request.getName(), request.getHeader().getDeviceId(), request.getFolderId());
+        if (r.refusal() != null) {
+            response.onError(Status.FAILED_PRECONDITION.withDescription(r.refusal()).asRuntimeException());
+            return;
+        }
+        response.onNext(TCreateFolderResponse.getDefaultInstance());
+        response.onCompleted();
+    }
+
+    @Override
+    public void getManifest(TGetManifestRequest request, StreamObserver<TGetManifestResponse> response) {
+        if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        response.onNext(TGetManifestResponse.newBuilder().setManifest(state.manifest(request.getFolderId())).build());
+        response.onCompleted();
+    }
+
+    @Override
+    public void queryMissingChunks(TQueryMissingChunksRequest request,
+                                   StreamObserver<TQueryMissingChunksResponse> response) {
+        if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        String folderId = request.getFolderId();
+        Set<String> missing = new LinkedHashSet<>();
+        for (String id : request.getChunkIdsList()) {
+            if (!holds(folderId, id)) {
+                missing.add(id);
+            }
+        }
+        response.onNext(TQueryMissingChunksResponse.newBuilder().addAllMissingChunkIds(missing).build());
+        response.onCompleted();
+    }
+
+    @Override
+    public StreamObserver<TUploadChunkRequest> uploadChunk(StreamObserver<TUploadChunkResponse> response) {
+        return new StreamObserver<>() {
+            private final ByteArrayOutputStream data = new ByteArrayOutputStream();
+            private String folderId;
+            private String chunkId;
+            private boolean failed;
+
+            @Override
+            public void onNext(TUploadChunkRequest part) {
+                if (failed) {
+                    return;
+                }
+                if (folderId == null) {
+                    if (refuseVersion(part.getHeader(), response)) {
+                        failed = true;
+                        return;
+                    }
+                    folderId = part.getFolderId();
+                    chunkId = part.getChunkId();
+                } else if (!folderId.equals(part.getFolderId()) || !chunkId.equals(part.getChunkId())) {
+                    fail(Status.INVALID_ARGUMENT, "one upload carries one chunk");
+                    return;
+                }
+                if (data.size() + part.getData().size() > MAX_UPLOAD_BYTES) {
+                    fail(Status.INVALID_ARGUMENT, "chunk " + chunkId + " is larger than any chunk can be");
+                    return;
+                }
+                data.writeBytes(part.getData().toByteArray());
+            }
+
+            @Override
+            public void onError(Throwable t) {
+                failed = true;
+            }
+
+            @Override
+            public void onCompleted() {
+                if (failed) {
+                    return;
+                }
+                if (folderId == null) {
+                    fail(Status.INVALID_ARGUMENT, "the upload carried no chunk");
+                    return;
+                }
+                if (refuseUnknown(folderId, response)) {
+                    return;
+                }
+                byte[] raw;
+                try {
+                    raw = TransitCodec.decompress(data.toByteArray(), ChunkerVersion.current().maxChunkSize());
+                } catch (TransitCodec.CorruptedTransitDataException | TransitCodec.TransitSizeLimitExceededException e) {
+                    fail(Status.INVALID_ARGUMENT, "chunk " + chunkId + " could not be read: " + e.getMessage());
+                    return;
+                }
+                try {
+                    if (!store.put(folderId, chunkId, raw)) {
+                        fail(Status.INVALID_ARGUMENT, "chunk " + chunkId + " does not match its content");
+                        return;
+                    }
+                } catch (InsufficientDiskSpaceException e) {
+                    fail(Status.RESOURCE_EXHAUSTED, "the server disk is full; free space on the server, then sync again");
+                    return;
+                } catch (RuntimeException e) {
+                    fail(Status.INTERNAL, "the server could not store chunk " + chunkId + ": " + e.getMessage());
+                    return;
+                }
+                response.onNext(TUploadChunkResponse.newBuilder().setStored(true).build());
+                response.onCompleted();
+            }
+
+            private void fail(Status status, String message) {
+                failed = true;
+                response.onError(status.withDescription(message).asRuntimeException());
+            }
+        };
+    }
+
+    @Override
+    public void push(TPushRequest request, StreamObserver<TPushResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        String folderId = request.getFolderId();
+        PushResult r = coordinator.push(folderId, request.getHeader().getDeviceId(), request.getBaseVersion(),
+                request.getManifest(), id -> holds(folderId, id));
+        TPushResponse.Builder b = TPushResponse.newBuilder();
+        switch (r.outcome()) {
+            case ACCEPTED -> {
+                b.setAccepted(true).setNewVersion(r.newVersion());
+                for (RefusedEntry e : r.refusedEntries()) {
+                    b.addRefused(TRefusedPath.newBuilder().setPath(e.relativePath()).setReason(e.reason()));
+                }
+                ShareWriter.Result written = writer.materialize(folderId);
+                b.setServerCopyIncomplete(!written.complete()).addAllMissingChunkIds(written.missingChunkIds());
+            }
+            case STALE_BASE -> b.setNewVersion(r.newVersion()).setCurrentManifest(r.currentManifest());
+            case MISSING_CHUNKS -> b.addAllMissingChunkIds(r.missingChunkIds());
+            case UNKNOWN_FOLDER -> {
+                response.onError(unknown(folderId));
+                return;
+            }
+            case WRONG_CHUNKER_VERSION -> {
+                response.onError(Status.FAILED_PRECONDITION.withDescription("the manifest was built with chunker version "
+                        + request.getManifest().getChunkerVersion() + ", which this share does not use;"
+                        + " update NodeFileSync on this device").asRuntimeException());
+                return;
+            }
+            case RETRY_LATER -> {
+                response.onError(Status.UNAVAILABLE.withDescription("the share is being moved on the server;"
+                        + " try again in a moment").asRuntimeException());
+                return;
+            }
+        }
+        response.onNext(b.build());
+        response.onCompleted();
+    }
+
+    private boolean holds(String folderId, String chunkId) {
+        return store.has(folderId, chunkId) || writer.filesHoldChunk(folderId, chunkId);
+    }
+
+    private boolean refuseUnknown(String folderId, StreamObserver<?> response) {
+        if (state.folder(folderId).isPresent()) {
+            return false;
+        }
+        response.onError(unknown(folderId));
+        return true;
+    }
+
+    private static RuntimeException unknown(String folderId) {
+        return Status.NOT_FOUND.withDescription("the server has no share with id " + folderId).asRuntimeException();
+    }
+
+    private static boolean refuseVersion(TRequestHeader header, StreamObserver<?> response) {
+        return refuseVersion(header.getProtocolVersion(), response);
+    }
+
+    private static boolean refuseVersion(int version, StreamObserver<?> response) {
+        if (ProtocolVersion.isSupported(version)) {
+            return false;
+        }
+        response.onError(Status.FAILED_PRECONDITION.withDescription("protocol version " + version
+                + " is not supported by this server (it speaks " + ProtocolVersion.CURRENT
+                + "); update NodeFileSync on this device").asRuntimeException());
+        return true;
+    }
+}

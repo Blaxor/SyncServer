@@ -17,3 +17,13 @@ Maven multi-module project, Java 25, groupId `ro.deiutzentertainment.nodefilesyn
 `nodefilesync-server-core` (server) and `nodefilesync-client-cli` (client) modules are added in later deliverables.
 
 Jira project: `NFILESYNC` (one epic per deliverable: `NFILESYNC-1`, `NFILESYNC-18` to `-25`). Design: `docs/superpowers/specs/2026-11-29-nodefilesync-v1-design.md`.
+
+## Run the server (Docker)
+
+1. `cp .env.example .env` and fill it in (user/group, files folder, state folder, this machine's Tailscale address).
+2. `docker compose up -d --build`
+3. Create a token: `docker compose exec nodefilesync nodefilesync admin token create`
+4. On the new device: `nodefilesync enroll <tailscale-address>:7443 --token <token> --name <device-name>`
+
+Other admin commands: `admin token list|revoke`, `admin device list|remove`, `admin folder location`.
+While the server runs they are sent to it over a local control socket; otherwise they run directly on the state folder.

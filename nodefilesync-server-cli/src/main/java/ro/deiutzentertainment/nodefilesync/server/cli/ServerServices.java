@@ -1,0 +1,85 @@
+package ro.deiutzentertainment.nodefilesync.server.cli;
+
+import ro.deiutzentertainment.nodefilesync.server.AlertLog;
+import ro.deiutzentertainment.nodefilesync.server.ChunkStore;
+import ro.deiutzentertainment.nodefilesync.server.Coordinator;
+import ro.deiutzentertainment.nodefilesync.server.DeviceRegistry;
+import ro.deiutzentertainment.nodefilesync.server.FolderMover;
+import ro.deiutzentertainment.nodefilesync.server.FreeSpace;
+import ro.deiutzentertainment.nodefilesync.server.ServerFolderPathRules;
+import ro.deiutzentertainment.nodefilesync.server.ServerIndex;
+import ro.deiutzentertainment.nodefilesync.server.ServerState;
+import ro.deiutzentertainment.nodefilesync.server.ShareJoiner;
+import ro.deiutzentertainment.nodefilesync.server.ShareWriter;
+import ro.deiutzentertainment.nodefilesync.server.SyncServiceImpl;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.Set;
+
+/** The server's state objects, opened on one state folder and files root. */
+public final class ServerServices implements AutoCloseable {
+
+    private final ServerState state;
+    private final DeviceRegistry registry;
+    private final Coordinator coordinator;
+    private final FolderMover mover;
+    private final Clock clock;
+    private final SyncServiceImpl syncService;
+
+    private ServerServices(ServerState state, DeviceRegistry registry, Coordinator coordinator, FolderMover mover,
+                           Clock clock, SyncServiceImpl syncService) {
+        this.state = state;
+        this.registry = registry;
+        this.coordinator = coordinator;
+        this.mover = mover;
+        this.clock = clock;
+        this.syncService = syncService;
+    }
+
+    public static ServerServices open(Path stateDir, Path filesDir, Clock clock) {
+        ServerState state = new ServerState(stateDir);
+        Coordinator coordinator = new Coordinator(state);
+        ServerFolderPathRules rules = new ServerFolderPathRules(filesDir, stateDir, Set.of());
+        FolderMover mover = new FolderMover(state, coordinator, rules);
+        DeviceRegistry registry = new DeviceRegistry(stateDir, clock);
+        AlertLog alerts = new AlertLog();
+        ChunkStore store = new ChunkStore(rules, FreeSpace.DISK);
+        ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts,
+                FreeSpace.DISK);
+        SyncServiceImpl sync = new SyncServiceImpl(registry, state, coordinator, new ShareJoiner(state, rules, alerts),
+                store, writer);
+        return new ServerServices(state, registry, coordinator, mover, clock, sync);
+    }
+
+    /** The sync protocol service devices talk to. */
+    public SyncServiceImpl syncService() {
+        return syncService;
+    }
+
+    public ServerState state() {
+        return state;
+    }
+
+    public DeviceRegistry registry() {
+        return registry;
+    }
+
+    public Coordinator coordinator() {
+        return coordinator;
+    }
+
+    public FolderMover mover() {
+        return mover;
+    }
+
+    public Clock clock() {
+        return clock;
+    }
+
+    /** Writes the devices' exact last-seen times. */
+    @Override
+    public void close() {
+        registry.flush();
+    }
+}

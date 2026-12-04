@@ -1,6 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.cli.folder;
 
 import picocli.CommandLine;
+import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.cli.NodeFileSyncCli;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
 import ro.deiutzentertainment.nodefilesync.core.folder.JsonFileFolderRegistry;
@@ -22,6 +23,7 @@ public final class CliTestSupport {
     public static FolderRegistry registry(Path tempDir) {
         FolderRegistry registry = new JsonFileFolderRegistry(tempDir.resolve("folders.json"));
         FolderRegistryLocator.setOverrideForTesting(registry);
+        ClientStateRoot.setForTesting(tempDir.resolve("client-state"));
         return registry;
     }
 

@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package serverstate.v1;
+
+option java_package = "ro.deiutzentertainment.nodefilesync.proto";
+option java_multiple_files = true;
+
+// folders.pb: every share the server holds, with its id, name and current location.
+message TServerFolder {
+  string folder_id = 1;
+  string name = 2;
+  string path = 3;
+}
+
+message TServerFolders {
+  repeated TServerFolder folders = 1;
+}
+
+// folders/<id>/devices.pb: per device, the folder version it last applied.
+message TDeviceApplied {
+  string device_id = 1;
+  int64 applied_version = 2;
+  int64 last_seen_millis = 3;
+}
+
+message TFolderDevices {
+  repeated TDeviceApplied devices = 1;
+}
+
+// move-journal.pb: a folder move in progress, read back after a crash.
+enum EMovePhase {
+  E_MOVE_PHASE_UNSPECIFIED = 0;
+  // Copying into the destination; a crash here rolls the move back.
+  E_MOVE_PHASE_COPYING = 1;
+  // The folder now lives at the destination; a crash here resumes removing the old copy.
+  E_MOVE_PHASE_SWITCHED = 2;
+}
+
+message TMoveJournal {
+  string folder_id = 1;
+  string from_path = 2;
+  string to_path = 3;
+  EMovePhase phase = 4;
+}
+
+// enrolled-devices.pb: every device allowed to call the server. Only a hash of the secret is kept.
+message TEnrolledDevice {
+  string device_id = 1;
+  string name = 2;
+  bytes secret_hash = 3;
+  int64 enrolled_millis = 4;
+  // The server's clock at the last authenticated call.
+  int64 last_seen_millis = 5;
+}
+
+message TEnrolledDevices {
+  repeated TEnrolledDevice devices = 1;
+}
+
+// removed-devices.pb: devices that were removed, so a returning one can be told why.
+message TRemovedDevice {
+  string device_id = 1;
+  string name = 2;
+  bytes secret_hash = 3;
+  int64 removed_millis = 4;
+  string reason = 5;
+}
+
+message TRemovedDevices {
+  repeated TRemovedDevice devices = 1;
+}
+
+// enrollment-tokens.pb: unspent one-time tokens. Only a hash of the token is kept.
+message TEnrollmentToken {
+  bytes token_hash = 1;
+  int64 created_millis = 2;
+  int64 expires_millis = 3;
+  // Short id shown by `admin token list` and used by `admin token revoke`.
+  string token_id = 4;
+}
+
+message TEnrollmentTokens {
+  repeated TEnrollmentToken tokens = 1;
+}
