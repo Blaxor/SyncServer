@@ -24,6 +24,12 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-02 | D1-009 | Rewritten: `requestResponseDataClassesAreGenerated` became `syncServiceRequestHeaderClassIsGenerated` | The design replaced the request/response DTO messages with the gRPC SyncService; the case now checks the service request header class is generated |
 | 2026-12-02 | D1-010 | Rewritten: `enumerationClassIsGenerated` became `replacedDtoMessagesAreRemoved` | The design replaced the DTO messages (and their enumeration) with the gRPC SyncService; the case now checks the replaced messages are gone |
 
+## Syncthing lesson tests (2026-12-04)
+
+Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 349 methods in 42 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
+32 of them found the same bug in NodeFileSync. These are `@Disabled("Bug: ...")`, each covered by a Jira bug (NFILESYNC-56 to -60), and the fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
+Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md`.
+
 ## Layers
 
 | Layer | Runs | Covers |
