@@ -24,6 +24,10 @@ Of the 383 tested now: 193 tested and passing, 26 where NodeFileSync has the sam
 164 duplicates of another issue's lesson. In all: **349 new test methods in 42 classes** named `SyncthingLessons*Test`,
 1 to 3 per lesson; 317 pass and 32 are `@Disabled` until the bugs below are fixed.
 
+Tracking: [by-test.md](by-test.md) lists the Syncthing issues each test covers (check it before changing or removing a test);
+[issues.csv](issues.csv) has one row per issue (where it went, status, tests) so the next sync can skip the issues already handled
+and pick up only new ones.
+
 Run them alone: `mvn test -Dtest='SyncthingLessons*' -Dsurefire.failIfNoSpecifiedTests=false`.
 
 ## Bugs found in NodeFileSync
