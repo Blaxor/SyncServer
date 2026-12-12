@@ -34,7 +34,7 @@ class SyncthingLessonsNamesShareNameTest {
 
     @Test
     void windowsInvalidShareNamesAreRefusedWithTheRule() {
-        for (String bad : List.of("a:b", "CON", "docs.", "docs ", "what?", "a\\b")) {
+        for (String bad : List.of("a:b", "CON", "docs.", "docs ", "what?", "a/b:c")) {
             String reason = ShareNameRules.validate(bad, List.of());
             assertNotNull(reason, bad);
             assertTrue(reason.startsWith("the share name"), reason);

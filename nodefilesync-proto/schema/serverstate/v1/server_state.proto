@@ -51,6 +51,8 @@ message TEnrolledDevice {
   int64 enrolled_millis = 4;
   // The server's clock at the last authenticated call.
   int64 last_seen_millis = 5;
+  // The device's clock minus the server's at the last authenticated call.
+  int64 clock_offset_millis = 6;
 }
 
 message TEnrolledDevices {

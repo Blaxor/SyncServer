@@ -1,16 +1,26 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
 import com.google.protobuf.ByteString;
-import io.grpc.ManagedChannel;
+import io.grpc.Channel;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.apply.AssembledFileHashMismatchException;
+import ro.deiutzentertainment.nodefilesync.core.apply.ChunkHashMismatchException;
+import ro.deiutzentertainment.nodefilesync.core.apply.FileAssembler;
+import ro.deiutzentertainment.nodefilesync.core.apply.FileStillOpenException;
+import ro.deiutzentertainment.nodefilesync.core.apply.IncomingChunk;
+import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceException;
+import ro.deiutzentertainment.nodefilesync.core.apply.PreviousFileState;
+import ro.deiutzentertainment.nodefilesync.core.apply.TargetChangedSinceScanException;
+import ro.deiutzentertainment.nodefilesync.core.apply.UnsafeRelativePathException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateDirectory;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
+import ro.deiutzentertainment.nodefilesync.core.device.ClockOffset;
 import ro.deiutzentertainment.nodefilesync.core.folder.CaseSensitivity;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
@@ -18,14 +28,21 @@ import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
+import ro.deiutzentertainment.nodefilesync.core.name.WindowsNameValidator;
+import ro.deiutzentertainment.nodefilesync.core.sync.ChangeDetector;
+import ro.deiutzentertainment.nodefilesync.core.sync.FileSnapshot;
+import ro.deiutzentertainment.nodefilesync.core.sync.SyncAction;
 import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
+import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TPushResponse;
@@ -34,34 +51,60 @@ import ro.deiutzentertainment.nodefilesync.proto.TRefusedPath;
 import ro.deiutzentertainment.nodefilesync.proto.TRequestHeader;
 import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TWaitingReplace;
+import ro.deiutzentertainment.nodefilesync.proto.TWaitingReplaces;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 
 /**
- * Sends one folder's added and changed entries to the server: scans it, uploads only the chunks
- * the server lacks, then pushes the changed entries. Chunks the server already verified are kept
- * there, so a sync that was cut off continues where it stopped the next time it runs.
+ * Syncs one folder both ways with the server. It scans the folder, reads the server's manifest and
+ * decides per entry: an entry only one side changed goes to the other side; when both changed a file,
+ * the newer one wins, with times corrected by the device's clock offset. Downloads are assembled in
+ * temporary space and swapped in; uploads send only the chunks the server lacks. When another device
+ * pushed in between, the sync starts over from the new server manifest. Deletions are not synced.
  */
 public final class FolderSync {
 
-    /** The file in a folder's client state that holds the entries the server last accepted. */
+    /** The file in a folder's client state that holds the entries both sides last agreed on. */
     public static final String LAST_SENT_FILE = "last-sent.pb";
+
+    /** The file in a folder's client state that lists the downloads waiting to replace an open file. */
+    public static final String WAITING_FILE = "waiting.pb";
+
+    /** The hidden temporary folder inside a synced folder, used when the state folder is on another disk. */
+    public static final String IN_FOLDER_TEMP = ".nodefilesync-tmp";
 
     private static final long CALL_SECONDS = 60;
     private static final int MAX_PUSH_ATTEMPTS = 5;
@@ -71,9 +114,27 @@ public final class FolderSync {
         void sent(long doneBytes, long totalBytes);
     }
 
-    /** What a sync did, for the command to report. */
+    /** The usable bytes on the disk holding a path. */
+    interface DiskSpace {
+        long usableBytes(Path path) throws IOException;
+    }
+
+    /**
+     * What a sync did, for the command to report.
+     *
+     * @param notTaken  server entries this device did not take, and why
+     * @param notReady  local files that were locked or kept changing; they are tried again next time
+     * @param waiting   downloaded files waiting to replace a local file that is open
+     */
     public record Outcome(long version, int entriesSent, long bytesUploaded, List<RefusedEntry> refusedHere,
-                          List<RefusedEntry> refusedByServer, boolean serverCopyIncomplete) {
+                          List<RefusedEntry> refusedByServer, boolean serverCopyIncomplete, int entriesReceived,
+                          List<RefusedEntry> notTaken, List<String> notReady, List<String> waiting,
+                          boolean pausedForSpace, long clockOffsetMillis, long clockWarningMillis) {
+
+        /** True when this device's clock is further off the server's than the server allows. */
+        public boolean clockWarning() {
+            return ClockOffset.isWrong(clockOffsetMillis, clockWarningMillis);
+        }
     }
 
     /** A sync that could not finish; the message is meant for the person running it. */
@@ -86,31 +147,91 @@ public final class FolderSync {
     private record ChunkSource(Path file, long offset, int length) {
     }
 
+    /** What happened to one download. */
+    private enum Placed { DONE, WAITING, TARGET_CHANGED, NO_SPACE, SKIPPED }
+
+    /** Counts kept over the attempts of one sync. */
+    private static final class Tally {
+        int sent;
+        long uploaded;
+        int received;
+        boolean pausedForSpace;
+        boolean serverCopyIncomplete;
+        final Map<String, RefusedEntry> notTaken = new LinkedHashMap<>();
+        final Set<String> notReady = new LinkedHashSet<>();
+    }
+
     private final SyncServiceGrpc.SyncServiceBlockingStub stub;
     private final SyncServiceGrpc.SyncServiceStub async;
     private final TDeviceCredentials credentials;
     private final StateDirectory state;
+    private final Clock clock;
+    private final DiskSpace disk;
+    private final FileAssembler assembler = new FileAssembler();
+    private final ChangeDetector detector = new ChangeDetector();
 
-    public FolderSync(ManagedChannel channel, TDeviceCredentials credentials, Path stateRoot) {
+    public FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot) {
+        this(channel, credentials, stateRoot, Clock.systemUTC(), p -> Files.getFileStore(p).getUsableSpace());
+    }
+
+    FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot, Clock clock, DiskSpace disk) {
         this.stub = SyncServiceGrpc.newBlockingStub(channel);
         this.async = SyncServiceGrpc.newStub(channel);
         this.credentials = credentials;
         this.state = new StateDirectory(stateRoot);
+        this.clock = clock;
+        this.disk = disk;
     }
 
     public Outcome sync(FolderRecord folder, Progress progress) throws SyncException, IOException {
         try (StateLock ignored = StateLock.acquire(state.folderDir(folder.id()), Duration.ZERO)) {
-            return run(folder, progress);
+            Tally tally = new Tally();
+            for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+                Outcome o = attempt(folder, progress, tally);
+                if (o != null) {
+                    return o;
+                }
+            }
+            throw new SyncException("the server kept changing while '" + folder.name() + "' was synced; sync again");
         } catch (LockTimeoutException e) {
             throw new SyncException("a sync of '" + folder.name() + "' is already running");
         }
     }
 
-    private Outcome run(FolderRecord folder, Progress progress) throws SyncException, IOException {
+    /**
+     * The server's manifest of a folder, with this device's clock offset.
+     *
+     * @throws SyncException if the server has no folder with that id
+     */
+    public TGetManifestResponse manifest(String folderId) throws SyncException {
+        try {
+            return stub().getManifest(TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folderId)
+                    .build());
+        } catch (StatusRuntimeException e) {
+            if (e.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                throw new SyncException("the server has no shared folder with id " + folderId);
+            }
+            throw e;
+        }
+    }
+
+    /** One pass: download, upload and push. Null when another device pushed first and the pass must start over. */
+    private Outcome attempt(FolderRecord folder, Progress progress, Tally tally) throws SyncException, IOException {
+        Path root = folder.localPath();
         Path lastSentFile = state.folderFile(folder.id(), LAST_SENT_FILE);
         Map<String, TFileMetadata> lastSent = byPath(readManifest(lastSentFile));
+        TGetManifestResponse answer = serverManifest(folder);
+        TMetadata server = answer.getManifest();
+        long offset = answer.getClockOffsetMillis();
+        Path temp = tempRoot(folder);
+        Path waitingFile = state.folderFile(folder.id(), WAITING_FILE);
+        Map<String, TWaitingReplace> waiting = readWaiting(waitingFile);
+        tally.notTaken.clear();
+        tally.notReady.clear();
 
-        ManifestBuilder builder = new ManifestBuilder(folder.localPath(), ChunkerVersion.current(), lastSent.keySet());
+        retryWaiting(folder, temp, server.getVersion(), offset, waiting, tally);
+
+        ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), lastSent.keySet());
         TMetadata scanned;
         try {
             scanned = builder.build();
@@ -119,80 +240,411 @@ public final class FolderSync {
         }
         ExcludeMatcher excludes = ExcludeMatcher.compile(folder.excludes(), CaseSensitivity.forCurrentOs());
         Map<String, TFileMetadata> local = new LinkedHashMap<>();
+        Map<String, TFileMetadata> onDisk = new HashMap<>();
         for (TFileMetadata f : scanned.getFilesList()) {
             String path = relativePath(f);
-            boolean dir = f.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY;
-            boolean link = f.getEntryType() == EEntryType.E_ENTRY_TYPE_SYMLINK;
-            if (FolderMarkerFile.isMarkerPath(path) || excludes.isExcluded(path, dir, link)) {
+            if (notSynced(path, f, excludes)) {
                 continue;
             }
-            local.put(path, f.toBuilder().setId("").build());
+            onDisk.put(path, f);
+            TFileMetadata.Builder entry = f.toBuilder().setId("");
+            if (f.getModifiedTimeMillis() != 0) {
+                entry.setModifiedTimeMillis(f.getModifiedTimeMillis() - offset);
+            }
+            local.put(path, entry.build());
         }
+        List<RefusedEntry> refusedHere = new ArrayList<>();
+        Set<String> blocked = new HashSet<>(waiting.keySet());
+        for (RefusedEntry r : builder.refusedEntries()) {
+            blocked.add(r.relativePath());
+            if (r.reason().startsWith("could not be read")) {
+                tally.notReady.add(r.relativePath());
+            } else {
+                refusedHere.add(r);
+            }
+        }
+        blocked.addAll(builder.changingFiles());
+        tally.notReady.addAll(builder.changingFiles());
+        blocked.addAll(builder.skippedLinks());
 
-        TMetadata server = serverManifest(folder);
         Map<String, TFileMetadata> onServer = byPath(server);
-        List<TFileMetadata> changed = new ArrayList<>();
-        for (Map.Entry<String, TFileMetadata> e : local.entrySet()) {
-            if (!e.getValue().equals(lastSent.get(e.getKey())) || !onServer.containsKey(e.getKey())) {
-                changed.add(e.getValue());
+        Map<String, String> localByFold = new HashMap<>();
+        local.keySet().forEach(p -> localByFold.put(WindowsNameValidator.caseFold(p), p));
+        List<TFileMetadata> toSend = new ArrayList<>();
+        List<TFileMetadata> toReceive = new ArrayList<>();
+        Map<String, TFileMetadata> agreed = new HashMap<>();
+        Set<String> paths = new TreeSet<>(local.keySet());
+        paths.addAll(onServer.keySet());
+        for (String path : paths) {
+            TFileMetadata l = local.get(path);
+            TFileMetadata s = onServer.get(path);
+            TFileMetadata b = lastSent.get(path);
+            if (isUnder(path, blocked) || (s != null && notSynced(path, s, excludes))) {
+                continue;
+            }
+            if (l == null) {
+                String clash = localByFold.get(WindowsNameValidator.caseFold(path));
+                if (clash != null) {
+                    tally.notTaken.put(path, new RefusedEntry(path, "its name differs only in case from " + clash));
+                } else if (b == null || !sameContent(b, s)) {
+                    toReceive.add(s);
+                }
+            } else if (s == null) {
+                toSend.add(l);
+            } else if (sameContent(l, s)) {
+                agreed.put(path, s);
+            } else if (l.getEntryType() != s.getEntryType()) {
+                tally.notTaken.put(path, new RefusedEntry(path, "it is a " + kind(s) + " on the server and a "
+                        + kind(l) + " here"));
+            } else {
+                SyncAction action = detector.decide(snapshot(l), snapshot(s),
+                        Optional.ofNullable(b).map(FolderSync::snapshot));
+                if (action == SyncAction.UPLOAD) {
+                    toSend.add(l);
+                } else if (action == SyncAction.DOWNLOAD) {
+                    toReceive.add(s);
+                }
             }
         }
 
-        Map<String, ChunkSource> sources = chunkSources(folder.localPath(), changed);
-        long uploaded = 0;
+        receive(folder, temp, toReceive, onDisk, offset, server.getVersion(), waiting, tally, agreed);
+        writeWaiting(waitingFile, waiting);
+        cleanTemp(temp, waiting.keySet());
+
+        long version = server.getVersion();
+        List<RefusedEntry> refusedByServer = new ArrayList<>();
+        boolean incomplete = false;
+        Set<String> refusedPaths = new HashSet<>();
+        if (!toSend.isEmpty()) {
+            TPushResponse response = send(folder, toSend, server.getVersion(), progress, tally);
+            if (response == null) {
+                saveLastSent(lastSentFile, folder, lastSent, agreed, List.of(), Set.of(), local, onServer, excludes,
+                        server.getVersion());
+                return null;
+            }
+            for (TRefusedPath r : response.getRefusedList()) {
+                refusedByServer.add(new RefusedEntry(r.getPath(), r.getReason()));
+                refusedPaths.add(r.getPath());
+            }
+            version = response.getNewVersion();
+            incomplete = response.getServerCopyIncomplete() || response.getMissingChunkIdsCount() > 0;
+            tally.sent += toSend.size() - refusedByServer.size();
+        }
+        saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, refusedPaths, local, onServer, excludes, version);
+
+        return new Outcome(version, tally.sent, tally.uploaded, refusedHere, refusedByServer,
+                incomplete || tally.serverCopyIncomplete, tally.received, List.copyOf(tally.notTaken.values()),
+                List.copyOf(tally.notReady), List.copyOf(new TreeSet<>(waiting.keySet())), tally.pausedForSpace,
+                offset, answer.getClockWarningMillis());
+    }
+
+    /** Uploads the missing chunks and pushes the entries; null when another device pushed first. */
+    private TPushResponse send(FolderRecord folder, List<TFileMetadata> entries, long base, Progress progress,
+                               Tally tally) throws SyncException, IOException {
+        Map<String, ChunkSource> sources = chunkSources(folder.localPath(), entries);
         if (!sources.isEmpty()) {
             List<String> missing = stub().queryMissingChunks(TQueryMissingChunksRequest.newBuilder()
                     .setHeader(header()).setFolderId(folder.id()).addAllChunkIds(sources.keySet()).build())
                     .getMissingChunkIdsList();
-            uploaded += upload(folder, missing, sources, progress);
+            tally.uploaded += upload(folder, missing, sources, progress);
         }
-
         TMetadata proposal = TMetadata.newBuilder().setId(folder.id()).setChunkerVersion(ChunkerVersion.current().id())
-                .addAllFiles(changed).build();
-        long base = server.getVersion();
-        TPushResponse response = null;
+                .addAllFiles(entries).build();
         for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; attempt++) {
-            response = stub().push(TPushRequest.newBuilder().setHeader(header()).setFolderId(folder.id())
-                    .setBaseVersion(base).setManifest(proposal).build());
+            TPushResponse response = stub().push(TPushRequest.newBuilder().setHeader(header())
+                    .setFolderId(folder.id()).setBaseVersion(base).setManifest(proposal).build());
             if (response.getAccepted() && response.getMissingChunkIdsCount() == 0) {
-                break;
+                return response;
             }
-            if (response.getMissingChunkIdsCount() > 0) {
-                uploaded += upload(folder, response.getMissingChunkIdsList(), sources, progress);
-                base = response.getAccepted() ? response.getNewVersion() : base;
-            } else if (response.hasCurrentManifest()) {
-                base = response.getCurrentManifest().getVersion();
+            if (response.getMissingChunkIdsCount() == 0) {
+                return null;
             }
+            tally.uploaded += upload(folder, response.getMissingChunkIdsList(), sources, progress);
+            base = response.getAccepted() ? response.getNewVersion() : base;
         }
-        if (!response.getAccepted()) {
-            throw new SyncException("the server kept changing while '" + folder.name() + "' was sent; sync again");
-        }
-
-        List<RefusedEntry> refusedByServer = new ArrayList<>();
-        Set<String> refusedPaths = new java.util.HashSet<>();
-        for (TRefusedPath r : response.getRefusedList()) {
-            refusedByServer.add(new RefusedEntry(r.getPath(), r.getReason()));
-            refusedPaths.add(r.getPath());
-        }
-        Map<String, TFileMetadata> sent = new LinkedHashMap<>(lastSent);
-        sent.keySet().retainAll(local.keySet());
-        for (TFileMetadata f : changed) {
-            if (!refusedPaths.contains(relativePath(f))) {
-                sent.put(relativePath(f), f);
-            }
-        }
-        AtomicFiles.writeAtomic(lastSentFile, TMetadata.newBuilder().setId(folder.id())
-                .setVersion(response.getNewVersion()).addAllFiles(sent.values()).build().toByteArray());
-
-        return new Outcome(response.getNewVersion(), changed.size() - refusedByServer.size(), uploaded,
-                builder.refusedEntries(), refusedByServer,
-                response.getServerCopyIncomplete() || response.getMissingChunkIdsCount() > 0);
+        throw new SyncException("the server kept asking for chunks of '" + folder.name() + "'; sync again");
     }
 
-    private TMetadata serverManifest(FolderRecord folder) {
+    /**
+     * Records what both sides now agree on: the earlier record without entries that are excluded or gone
+     * from both sides, plus the entries taken from or accepted by the server.
+     */
+    private void saveLastSent(Path file, FolderRecord folder, Map<String, TFileMetadata> lastSent,
+                              Map<String, TFileMetadata> agreed, List<TFileMetadata> pushed, Set<String> refused,
+                              Map<String, TFileMetadata> local, Map<String, TFileMetadata> onServer,
+                              ExcludeMatcher excludes, long version) throws IOException {
+        Map<String, TFileMetadata> next = new LinkedHashMap<>(lastSent);
+        next.entrySet().removeIf(e -> notSynced(e.getKey(), e.getValue(), excludes)
+                || (!local.containsKey(e.getKey()) && !onServer.containsKey(e.getKey())));
+        next.putAll(agreed);
+        for (TFileMetadata f : pushed) {
+            if (!refused.contains(relativePath(f))) {
+                next.put(relativePath(f), f);
+            }
+        }
+        AtomicFiles.writeAtomic(file, TMetadata.newBuilder().setId(folder.id()).setVersion(version)
+                .addAllFiles(next.values()).build().toByteArray());
+    }
+
+    /** Creates the received folders and links, then downloads the received files if the disk has room. */
+    private void receive(FolderRecord folder, Path temp, List<TFileMetadata> entries, Map<String, TFileMetadata> onDisk,
+                         long offset, long version, Map<String, TWaitingReplace> waiting, Tally tally,
+                         Map<String, TFileMetadata> agreed) throws IOException {
+        Path root = folder.localPath().toAbsolutePath().normalize();
+        List<TFileMetadata> files = new ArrayList<>();
+        for (TFileMetadata s : entries) {
+            String path = relativePath(s);
+            Path target = root.resolve(path).normalize();
+            if (!target.startsWith(root) || target.equals(root)) {
+                tally.notTaken.put(path, new RefusedEntry(path, "it would land outside the folder"));
+            } else if (s.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
+                Files.createDirectories(target);
+                agreed.put(path, s);
+                tally.received++;
+            } else if (s.getEntryType() == EEntryType.E_ENTRY_TYPE_SYMLINK) {
+                Path to = target.getParent().resolve(s.getSymlinkTarget()).normalize();
+                if (!to.startsWith(root)) {
+                    tally.notTaken.put(path, new RefusedEntry(path, "the link points outside the folder"));
+                    continue;
+                }
+                Files.createDirectories(target.getParent());
+                Files.deleteIfExists(target);
+                Files.createSymbolicLink(target, Path.of(s.getSymlinkTarget()));
+                agreed.put(path, s);
+                tally.received++;
+            } else {
+                files.add(s);
+            }
+        }
+        if (files.isEmpty()) {
+            return;
+        }
+        long need = 0;
+        long largest = 0;
+        for (TFileMetadata s : files) {
+            need += s.getSize();
+            largest = Math.max(largest, s.getSize());
+        }
+        if (disk.usableBytes(temp) < need + largest) {
+            tally.pausedForSpace = true;
+            return;
+        }
+        for (TFileMetadata s : files) {
+            String path = relativePath(s);
+            TFileMetadata here = onDisk.get(path);
+            PreviousFileState previous = here == null ? PreviousFileState.none()
+                    : new PreviousFileState(true, here.getSize(), here.getModifiedTimeMillis());
+            Placed placed = place(folder, temp, s, previous, offset, tally);
+            if (placed == Placed.DONE) {
+                agreed.put(path, s);
+                tally.received++;
+            } else if (placed == Placed.WAITING) {
+                waiting.put(path, TWaitingReplace.newBuilder().setPath(path).setEntry(s)
+                        .setPreviousExisted(previous.existed()).setPreviousSize(previous.size())
+                        .setPreviousMtimeMillis(previous.modifiedTimeMillis()).setManifestVersion(version).build());
+            } else if (placed == Placed.TARGET_CHANGED) {
+                tally.notReady.add(path);
+            } else if (placed == Placed.NO_SPACE) {
+                tally.pausedForSpace = true;
+                return;
+            }
+        }
+    }
+
+    /**
+     * Tries again each download that waited for an open file. It is dropped when the server's manifest
+     * or the local file changed since it was downloaded; the normal rules then decide.
+     */
+    private void retryWaiting(FolderRecord folder, Path temp, long version, long offset,
+                              Map<String, TWaitingReplace> waiting, Tally tally) throws IOException {
+        for (TWaitingReplace w : List.copyOf(waiting.values())) {
+            PreviousFileState previous = new PreviousFileState(w.getPreviousExisted(), w.getPreviousSize(),
+                    w.getPreviousMtimeMillis());
+            Placed placed = w.getManifestVersion() == version
+                    ? place(folder, temp, w.getEntry(), previous, offset, tally) : Placed.TARGET_CHANGED;
+            if (placed == Placed.WAITING) {
+                continue;
+            }
+            waiting.remove(w.getPath());
+            deleteTree(fileTemp(temp, w.getPath()));
+            if (placed == Placed.DONE) {
+                tally.received++;
+            } else if (placed == Placed.NO_SPACE) {
+                tally.pausedForSpace = true;
+            }
+        }
+    }
+
+    /** Downloads one file into its temporary folder and swaps it in for the local one. */
+    private Placed place(FolderRecord folder, Path temp, TFileMetadata s, PreviousFileState previous, long offset,
+                         Tally tally) throws IOException {
+        String path = relativePath(s);
+        Path dir = fileTemp(temp, path);
+        List<IncomingChunk> chunks = new ArrayList<>();
+        for (TFileChunkMetadata c : s.getChunksList()) {
+            chunks.add(new IncomingChunk(c.getId(),
+                    () -> new ByteArrayInputStream(download(folder.id(), c.getId(), c.getLength()))));
+        }
+        try {
+            assembler.apply(folder.localPath(), dir, path, chunks, previous);
+        } catch (FileStillOpenException e) {
+            return Placed.WAITING;
+        } catch (TargetChangedSinceScanException e) {
+            deleteTree(dir);
+            return Placed.TARGET_CHANGED;
+        } catch (InsufficientDiskSpaceException e) {
+            deleteTree(dir);
+            return Placed.NO_SPACE;
+        } catch (UnsafeRelativePathException e) {
+            deleteTree(dir);
+            tally.notTaken.put(path, new RefusedEntry(path, "it would land outside the folder"));
+            return Placed.SKIPPED;
+        } catch (ChunkHashMismatchException | AssembledFileHashMismatchException e) {
+            deleteTree(dir);
+            tally.serverCopyIncomplete = true;
+            return Placed.SKIPPED;
+        } catch (StatusRuntimeException e) {
+            deleteTree(dir);
+            if (e.getStatus().getCode() != Status.Code.NOT_FOUND) {
+                throw e;
+            }
+            tally.serverCopyIncomplete = true;
+            return Placed.SKIPPED;
+        }
+        deleteTree(dir);
+        Path target = folder.localPath().resolve(path);
+        Files.setLastModifiedTime(target, FileTime.fromMillis(s.getModifiedTimeMillis() + offset));
+        setExecutable(target, s.getExecutable());
+        return Placed.DONE;
+    }
+
+    private byte[] download(String folderId, String chunkId, long length) throws IOException {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        Iterator<TDownloadChunkResponse> parts = stub().downloadChunk(TDownloadChunkRequest.newBuilder()
+                .setHeader(header()).setFolderId(folderId).setChunkId(chunkId).build());
+        while (parts.hasNext()) {
+            parts.next().getData().writeTo(all);
+        }
+        return TransitCodec.decompress(all.toByteArray(), length);
+    }
+
+    /**
+     * Temporary space for downloads: in the client state when it is on the folder's disk, so a finished
+     * file is swapped in by a rename; otherwise a hidden folder inside the synced folder.
+     */
+    private Path tempRoot(FolderRecord folder) throws IOException {
+        Path inState = Files.createDirectories(state.folderDir(folder.id()).resolve("tmp"));
+        if (Files.getFileStore(inState).equals(Files.getFileStore(folder.localPath()))) {
+            return inState;
+        }
+        return folder.localPath().resolve(IN_FOLDER_TEMP);
+    }
+
+    private static Path fileTemp(Path temp, String path) {
+        return temp.resolve("files").resolve(sha256Hex(path.getBytes(StandardCharsets.UTF_8)).substring(0, 32));
+    }
+
+    /** Removes the temporary folders of downloads that are not waiting. */
+    private static void cleanTemp(Path temp, Set<String> waiting) throws IOException {
+        Path files = temp.resolve("files");
+        if (!Files.isDirectory(files)) {
+            return;
+        }
+        Set<Path> keep = new HashSet<>();
+        waiting.forEach(p -> keep.add(fileTemp(temp, p)));
+        try (Stream<Path> dirs = Files.list(files)) {
+            for (Path d : dirs.toList()) {
+                if (!keep.contains(d)) {
+                    deleteTree(d);
+                }
+            }
+        }
+    }
+
+    private static void deleteTree(Path dir) throws IOException {
+        if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (Stream<Path> all = Files.walk(dir)) {
+            for (Path p : all.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        }
+    }
+
+    private static Map<String, TWaitingReplace> readWaiting(Path file) throws IOException {
+        byte[] bytes = AtomicFiles.readOrEmpty(file);
+        Map<String, TWaitingReplace> waiting = new LinkedHashMap<>();
+        if (bytes.length > 0) {
+            TWaitingReplaces.parseFrom(bytes).getFilesList().forEach(w -> waiting.put(w.getPath(), w));
+        }
+        return waiting;
+    }
+
+    private static void writeWaiting(Path file, Map<String, TWaitingReplace> waiting) throws IOException {
+        if (waiting.isEmpty()) {
+            Files.deleteIfExists(file);
+            return;
+        }
+        AtomicFiles.writeAtomic(file, TWaitingReplaces.newBuilder().addAllFiles(waiting.values()).build().toByteArray());
+    }
+
+    private static void setExecutable(Path target, boolean executable) throws IOException {
+        PosixFileAttributeView view = Files.getFileAttributeView(target, PosixFileAttributeView.class);
+        if (view == null) {
+            return;
+        }
+        Set<PosixFilePermission> perms = new HashSet<>(view.readAttributes().permissions());
+        boolean changed = executable ? perms.add(PosixFilePermission.OWNER_EXECUTE)
+                : perms.remove(PosixFilePermission.OWNER_EXECUTE);
+        if (changed) {
+            view.setPermissions(perms);
+        }
+    }
+
+    /** True for the folder marker, the in-folder temporary space and excluded entries. */
+    private static boolean notSynced(String path, TFileMetadata f, ExcludeMatcher excludes) {
+        return FolderMarkerFile.isMarkerPath(path) || path.equals(IN_FOLDER_TEMP)
+                || path.startsWith(IN_FOLDER_TEMP + "/")
+                || excludes.isExcluded(path, f.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY,
+                f.getEntryType() == EEntryType.E_ENTRY_TYPE_SYMLINK);
+    }
+
+    /** True when the path is one of the given paths or lies under one of them. */
+    private static boolean isUnder(String path, Set<String> paths) {
+        for (String p : paths) {
+            if (path.equals(p) || path.startsWith(p + "/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Same kind, bytes, size, executable bit and link target; times are not compared. */
+    static boolean sameContent(TFileMetadata a, TFileMetadata b) {
+        return a.getEntryType() == b.getEntryType() && a.getCheckSum().equals(b.getCheckSum())
+                && a.getSize() == b.getSize() && a.getExecutable() == b.getExecutable()
+                && a.getSymlinkTarget().equals(b.getSymlinkTarget());
+    }
+
+    private static FileSnapshot snapshot(TFileMetadata f) {
+        String content = f.getEntryType().getNumber() + "|" + HexFormat.of().formatHex(f.getCheckSum().toByteArray())
+                + "|" + f.getSize() + "|" + f.getExecutable() + "|" + f.getSymlinkTarget();
+        return new FileSnapshot(content.getBytes(StandardCharsets.UTF_8), f.getModifiedTimeMillis());
+    }
+
+    private static String kind(TFileMetadata f) {
+        return switch (f.getEntryType()) {
+            case E_ENTRY_TYPE_DIRECTORY -> "folder";
+            case E_ENTRY_TYPE_SYMLINK -> "link";
+            default -> "file";
+        };
+    }
+
+    private TGetManifestResponse serverManifest(FolderRecord folder) {
         TGetManifestRequest get = TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folder.id()).build();
         try {
-            return stub().getManifest(get).getManifest();
+            return stub().getManifest(get);
         } catch (StatusRuntimeException e) {
             if (e.getStatus().getCode() != Status.Code.NOT_FOUND) {
                 throw e;
@@ -200,7 +652,7 @@ public final class FolderSync {
         }
         stub().createFolder(TCreateFolderRequest.newBuilder().setHeader(header()).setFolderId(folder.id())
                 .setName(folder.name()).build());
-        return stub().getManifest(get.toBuilder().setHeader(header()).build()).getManifest();
+        return stub().getManifest(get.toBuilder().setHeader(header()).build());
     }
 
     private long upload(FolderRecord folder, List<String> ids, Map<String, ChunkSource> sources, Progress progress)
@@ -272,7 +724,7 @@ public final class FolderSync {
 
     private TRequestHeader header() {
         return TRequestHeader.newBuilder().setDeviceId(credentials.getDeviceId())
-                .setDeviceSecret(credentials.getDeviceSecret()).setDeviceTimeMillis(System.currentTimeMillis())
+                .setDeviceSecret(credentials.getDeviceSecret()).setDeviceTimeMillis(clock.millis())
                 .setProtocolVersion(ProtocolVersion.CURRENT).build();
     }
 

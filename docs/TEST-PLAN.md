@@ -23,6 +23,8 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 |---|---|---|---|
 | 2026-12-02 | D1-009 | Rewritten: `requestResponseDataClassesAreGenerated` became `syncServiceRequestHeaderClassIsGenerated` | The design replaced the request/response DTO messages with the gRPC SyncService; the case now checks the service request header class is generated |
 | 2026-12-02 | D1-010 | Rewritten: `enumerationClassIsGenerated` became `replacedDtoMessagesAreRemoved` | The design replaced the DTO messages (and their enumeration) with the gRPC SyncService; the case now checks the replaced messages are gone |
+| 2026-12-04 | D2-200 | Rewritten: `nameWithSeparatorIsRefused` became `nameWithLeadingTrailingOrDoubledSeparatorIsRefused` | The design now allows `/` inside a share name (`project/in-sky`); the case checks the separator forms that are still refused |
+| 2026-12-04 | Lesson test `shareNamesWithSeparatorsOrDotDotAreRefusedBeforeAnyPathIsBuilt` | Renamed `shareNamesWithDotPartsOrAbsolutePathsAreRefusedBeforeAnyPathIsBuilt`; `a/b` and `a\\b` removed from its list | Same design decision: those are now valid names; the path-escape names stay refused |
 
 ## Syncthing lesson tests (2026-12-04)
 
@@ -575,3 +577,82 @@ Run on the user's own machines; does not count toward the totals.
 | D2-M6 | Pause the server process (`kill -STOP <pid>`), run `nodefilesync-server admin device list`, then `kill -CONT <pid>` | The command reports the server is not answering instead of hanging; works again after resume |
 | D2-M7 | Sync a folder holding one very large file (several GB) | It finishes; client and server memory stay bounded (both read one chunk at a time) |
 | D2-M8 | Disconnect Tailscale on the PC mid-sync, reconnect, sync again | First sync says the server is unreachable; the second completes and the copies match |
+
+## D3 cases (NFILESYNC-19)
+
+### Folder names with groups (NFILESYNC-54)
+
+31 automated Unit cases, `D3-001` to `D3-031`. The grouped `folder list --available` layout (`AvailableShares`) is built and tested; wiring it to the server list over the network belongs to the join/list tasks, so the system case (create `project/a` from one client, second client sees it grouped and joins it) is added there. `mvn test`: 792 runs, 0 failures, 32 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D3-001 | Deep names are accepted | Unit | FolderNameRulesTest |
+| D3-002 | Backslash is stored as slash | Unit | FolderNameRulesTest |
+| D3-003 | Leading or trailing separator is refused | Unit | FolderNameRulesTest |
+| D3-004 | Empty part is refused | Unit | FolderNameRulesTest |
+| D3-005 | Dot and dot dot parts are refused | Unit | FolderNameRulesTest |
+| D3-006 | Windows rules apply to every part | Unit | FolderNameRulesTest |
+| D3-007 | Leading dot is refused in any part | Unit | FolderNameRulesTest |
+| D3-008 | Length limit applies per part not to the whole name | Unit | FolderNameRulesTest |
+| D3-009 | Name inside an existing share is refused | Unit | FolderNameRulesTest |
+| D3-010 | Name containing an existing share is refused | Unit | FolderNameRulesTest |
+| D3-011 | Nesting is detected ignoring case | Unit | FolderNameRulesTest |
+| D3-012 | Nesting is detected after normalisation | Unit | FolderNameRulesTest |
+| D3-013 | Siblings sharing only a prefix are accepted | Unit | FolderNameRulesTest |
+| D3-014 | Deep name differing only in case is refused | Unit | FolderNameRulesTest |
+| D3-015 | Deep name equal after nfc is refused | Unit | FolderNameRulesTest |
+| D3-016 | Deep name is joined into nested folders under the root | Unit | ShareJoinerTest |
+| D3-017 | Backslash name is stored with slash | Unit | ShareJoinerTest |
+| D3-018 | Two shares can sit side by side in one group | Unit | ShareJoinerTest |
+| D3-019 | Name inside an existing share is refused and creates nothing | Unit | ShareJoinerTest |
+| D3-020 | Name containing an existing share is refused | Unit | ShareJoinerTest |
+| D3-021 | Non empty deep folder refuses the share | Unit | ShareJoinerTest |
+| D3-022 | Folder add accepts a deep name | Unit | FolderAddCommandTest |
+| D3-023 | Folder add stores backslash as slash | Unit | FolderAddCommandTest |
+| D3-024 | Folder add refuses a name inside or containing another folder | Unit | FolderAddCommandTest |
+| D3-025 | Folder add refuses an invalid part and a too long part | Unit | FolderAddCommandTest |
+| D3-026 | Shares are grouped under their upper parts | Unit | AvailableSharesTest |
+| D3-027 | A group shows the total of everything under it | Unit | AvailableSharesTest |
+| D3-028 | A share without a group stands at the top level | Unit | AvailableSharesTest |
+| D3-029 | Entries are ordered ignoring case | Unit | AvailableSharesTest |
+| D3-030 | No shares gives no lines | Unit | AvailableSharesTest |
+| D3-031 | Size of an empty share is shown | Unit | AvailableSharesTest |
+
+### Two-way sync and empty-folder join (NFILESYNC-31)
+
+32 automated cases, `D3-032` to `D3-063` (12 Unit, 20 Integration: in-process gRPC against a local server, two devices with their own folders). The CLI wiring of `folder join` and `status` comes with the next task, so the system case for join is added there; the D2 system cases still pass with two-way sync in place. `mvn test`: 824 runs, 0 failures, 32 skipped; `system-test/run.sh` 25 passed, 0 failed.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D3-032 | Clock offset is the device time minus the server time | Unit | DeviceRegistryTest |
+| D3-033 | A call without device time or with a wrong secret keeps the last offset | Unit | DeviceRegistryTest |
+| D3-034 | Clock offset survives a restart | Unit | DeviceRegistryTest |
+| D3-035 | Offset is described in minutes and seconds ahead or behind | Unit | ClockOffsetTest |
+| D3-036 | Only an offset beyond the limit, either way, is a warning | Unit | ClockOffsetTest |
+| D3-037 | Download serves a chunk from the share files once written | Integration | SyncServiceFilesTest |
+| D3-038 | Download serves a chunk still waiting in the store | Integration | SyncServiceFilesTest |
+| D3-039 | Download of a chunk the server does not hold is not found | Integration | SyncServiceFilesTest |
+| D3-040 | Download of a chunk whose server file was edited is not found | Integration | SyncServiceFilesTest |
+| D3-041 | Download from an unknown share is not found | Integration | SyncServiceFilesTest |
+| D3-042 | Manifest tells the device its clock offset and the warning limit | Integration | SyncServiceFilesTest |
+| D3-043 | `admin device list` shows each clock offset and flags one beyond the limit | Unit | AdminCommandsTest |
+| D3-044 | Clock warning limit comes from `NODEFILESYNC_CLOCK_WARNING_MINUTES`, 5 minutes by default | Unit | AdminCommandsTest |
+| D3-045 | PC and laptop converge on adds and edits through the server | Integration | TwoWaySyncTest |
+| D3-046 | A downloaded file's time is shifted into the receiving device's clock; offset and warning reported | Integration | TwoWaySyncTest |
+| D3-047 | Newest wins using times corrected for the clock offset | Integration | TwoWaySyncTest |
+| D3-048 | Stale push: pull, merge, push again | Integration | TwoWaySyncTest |
+| D3-049 | Received entry whose name clashes by case is skipped; nothing deleted | Integration | TwoWaySyncTest |
+| D3-050 | Locked file is "not ready" and left alone | Integration | TwoWaySyncTest |
+| D3-051 | Un-exclude: missing file downloaded, differing local copy settled by newest wins | Integration | TwoWaySyncTest |
+| D3-052 | Local delete is not undone until the server copy changes | Integration | TwoWaySyncTest |
+| D3-053 | Full disk pauses the download; the next sync finishes it | Integration | TwoWaySyncTest |
+| D3-054 | Replace blocked by an open file waits and is done on the next sync | Integration | TwoWaySyncTest |
+| D3-055 | Waiting replace is dropped when the local file changed | Integration | TwoWaySyncTest |
+| D3-056 | Join creates a missing folder and fills it, hidden files included | Integration | FolderJoinTest |
+| D3-057 | Join into an empty folder works | Integration | FolderJoinTest |
+| D3-058 | Join refuses a folder with files | Unit | FolderJoinTest |
+| D3-059 | Join refuses a folder holding only a hidden file | Unit | FolderJoinTest |
+| D3-060 | Join refuses when the disk cannot hold the folder | Unit | FolderJoinTest |
+| D3-061 | Joining again resumes an interrupted first download | Integration | FolderJoinTest |
+| D3-062 | Join of an unknown folder says the server has none | Unit | FolderJoinTest |
+| D3-063 | `sync` reports entries received from another device | Unit | SyncCommandTest |

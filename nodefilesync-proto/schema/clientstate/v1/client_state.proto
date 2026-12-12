@@ -1,6 +1,8 @@
 syntax = "proto3";
 package clientstate.v1;
 
+import "metadata/v1/file_metadata.proto";
+
 option java_package = "ro.deiutzentertainment.nodefilesync.proto";
 option java_multiple_files = true;
 
@@ -64,4 +66,19 @@ message TDeviceCredentials {
   string server_address = 1;
   string device_id = 2;
   string device_secret = 3;
+}
+
+// folders/<id>/waiting.pb: downloaded files whose replace was blocked (the local file was open).
+// The assembled data waits in the folder's temporary space until a later sync can replace it.
+message TWaitingReplace {
+  string path = 1;
+  metadata.v1.TFileMetadata entry = 2;
+  bool previous_existed = 3;
+  int64 previous_size = 4;
+  int64 previous_mtime_millis = 5;
+  int64 manifest_version = 6;
+}
+
+message TWaitingReplaces {
+  repeated TWaitingReplace files = 1;
 }

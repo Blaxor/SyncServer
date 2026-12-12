@@ -105,4 +105,37 @@ class FolderAddCommandTest {
         CliTestSupport.Result result = CliTestSupport.run("folder", "add", tempDir.resolve("x").toString(), "--name", "   ");
         assertEquals(1, result.exitCode());
     }
+
+    @Test
+    void acceptsADeepName() {
+        FolderRegistry registry = CliTestSupport.registry(tempDir);
+        CliTestSupport.Result result = CliTestSupport.run("folder", "add", tempDir.resolve("a").toString(), "--name", "project/in-sky");
+        assertEquals(0, result.exitCode(), result.stderr());
+        assertEquals("project/in-sky", registry.findAll().get(0).name());
+    }
+
+    @Test
+    void storesBackslashAsSlash() {
+        FolderRegistry registry = CliTestSupport.registry(tempDir);
+        CliTestSupport.run("folder", "add", tempDir.resolve("a").toString(), "--name", "project\\in-sky");
+        assertEquals("project/in-sky", registry.findAll().get(0).name());
+    }
+
+    @Test
+    void rejectsANameInsideOrContainingAnotherFolder() {
+        FolderRegistry registry = CliTestSupport.registry(tempDir);
+        CliTestSupport.run("folder", "add", tempDir.resolve("a").toString(), "--name", "saves/rimworld");
+        CliTestSupport.Result inside = CliTestSupport.run("folder", "add", tempDir.resolve("b").toString(), "--name", "saves/rimworld/save1");
+        CliTestSupport.Result outside = CliTestSupport.run("folder", "add", tempDir.resolve("c").toString(), "--name", "saves");
+        assertEquals(1, inside.exitCode());
+        assertEquals(1, outside.exitCode());
+        assertEquals(1, registry.findAll().size());
+    }
+
+    @Test
+    void rejectsAnInvalidPartAndALongPart() {
+        CliTestSupport.registry(tempDir);
+        assertEquals(1, CliTestSupport.run("folder", "add", tempDir.resolve("a").toString(), "--name", "project/CON").exitCode());
+        assertEquals(1, CliTestSupport.run("folder", "add", tempDir.resolve("b").toString(), "--name", "p/" + "a".repeat(64)).exitCode());
+    }
 }

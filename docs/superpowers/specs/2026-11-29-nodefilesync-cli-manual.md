@@ -17,7 +17,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `... --retention <days>` | removes the device after this many days unseen (default 30, minimum 1) |
 | `... --replaces <device>` | the new device takes this name and the old entry is retired; fails if the device does not exist |
 | `admin token list` / `admin token revoke <id>` | shows (with any `--replaces` target) or cancels unused tokens |
-| `admin device list` | devices, trust, folders, last seen, retention, clock offset; flags upcoming removal and trusted devices on default retention |
+| `admin device list` | devices, trust, folders, last seen, retention, clock offset; flags upcoming removal, trusted devices on default retention, and a clock more than `NODEFILESYNC_CLOCK_WARNING_MINUTES` (server setting, default 5) off |
 | `admin device trust <device>` / `untrust <device>` | all folders, and may approve access requests |
 | `admin device remove <device>` | retires a device; its files are untouched |
 | `admin device retention <device> <days>` | changes retention (1 day = 86,400 s unseen); 999999 is effectively never |
@@ -65,7 +65,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 
 | Command | What it does |
 |---|---|
-| `sync [name]` | syncs now, with progress |
+| `sync [name]` | syncs now both ways, with progress; reports entries received and sent, entries not taken (and why), files not ready (locked or changing), files waiting for an open file, a pause for lack of free space, and a warning when the clock is off by more than the server allows |
 | `status [name]` | state, alerts, waiting and failed files |
 | `status --deleted` | deletion notes still waiting, and the devices they wait for |
 | `check <path>` | whether a file syncs, which rule excludes it, and the case mode used |

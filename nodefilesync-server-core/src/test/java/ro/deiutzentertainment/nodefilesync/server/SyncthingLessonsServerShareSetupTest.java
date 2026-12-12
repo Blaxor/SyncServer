@@ -86,8 +86,8 @@ class SyncthingLessonsServerShareSetupTest {
     }
 
     @Test
-    void shareNamesWithSeparatorsOrDotDotAreRefusedBeforeAnyPathIsBuilt() throws IOException {
-        for (String name : List.of("a/b", "a\\b", "..", "../x", ".", "/abs", "x/../y")) {
+    void shareNamesWithDotPartsOrAbsolutePathsAreRefusedBeforeAnyPathIsBuilt() throws IOException {
+        for (String name : List.of("..", "../x", ".", "/abs", "\\abs", "x/../y", "x\\..\\y", "x/./y")) {
             assertNotNull(joiner.join(name, "pc", ID_ONE).refusal(), name);
         }
         assertTrue(state.folders().isEmpty());

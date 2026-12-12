@@ -16,9 +16,11 @@ class ShareNameRulesTest {
     }
 
     @Test
-    void nameWithSeparatorIsRefused() {
-        assertNotNull(ShareNameRules.validate("a/b", List.of()));
-        assertNotNull(ShareNameRules.validate("a\\b", List.of()));
+    void nameWithLeadingTrailingOrDoubledSeparatorIsRefused() {
+        assertNotNull(ShareNameRules.validate("/a", List.of()));
+        assertNotNull(ShareNameRules.validate("a/", List.of()));
+        assertNotNull(ShareNameRules.validate("a//b", List.of()));
+        assertNotNull(ShareNameRules.validate("a\\\\b", List.of()));
     }
 
     @Test

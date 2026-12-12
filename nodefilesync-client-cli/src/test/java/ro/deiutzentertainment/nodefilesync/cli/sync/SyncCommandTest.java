@@ -187,6 +187,30 @@ class SyncCommandTest {
     }
 
     @Test
+    void entriesFromAnotherDeviceAreReceivedAndReported() throws Exception {
+        enroll();
+        Path dir = addFolder("Saves", new byte[]{1});
+        FolderRecord folder = registry.findAll().get(0);
+        CliTestSupport.run("sync", "Saves");
+        Path other = Files.createDirectories(tmp.resolve("laptop/Saves"));
+        Files.writeString(other.resolve("from-laptop.txt"), "hi");
+        io.grpc.ManagedChannel channel = server.channel();
+        try {
+            new FolderSync(channel, server.enroll("laptop"), tmp.resolve("laptop-state")).sync(
+                    new FolderRecord(folder.id(), "Saves", other, List.of(), true, FolderRecord.DEFAULT_SEND_DELAY),
+                    (done, total) -> { });
+        } finally {
+            channel.shutdownNow();
+        }
+
+        CliTestSupport.Result r = CliTestSupport.run("sync", "Saves");
+
+        assertEquals(0, r.exitCode(), r.stderr());
+        assertTrue(r.stdout().contains("Saves: received 1 entries"), r.stdout());
+        assertEquals("hi", Files.readString(dir.resolve("from-laptop.txt")));
+    }
+
+    @Test
     void folderAddWithoutEnrollmentOnlyRegisters() throws Exception {
         Path dir = Files.createDirectories(tmp.resolve("pc/New"));
         Files.writeString(dir.resolve("a.txt"), "hi");

@@ -90,6 +90,19 @@ public final class ShareWriter {
         return chunkIds(index.loadOrRebuild(folderId)).contains(chunkId);
     }
 
+    /**
+     * One chunk's bytes from the uploaded chunks or from the share's files, checked against its id;
+     * empty if the server holds it nowhere (or its file was changed since it was written).
+     */
+    public Optional<byte[]> readChunk(String folderId, String chunkId) {
+        Optional<TServerFolder> folder = state.folder(folderId);
+        if (folder.isEmpty()) {
+            return Optional.empty();
+        }
+        Path root = Path.of(folder.get().getPath()).toAbsolutePath().normalize();
+        return find(folderId, root, chunkIndexOf(index.loadOrRebuild(folderId)), chunkId);
+    }
+
     /** Writes whatever the share's folder is missing compared with its manifest. */
     public Result materialize(String folderId) {
         Optional<TServerFolder> folder = state.folder(folderId);

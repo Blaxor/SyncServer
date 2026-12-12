@@ -12,6 +12,8 @@ import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderSummary;
@@ -29,7 +31,11 @@ import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkResponse;
 
+import com.google.protobuf.ByteString;
+
 import java.io.ByteArrayOutputStream;
+import java.time.Duration;
+import java.util.Optional;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -45,9 +51,23 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     private final ShareJoiner joiner;
     private final ChunkStore store;
     private final ShareWriter writer;
+    private final Duration clockWarning;
+
+    /** The default clock offset that raises a warning. */
+    public static final Duration DEFAULT_CLOCK_WARNING = Duration.ofMinutes(5);
+
+    /** The most compressed bytes one download message carries. */
+    static final int DOWNLOAD_PART_BYTES = 256 * 1024;
 
     public SyncServiceImpl(DeviceRegistry registry, ServerState state, Coordinator coordinator, ShareJoiner joiner,
                            ChunkStore store, ShareWriter writer) {
+        this(registry, state, coordinator, joiner, store, writer, DEFAULT_CLOCK_WARNING);
+    }
+
+    /** @param clockWarning a device clock offset larger than this, either way, is shown as a warning */
+    public SyncServiceImpl(DeviceRegistry registry, ServerState state, Coordinator coordinator, ShareJoiner joiner,
+                           ChunkStore store, ShareWriter writer, Duration clockWarning) {
+        this.clockWarning = clockWarning;
         this.registry = registry;
         this.state = state;
         this.coordinator = coordinator;
@@ -109,7 +129,31 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
             return;
         }
-        response.onNext(TGetManifestResponse.newBuilder().setManifest(state.manifest(request.getFolderId())).build());
+        long offset = registry.device(request.getHeader().getDeviceId())
+                .map(d -> d.getClockOffsetMillis()).orElse(0L);
+        response.onNext(TGetManifestResponse.newBuilder().setManifest(state.manifest(request.getFolderId()))
+                .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis()).build());
+        response.onCompleted();
+    }
+
+    /** Sends one chunk, compressed, in parts; it comes from the uploaded chunks or the share's files. */
+    @Override
+    public void downloadChunk(TDownloadChunkRequest request, StreamObserver<TDownloadChunkResponse> response) {
+        if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        Optional<byte[]> raw = writer.readChunk(request.getFolderId(), request.getChunkId());
+        if (raw.isEmpty()) {
+            response.onError(Status.NOT_FOUND.withDescription("the server does not hold chunk " + request.getChunkId()
+                    + " any more; sync again later").asRuntimeException());
+            return;
+        }
+        byte[] compressed = TransitCodec.compress(raw.get());
+        for (int from = 0; from < compressed.length; from += DOWNLOAD_PART_BYTES) {
+            int length = Math.min(DOWNLOAD_PART_BYTES, compressed.length - from);
+            response.onNext(TDownloadChunkResponse.newBuilder().setData(ByteString.copyFrom(compressed, from, length))
+                    .build());
+        }
         response.onCompleted();
     }
 

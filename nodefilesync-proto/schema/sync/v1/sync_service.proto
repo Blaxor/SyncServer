@@ -60,6 +60,10 @@ message TGetManifestRequest {
 
 message TGetManifestResponse {
   metadata.v1.TMetadata manifest = 1;
+  // The calling device's clock minus the server's, measured from this call.
+  int64 clock_offset_millis = 2;
+  // An offset larger than this, either way, is shown as a warning.
+  int64 clock_warning_millis = 3;
 }
 
 // A push names the version it was built from (`base_version`); the coordinator rejects it if

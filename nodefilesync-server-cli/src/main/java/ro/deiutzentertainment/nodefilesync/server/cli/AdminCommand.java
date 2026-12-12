@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
+import ro.deiutzentertainment.nodefilesync.core.device.ClockOffset;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -169,7 +170,11 @@ final class AdminCommand implements Runnable {
             devices.sort(Comparator.comparing(d -> d.getName().toLowerCase(Locale.ROOT)));
             for (TEnrolledDevice d : devices) {
                 String seen = d.getLastSeenMillis() == 0 ? "never" : Instant.ofEpochMilli(d.getLastSeenMillis()).toString();
-                out.println(d.getName() + "  id " + d.getDeviceId() + "  last seen " + seen);
+                long warning = services.clockWarning().toMillis();
+                String clock = "  clock " + ClockOffset.describe(d.getClockOffsetMillis())
+                        + (ClockOffset.isWrong(d.getClockOffsetMillis(), warning)
+                        ? "  (clock warning: more than " + services.clockWarning().toMinutes() + " min off)" : "");
+                out.println(d.getName() + "  id " + d.getDeviceId() + "  last seen " + seen + clock);
             }
             return 0;
         }

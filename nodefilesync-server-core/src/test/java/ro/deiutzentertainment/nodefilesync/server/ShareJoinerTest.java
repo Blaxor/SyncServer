@@ -116,4 +116,52 @@ class ShareJoinerTest {
         assertTrue(!a.folderId().equals(b.folderId()));
         assertEquals(2, new ServerState(tmp.resolve("state")).folders().size());
     }
+
+    @Test
+    void deepNameIsJoinedIntoNestedFoldersUnderTheRoot() throws IOException {
+        JoinResult r = joiner.join("project/clients/acme", "pc");
+        assertNull(r.refusal());
+        Path folder = files.resolve("project").resolve("clients").resolve("acme");
+        assertEquals(r.folderId(), FolderMarkerFile.read(folder).orElseThrow());
+        assertEquals("project/clients/acme", state.folder(r.folderId()).orElseThrow().getName());
+        assertEquals(folder.toString(), state.folder(r.folderId()).orElseThrow().getPath());
+    }
+
+    @Test
+    void backslashNameIsStoredWithSlash() {
+        JoinResult r = joiner.join("project\\in-sky", "pc");
+        assertEquals("project/in-sky", state.folder(r.folderId()).orElseThrow().getName());
+    }
+
+    @Test
+    void twoSharesCanSitSideBySideInOneGroup() {
+        assertNull(joiner.join("saves/rimworld", "pc").refusal());
+        assertNull(joiner.join("saves/minecraft", "pc").refusal());
+        assertEquals(2, state.folders().size());
+    }
+
+    @Test
+    void nameInsideAnExistingShareIsRefusedAndCreatesNothing() {
+        joiner.join("saves/rimworld", "pc");
+        JoinResult r = joiner.join("saves/rimworld/save1", "pc");
+        assertNotNull(r.refusal());
+        assertEquals(1, state.folders().size());
+        assertTrue(Files.notExists(files.resolve("saves/rimworld/save1")));
+        assertEquals(1, alerts.list().size());
+    }
+
+    @Test
+    void nameContainingAnExistingShareIsRefused() {
+        joiner.join("saves/rimworld", "pc");
+        assertNotNull(joiner.join("saves", "pc").refusal());
+        assertEquals(1, state.folders().size());
+    }
+
+    @Test
+    void nonEmptyDeepFolderRefusesTheShare() throws IOException {
+        Files.createDirectories(files.resolve("project/in-sky"));
+        Files.writeString(files.resolve("project/in-sky/left-over.txt"), "kept");
+        assertNotNull(joiner.join("project/in-sky", "pc").refusal());
+        assertTrue(state.folders().isEmpty());
+    }
 }
