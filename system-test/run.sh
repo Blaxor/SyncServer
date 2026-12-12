@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the D2, D3 and D4 system cases: builds both command-line tools, starts system-test/compose.yaml on a private
+# Runs the D2, D3, D4 and D5 system cases: builds both command-line tools, starts system-test/compose.yaml on a private
 # network, drives the devices through their command line and compares folders by hash.
 # Usage: system-test/run.sh            (KEEP=1 keeps the run folder and containers for inspection)
 # Prints one PASS/FAIL line per case and exits non-zero when any case fails.
@@ -396,6 +396,26 @@ c_delete_spreads_after_the_hold() {
     sh_in agent-2 "test ! -e /home/dev/joined-a/gone.txt"
     same_tree agent-2 /home/dev/joined-a server /files/project/a
 }
+
+c_agent_syncs_without_a_command() {
+    local i
+    dc exec -d -T pc /opt/nfs/bin/nodefilesync run
+    dc exec -d -T agent-2 /opt/nfs/bin/nodefilesync run
+    for i in $(seq 1 30); do
+        contains "$(nfs pc status 2>&1 || true)" "agent: running" >/dev/null 2>&1 && break
+        sleep 1
+    done
+    sh_in pc "echo saved-by-the-agent > /home/dev/proj-a/agent-save.txt"
+    for i in $(seq 1 60); do
+        sh_in agent-2 "test -f /home/dev/joined-a/agent-save.txt" 2>/dev/null && break
+        sleep 5
+    done
+    sh_in agent-2 "test -f /home/dev/joined-a/agent-save.txt"
+    contains "$(sh_in agent-2 "cat /home/dev/joined-a/agent-save.txt")" "saved-by-the-agent"
+    nfs pc stop
+    nfs agent-2 stop
+    same_tree agent-2 /home/dev/joined-a server /files/project/a
+}
 # ---- run ----------------------------------------------------------------------------------------
 
 echo "run folder: $RUN"
@@ -435,6 +455,7 @@ check D3-305 "status shows the server and the clock offset" c_status_shows_clock
 check D3-306 "status warns when the device clock is 15 minutes ahead" c_status_warns_for_a_clock_ahead
 check D3-307 "sync warns about a clock 15 minutes behind and still completes" c_sync_completes_with_a_clock_behind
 check D4-301 "a deleted file waits out the hold, then disappears on the server and the other device" c_delete_spreads_after_the_hold
+check D5-301 "a file changed while the agent runs reaches the other device without a manual sync" c_agent_syncs_without_a_command
 
 echo
 echo "system cases: $PASSED passed, $FAILED failed${FAILED_IDS[*]:+ (${FAILED_IDS[*]})}"

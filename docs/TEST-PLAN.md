@@ -1097,6 +1097,21 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 | D5-148 | Closing the control channel waits for a reply still being made | Integration | ControlChannelTest |
 | D5-149 | The log names what was deleted and by which device | Integration | AgentSyncTest |
 
+### Hung server, game-save runs and Syncthing lessons (NFILESYNC-38)
+
+8 automated cases `D5-150` to `D5-157` (Integration: the control channel against a server that accepts and never replies; the game-save run with two devices, a real server and the agent, no manual `sync`). The 66 D5 lesson tests (`SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest`, `SyncthingLessonsAutostartTest`) are extra and have no case id; 5 of them are `@Disabled` for open bugs. `mvn test`: 1319 runs, 0 failures, 47 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 34 passed (new case D5-301: the agent syncs a changed file to the other device with no manual `sync`). D5 in all: 157 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 822. No earlier case was rewritten. Not built here: the game-saves acceptance task.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-150 | A command still answers while a sync is stuck on a server that never replies | Integration | AgentControlTest |
+| D5-151 | A save made on the PC reaches the laptop with no command | Integration | AgentGameSavesTest |
+| D5-152 | A session played on the laptop comes back to the PC | Integration | AgentGameSavesTest |
+| D5-153 | A game that saves again and again leaves the laptop with the last save | Integration | AgentGameSavesTest |
+| D5-154 | Screenshots in a subfolder sync; temporary and backup files do not | Integration | AgentGameSavesTest |
+| D5-155 | A save slot deleted on the PC is removed from the laptop after the hold | Integration | AgentGameSavesTest |
+| D5-156 | A laptop that was off gets the latest save when its agent starts, and nothing else | Integration | AgentGameSavesTest |
+| D5-157 | A save written while the agent was stopped is sent when it starts again | Integration | AgentGameSavesTest |
+
 ### Manual checks (autostart, status and logs)
 
 Run on the user's own machines; does not count toward the totals.
@@ -1109,3 +1124,7 @@ Run on the user's own machines; does not count toward the totals.
 | D5-M13 | Run `nodefilesync uninstall`, restart | The agent does not start by itself; `uninstall` stopped the running one |
 | D5-M14 | While the agent runs, `nodefilesync folder add ..\saves --name saves` from another folder, and `nodefilesync folder remove saves --yes` | Both go through the agent; the relative path means the folder you typed it in |
 | D5-M15 | Delete a file on the laptop, then on the PC run `nodefilesync logs` | A line `deleted <file> (by device <id>)` |
+| D5-M16 | On Windows, as another user, run `nodefilesync status` and `nodefilesync stop` against the first user's running agent | Both are refused (the named pipe is the owner's only) and the agent keeps running |
+| D5-M17 | Add a share at a drive root (`D:\`) and save a file | The share syncs; the marker file is created at the root and nothing outside the share is touched |
+| D5-M18 | With `run` going on the laptop, suspend it for 10 minutes, wake it, change a file on the PC | The laptop catches up within the check interval without restarting `run` |
+| D5-M19 | On Windows, put a junction inside a synced folder pointing outside it | The junction is not followed and nothing outside the share is sent |

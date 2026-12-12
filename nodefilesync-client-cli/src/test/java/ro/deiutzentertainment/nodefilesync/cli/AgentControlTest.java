@@ -76,10 +76,14 @@ class AgentControlTest {
     }
 
     private void startAgent() throws Exception {
+        startAgent("127.0.0.1:1");
+    }
+
+    private void startAgent(String address) throws Exception {
         Files.createDirectories(state);
         lock = StateLock.acquire(state);
-        channel = NettyChannelBuilder.forTarget("127.0.0.1:1").usePlaintext().build();
-        TDeviceCredentials credentials = TDeviceCredentials.newBuilder().setServerAddress("127.0.0.1:1")
+        channel = NettyChannelBuilder.forTarget(address).usePlaintext().build();
+        TDeviceCredentials credentials = TDeviceCredentials.newBuilder().setServerAddress(address)
                 .setDeviceId("d").setDeviceSecret("s").build();
         PrintStream quiet = new PrintStream(new ByteArrayOutputStream(), true);
         AgentSettings settings = new AgentSettings(Duration.ofMinutes(1), Duration.ofHours(1), Duration.ofMinutes(5),
@@ -100,6 +104,36 @@ class AgentControlTest {
                 throw new AssertionError("not true within 20 seconds: " + what);
             }
             Thread.sleep(25);
+        }
+    }
+
+    @Test
+    void d5_150_aCommandStillAnswersWhileASyncIsStuckOnAServerThatNeverReplies() throws Exception {
+        try (java.net.ServerSocket silent = new java.net.ServerSocket(0, 10, java.net.InetAddress.getLoopbackAddress())) {
+            Thread acceptor = new Thread(() -> {
+                try {
+                    while (true) {
+                        silent.accept();
+                    }
+                } catch (java.io.IOException closed) {
+                    // the socket was closed at the end of the test
+                }
+            });
+            acceptor.setDaemon(true);
+            acceptor.start();
+            startAgent("127.0.0.1:" + silent.getLocalPort());
+            Path saves = folderPath("saves");
+            registry.add(new FolderRecord("id-1", "saves", saves, List.of(), true,
+                    FolderRecord.DEFAULT_SEND_DELAY));
+            agent.refresh();
+            await(() -> agent.status().stream().anyMatch(s -> "syncing".equals(s.state())), "the sync is stuck");
+
+            long start = System.nanoTime();
+            CliTestSupport.Result r = CliTestSupport.run("folder", "list");
+
+            assertEquals(0, r.exitCode(), r.stderr());
+            assertTrue(r.stdout().contains("saves"));
+            assertTrue(System.nanoTime() - start < 5_000_000_000L);
         }
     }
 
