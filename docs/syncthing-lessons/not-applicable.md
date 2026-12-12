@@ -114,10 +114,12 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#1567](https://github.com/syncthing/syncthing/issues/1567) | Negative sync percentages in v0.11-beta1 | closed | GUI percentages |
 | [#1602](https://github.com/syncthing/syncthing/issues/1602) | QR Code not fully visible on small Android screen | closed | GUI QR code layout |
 | [#1606](https://github.com/syncthing/syncthing/issues/1606) | panic: runtime error: slice bounds out of range with v0.11.0-beta4 | closed | REST config call |
+| [#1610](https://github.com/syncthing/syncthing/issues/1610) | Read-only files not deletable on Windows | closed | Windows read-only attribute; the Linux read-only file is D4-137, the Windows case is manual D4-M14 |
 | [#1615](https://github.com/syncthing/syncthing/issues/1615) | Total transfer rate not updating (v0.11) | closed | GUI transfer rate |
 | [#1632](https://github.com/syncthing/syncthing/issues/1632) | TypeError: Cannot read property 'SYN_LANG' of null (GUI) | closed | GUI locale in webview |
 | [#1680](https://github.com/syncthing/syncthing/issues/1680) | v0.10.30 doesn't show upgrade button for v0.11.0 | closed | GUI upgrade button |
 | [#1690](https://github.com/syncthing/syncthing/issues/1690) | File versioning on Windows | closed | Windows versioning |
+| [#1710](https://github.com/syncthing/syncthing/issues/1710) | Fails to delete files after rename failed | closed | Windows rename failure; a rename here is a create plus a delete, checked by D4-064 and the manual list |
 | [#1721](https://github.com/syncthing/syncthing/issues/1721) | Panic repeatedly on version 0.11.1 | closed | Go panic with UPnP |
 | [#1722](https://github.com/syncthing/syncthing/issues/1722) | Incorrect handling of conflicts on locally deleted files | closed | conflict copies; v1 has no conflict copies |
 | [#1738](https://github.com/syncthing/syncthing/issues/1738) | Wrong deleting old files with "Staggered File Versioning" option | closed | staggered versioning |
@@ -251,6 +253,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#3500](https://github.com/syncthing/syncthing/issues/3500) | Auto-update failure -> syncthing binary gone | closed | No self-update |
 | [#3503](https://github.com/syncthing/syncthing/issues/3503) | Relaysrv: panic: send on closed channel | closed | Relay server not in scope |
 | [#3509](https://github.com/syncthing/syncthing/issues/3509) | cmd/stdiscosrv: Discovery server returns Seen field value in local time zone | closed | Discovery server; no equivalent |
+| [#3513](https://github.com/syncthing/syncthing/issues/3513) | Tests fail on Windows with Go 1.7 | closed | Windows read-only directory; checked by hand, see D4-M14 |
 | [#3517](https://github.com/syncthing/syncthing/issues/3517) | lib/model: Progress emitter runs way too often | closed | Syncthing progress event emitter; not applicable |
 | [#3530](https://github.com/syncthing/syncthing/issues/3530) | Failed upgrade leaves a syncthing number file in program folder | closed | No self-upgrade |
 | [#3577](https://github.com/syncthing/syncthing/issues/3577) | Adding folder using Long UNC path causes stack overflow | closed | Rechecked: No long-path or UNC prefix code exists; Java NIO handles it |
@@ -264,6 +267,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#3718](https://github.com/syncthing/syncthing/issues/3718) | strelaysrv: panic: send on closed channel | closed | Relay server not in scope |
 | [#3726](https://github.com/syncthing/syncthing/issues/3726) | strelaysrv: Static client does not reconnect on failure | closed | Relays not in scope |
 | [#3735](https://github.com/syncthing/syncthing/issues/3735) | Tests sometimes fail with WARNING: DATA RACE on v0.14.11 | closed | Rechecked: CI/race-detector process item, not product behaviour |
+| [#3744](https://github.com/syncthing/syncthing/issues/3744) | Folders with custom icons not deletable on Windows | closed | Windows read-only folder attribute; checked by hand, see D4-M14 |
 | [#3753](https://github.com/syncthing/syncthing/issues/3753) | build: strelaysrv requires Go 1.7 | closed | Relay server build; not applicable |
 | [#3808](https://github.com/syncthing/syncthing/issues/3808) | gui: Number of days must be number flashes red then disappears | closed | No GUI |
 | [#3817](https://github.com/syncthing/syncthing/issues/3817) | missing port in address error since v0.14.15 | closed | Syncthing dial addresses; no equivalent |
@@ -326,6 +330,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#4593](https://github.com/syncthing/syncthing/issues/4593) | Fd leak when temp file cannot be truncated | closed | Rechecked: Handle closing on error paths uses try-with-resources; not observable in a unit test |
 | [#4605](https://github.com/syncthing/syncthing/issues/4605) | Panic: runtime error related to KCP | closed | KCP transport; NodeFileSync uses gRPC |
 | [#4613](https://github.com/syncthing/syncthing/issues/4613) | Progress emitter doesn't start from config change if disabled at startup | closed | No progress emitter in NodeFileSync |
+| [#4616](https://github.com/syncthing/syncthing/issues/4616) | Send only folder out of sync due to ignored items | closed | No receive-only folders or override; read-only devices come with D7 |
 | [#4634](https://github.com/syncthing/syncthing/issues/4634) | Panic when connecting to device with auto accept and paused folders | closed | NodeFileSync has no auto-accept |
 | [#4636](https://github.com/syncthing/syncthing/issues/4636) | List of files needed on remote is not wrapped at word boundaries | closed | No web UI |
 | [#4644](https://github.com/syncthing/syncthing/issues/4644) | Impossible to run non-release builds without deadlock detectors | closed | Syncthing debug env flags |
@@ -537,6 +542,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#6943](https://github.com/syncthing/syncthing/issues/6943) | Missing strings for translation | closed | i18n strings, no NodeFileSync equivalent |
 | [#6946](https://github.com/syncthing/syncthing/issues/6946) | problem syncing across a hotspot | closed | wifi hotspot discovery and connectivity, no equivalent |
 | [#6955](https://github.com/syncthing/syncthing/issues/6955) | Fedora 33 (x86_64) - Syncthing crashes and fails to start | closed | distro packaging, TLS library panic at start |
+| [#6961](https://github.com/syncthing/syncthing/issues/6961) | Accounting issue with receive-only deleted files causing spurious 95% completion for remote devices | closed | No receive-only folders |
 | [#6967](https://github.com/syncthing/syncthing/issues/6967) | Docker container increased memory usage | closed | Rechecked: needs 500K-file heap measurement, not a unit test |
 | [#6968](https://github.com/syncthing/syncthing/issues/6968) | Very slow scans on Windows in 1.9.0 | closed | Rechecked: Single case-fold code path, no cost issue |
 | [#6981](https://github.com/syncthing/syncthing/issues/6981) | Out of memory since 1.9.0 | closed | Rechecked: needs 500K-file run under 512 MB limit, not a unit test |
@@ -560,9 +566,11 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#7138](https://github.com/syncthing/syncthing/issues/7138) | Wrong theme on selection | closed | GUI theme |
 | [#7144](https://github.com/syncthing/syncthing/issues/7144) | Quic spamming address resolving | closed | QUIC address resolution, no QUIC |
 | [#7152](https://github.com/syncthing/syncthing/issues/7152) | Restart of Syncthing with receive-encrypted folder creates sync-conflicts, adds as unexpected items | closed | encrypted receive folder feature |
+| [#7153](https://github.com/syncthing/syncthing/issues/7153) | Deleted locally changed items still shown as locally changed | closed | No receive-only folders |
 | [#7165](https://github.com/syncthing/syncthing/issues/7165) | Connections aren't actually closed when closing a protocol connection | closed | Rechecked: No server session or transport object owned by the protocol layer |
 | [#7175](https://github.com/syncthing/syncthing/issues/7175) | Systemd unit does not start due to hardening options SystemCallArchitectures | closed | systemd unit hardening on ARM |
 | [#7184](https://github.com/syncthing/syncthing/issues/7184) | Spurious unexpected directory in untrusted folder | closed | encrypted untrusted folder name splitting |
+| [#7195](https://github.com/syncthing/syncthing/issues/7195) | Receive Only Folder: No Local Changes shown, but one file isn't deleted. | closed | No receive-only folders |
 | [#7197](https://github.com/syncthing/syncthing/issues/7197) | In Recent Changes, the Device column is empty | closed | web UI recent changes view |
 | [#7213](https://github.com/syncthing/syncthing/issues/7213) | Encrypted folder with password on untrusted device produces gui errors. Syncing not possible. | closed | encrypted untrusted folder feature |
 | [#7218](https://github.com/syncthing/syncthing/issues/7218) | LAN sync throughput regression | closed | LAN path selection, no discovery or relays |
@@ -962,6 +970,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#9455](https://github.com/syncthing/syncthing/issues/9455) | lib/api tests unreliable, failing ~50% of the time on Fedora Linux | closed | Go test flakiness in Syncthing packaging; no Go code here. |
 | [#9469](https://github.com/syncthing/syncthing/issues/9469) | Better wrapping for device and folder names in sharing lists | closed | GUI text wrapping; NodeFileSync has no GUI. |
 | [#9473](https://github.com/syncthing/syncthing/issues/9473) | Shared folder in another drive is added as duplicate twice to home directory | closed | GUI auto-creates folders in home; NodeFileSync uses explicit paths. |
+| [#9485](https://github.com/syncthing/syncthing/issues/9485) | Syncthing ignores files that have been deleted on other devices | closed | No receive-only folders |
 | [#9491](https://github.com/syncthing/syncthing/issues/9491) | Didn't Launched Automatically | closed | macOS login launch behaviour; no Mac client here. |
 | [#9499](https://github.com/syncthing/syncthing/issues/9499) | Data race in fakeFS (testing) | closed | Go test fake data race; NodeFileSync is Java. |
 | [#9501](https://github.com/syncthing/syncthing/issues/9501) | First run of `serve` is not respecting `--no-default-folder` | closed | Syncthing CLI default folder; NodeFileSync has no default folder. |
@@ -1167,6 +1176,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#10600](https://github.com/syncthing/syncthing/issues/10600) | --no-console not behaving as expected on Windows 11 24H2 (LTSC) | closed | Windows console flag; NodeFileSync has no console mode |
 | [#10601](https://github.com/syncthing/syncthing/issues/10601) | Panic after upgrading syncthing to 2.0.15 on OSMC Vero V | closed | Panic on legacy armhf build with no details |
 | [#10604](https://github.com/syncthing/syncthing/issues/10604) | SIGSEGV after auto-update to v2.0.15 on MT7621 router padavan mipsle | closed | Go runtime SIGSEGV on mipsle build |
+| [#10613](https://github.com/syncthing/syncthing/issues/10613) | one way sync issue | closed | Deletes always follow the same rule; read-only devices come with D7 |
 | [#10614](https://github.com/syncthing/syncthing/issues/10614) | Syncthing stopped working after v2 update on Kindle devices | closed | Kindle client; no Kindle equivalent |
 | [#10618](https://github.com/syncthing/syncthing/issues/10618) | Syncthing log gives error unexpected result size 12, expected 16 repeatedly | closed | NAT-PMP port mapping; NodeFileSync has no NAT traversal |
 | [#10634](https://github.com/syncthing/syncthing/issues/10634) | Tabs grayed out but still clickable when adding ignore patterns to a new folder | closed | Web UI tab state |
