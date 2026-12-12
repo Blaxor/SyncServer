@@ -67,6 +67,9 @@ message TGetManifestRequest {
   bool reports_state = 3;
   int64 applied_version = 4;
   bool rejoining = 5;
+  // True when only the folder's current version is wanted: the answer carries the manifest id and version
+  // without entries, and a reported state is not recorded.
+  bool version_only = 6;
 }
 
 message TGetManifestResponse {

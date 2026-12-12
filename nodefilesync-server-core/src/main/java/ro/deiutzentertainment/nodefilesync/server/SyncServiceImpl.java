@@ -30,6 +30,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TPushResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TQueryMissingChunksRequest;
@@ -173,6 +174,14 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     @Override
     public void getManifest(TGetManifestRequest request, StreamObserver<TGetManifestResponse> response) {
         if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        if (request.getVersionOnly()) {
+            TMetadata current = state.manifest(request.getFolderId());
+            response.onNext(TGetManifestResponse.newBuilder()
+                    .setManifest(TMetadata.newBuilder().setId(current.getId()).setVersion(current.getVersion()))
+                    .build());
+            response.onCompleted();
             return;
         }
         if (request.getReportsState() && coordinator.reportState(request.getFolderId(),

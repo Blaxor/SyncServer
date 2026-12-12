@@ -35,7 +35,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 |---|---|
 | `enroll <server:port> --token <token> --name <device>` | registers this device; names are unique ignoring case, 1-63 characters; a taken name fails without spending the token |
 | `install` / `uninstall` | adds or removes automatic start |
-| `run` / `stop` | runs the agent in the foreground, or stops it |
+| `run` / `stop` | runs the agent in the foreground (Ctrl+C stops it), or stops it; the agent watches every folder, sends a change after the send delay, checks the server version every minute (`NODEFILESYNC_VERSION_CHECK_SECONDS`) and rescans hourly (`NODEFILESYNC_RESCAN_SECONDS`); a locked or still-changing file is retried and never deleted; `stop` comes with the control channel |
 
 ## folder
 
@@ -46,8 +46,8 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `... --exclude <pattern>` / `--exclude-file <file>` | on `add` and `join`: excluded from the first sync |
 | `folder list` / `folder list --available` | folders here, or folders you can see on the server, grouped by name (`project/in-sky` under `project`) with size; folder names may contain `/` at any depth, and one folder may not sit inside another |
 | `folder exclude <name> list` / `add <pattern>` / `remove <pattern>` | manages this device's excludes (gitignore rules; `\` is stored as `/`); refused on the server, as are `--exclude` options there |
-| `folder delay <name> <seconds>` | quiet time before a changed file is sent (default 5) |
-| `folder pause <name>` / `folder resume <name>` | stops for now, or catches up |
+| `folder delay <name> <seconds>` | quiet time before a changed file is sent (default 5; 1 to 3600); a running agent applies it at once |
+| `folder pause <name>` / `folder resume <name>` | the agent stops syncing the folder for now (`sync` still works), or catches up; resume is refused while the folder is being removed |
 | `folder remove <name>` | this device leaves; **deletes its copy**, excluded files included, when folder and marker are present, otherwise only leaves; asks first; changed files are kept and listed, rerun to finish |
 | `... --keep-files` / `--yes` / `--force` | keeps files / no question / works with the server unreachable (skips the "all changes sent" and "server has every file" checks), may lose unsent changes |
 

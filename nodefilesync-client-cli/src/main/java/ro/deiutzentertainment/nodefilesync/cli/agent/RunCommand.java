@@ -1,0 +1,83 @@
+package ro.deiutzentertainment.nodefilesync.cli.agent;
+
+import io.grpc.ManagedChannel;
+import picocli.CommandLine.Command;
+import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
+import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
+import ro.deiutzentertainment.nodefilesync.core.control.OneWriter;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
+import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.Callable;
+
+/**
+ * {@code run}: runs the sync agent in the foreground. It owns this device's state folder until it stops, watches
+ * every enabled folder and syncs changes without a command.
+ */
+@Command(name = "run", description = "Runs the sync agent: watches the folders and syncs changes without a command.")
+public final class RunCommand implements Callable<Integer> {
+
+    private static volatile Duration lockWait = StateLock.DEFAULT_WAIT;
+
+    /** Sets how long {@code run} waits for a busy state folder; null restores the default. */
+    public static void setLockWaitForTesting(Duration wait) {
+        lockWait = wait == null ? StateLock.DEFAULT_WAIT : wait;
+    }
+
+    @Override
+    public Integer call() {
+        AgentSettings settings;
+        try {
+            settings = AgentSettings.fromEnvironment(System::getenv);
+        } catch (IllegalArgumentException e) {
+            System.err.println("run: " + e.getMessage());
+            return 1;
+        }
+        Optional<TDeviceCredentials> credentials;
+        try {
+            credentials = SyncRunner.credentials();
+        } catch (IOException e) {
+            System.err.println("run: could not read this device's enrollment: " + e.getMessage());
+            return 1;
+        }
+        if (credentials.isEmpty()) {
+            System.err.println("run: this device is not enrolled; run 'nodefilesync enroll' first");
+            return 1;
+        }
+        Path stateRoot = ClientStateRoot.get();
+        if (OneWriter.agentRunning(stateRoot)) {
+            System.err.println("run: an agent is already running for " + stateRoot);
+            return 1;
+        }
+        try (StateLock lock = StateLock.acquire(stateRoot, lockWait)) {
+            ManagedChannel channel = SyncRunner.open(credentials.get());
+            SyncAgent agent = new SyncAgent(FolderRegistryLocator.open(), stateRoot, channel, credentials.get(),
+                    settings, System.out, System.err);
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                agent.close();
+                SyncRunner.close(channel);
+            }, "agent-shutdown"));
+            agent.start();
+            System.out.println("run: syncing folders of " + credentials.get().getServerAddress()
+                    + "; press Ctrl+C to stop");
+            agent.awaitStop();
+            SyncRunner.close(channel);
+            return 0;
+        } catch (LockTimeoutException e) {
+            System.err.println("run: " + e.getMessage());
+            return 1;
+        } catch (IOException e) {
+            System.err.println("run: could not take the state folder: " + e.getMessage());
+            return 1;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return 1;
+        }
+    }
+}

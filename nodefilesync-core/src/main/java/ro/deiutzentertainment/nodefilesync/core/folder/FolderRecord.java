@@ -44,4 +44,8 @@ public record FolderRecord(
     public FolderRecord withEnabled(boolean newEnabled) {
         return new FolderRecord(id, name, localPath, excludes, newEnabled, sendDelay);
     }
+
+    public FolderRecord withSendDelay(Duration newSendDelay) {
+        return new FolderRecord(id, name, localPath, excludes, enabled, newSendDelay);
+    }
 }

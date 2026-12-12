@@ -919,3 +919,125 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 | D4-M12 | With the server stopped run `folder remove <share>`, then with `--force` | Refused without `--force`; with it the copy is removed (unsent changes are counted and the changed file kept) and the leave is sent on the next `sync` |
 | D4-M13 | On the server run `nodefilesync-server admin folder unshare <share>`, answer `yes`, then run `sync` on a device | The share is gone from the list, the server and device files stay, the device says the share ended and stops syncing it |
 | D4-M14 | On Windows make a file and a folder read-only, delete them on another device, then run `sync` | The read-only file and folder are removed, or the failure is reported by name and applied on the next sync; nothing stays half deleted |
+
+## D5 cases (NFILESYNC-21)
+
+### File watcher and scheduled checks (NFILESYNC-15)
+
+99 automated cases `D5-001` to `D5-099` (Unit: schedule, backoff, own-write filter, not-ready list, settings and the `folder delay/pause/resume` commands; Integration: a real watcher on a folder and the sync agent with a real in-process server and two devices). `mvn test`: 1195 runs, 0 failures, 42 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 33 passed, no D5 system case yet (the test task adds it). D5 so far: 99 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 764. No earlier case was rewritten. What is covered: send after the send delay and not while a file keeps changing; a copied-in tree and new subfolders; excluded files starting nothing; own writes and own removals not syncing again; the version check picking up another device's change; the deletion hold inside the agent (held, sent after the hold, an edit sent meanwhile, ended at once by stop and by `folder remove`); pause, resume, new delay and new excludes on a running folder; a folder added while running; an unreachable server retried with growing waits and reported once; a locked file listed as not ready, never deleted and sent once readable; `folder remove` stopping the watch and waiting for a running sync; an ended share dropping the folder and keeping the files. Not built here: the server's timer rescan of its own share files, and the control channel, autostart, status and logs.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D5-001 | The first wait is the start value and each next one doubles | Unit | BackoffTest |
+| D5-002 | Waits stop growing at the longest wait | Unit | BackoffTest |
+| D5-003 | Reset starts again from the first wait | Unit | BackoffTest |
+| D5-004 | A start value above the longest wait uses the longest | Unit | BackoffTest |
+| D5-005 | A zero start value still grows | Unit | BackoffTest |
+| D5-006 | The first sync is due at once | Unit | FolderScheduleTest |
+| D5-007 | A change is not sent before the send delay has passed | Unit | FolderScheduleTest |
+| D5-008 | A change is sent once the send delay has passed without further changes | Unit | FolderScheduleTest |
+| D5-009 | A further change restarts the quiet time | Unit | FolderScheduleTest |
+| D5-010 | The version is checked every check interval | Unit | FolderScheduleTest |
+| D5-011 | A check that finds the same version schedules the next check only | Unit | FolderScheduleTest |
+| D5-012 | A check that finds another version makes a sync due at once | Unit | FolderScheduleTest |
+| D5-013 | The whole folder is synced every rescan interval | Unit | FolderScheduleTest |
+| D5-014 | A sync delays the next check and rescan | Unit | FolderScheduleTest |
+| D5-015 | An unfinished sync is retried after the send delay then after twice as long each time | Unit | FolderScheduleTest |
+| D5-016 | Retry waits never grow beyond the rescan interval | Unit | FolderScheduleTest |
+| D5-017 | A sync that finishes clean stops the retries and starts over | Unit | FolderScheduleTest |
+| D5-018 | While the server cannot be reached only retries run and they back off | Unit | FolderScheduleTest |
+| D5-019 | Changes and checks do not wake a failing folder before its retry | Unit | FolderScheduleTest |
+| D5-020 | A sync after failures resumes normal checks and starts the retry waits over | Unit | FolderScheduleTest |
+| D5-021 | A change during a sync is kept for the next one | Unit | FolderScheduleTest |
+| D5-022 | A change seen before a sync started is done with once it runs | Unit | FolderScheduleTest |
+| D5-023 | A new send delay applies to a pending change | Unit | FolderScheduleTest |
+| D5-024 | The next wake is the earliest of the due times | Unit | FolderScheduleTest |
+| D5-025 | A sync asked for is due at once | Unit | FolderScheduleTest |
+| D5-026 | Setting the same send delay again keeps the growing retry waits | Unit | FolderScheduleTest |
+| D5-027 | A file the sync wrote counts as own while it is unchanged | Unit | OwnWritesTest |
+| D5-028 | A file edited after the sync wrote it is not own | Unit | OwnWritesTest |
+| D5-029 | A file rewritten with the same size but another time is not own | Unit | OwnWritesTest |
+| D5-030 | A path the sync never wrote is not own | Unit | OwnWritesTest |
+| D5-031 | A removal by the sync counts as own until the path is created again | Unit | OwnWritesTest |
+| D5-032 | The folders above a file the sync wrote count as own too | Unit | OwnWritesTest |
+| D5-033 | A folder the sync created is still own after files are added to it | Unit | OwnWritesTest |
+| D5-034 | A file not ready is listed but not changing at first | Unit | NotReadyFilesTest |
+| D5-035 | A file not ready for five minutes is changing | Unit | NotReadyFilesTest |
+| D5-036 | A file that is ready again leaves the list and starts over if it returns | Unit | NotReadyFilesTest |
+| D5-037 | Lists are sorted | Unit | NotReadyFilesTest |
+| D5-038 | The defaults are a minute for checks an hour for rescans and five minutes for changing | Unit | AgentSettingsTest |
+| D5-039 | The environment sets the check and rescan intervals | Unit | AgentSettingsTest |
+| D5-040 | A blank value keeps the default | Unit | AgentSettingsTest |
+| D5-041 | A value that is not a number is refused by name | Unit | AgentSettingsTest |
+| D5-042 | Zero and negative intervals are refused | Unit | AgentSettingsTest |
+| D5-043 | An absurdly large interval is refused instead of breaking startup | Unit | AgentSettingsTest |
+| D5-044 | A new file is reported | Integration | FolderWatcherTest |
+| D5-045 | A changed file is reported | Integration | FolderWatcherTest |
+| D5-046 | A removed file is reported | Integration | FolderWatcherTest |
+| D5-047 | A file in an existing subfolder is reported with its relative path | Integration | FolderWatcherTest |
+| D5-048 | A subfolder created later is watched and its files are reported | Integration | FolderWatcherTest |
+| D5-049 | Files put into a folder before it is watched are reported when it is found | Integration | FolderWatcherTest |
+| D5-050 | A whole folder copied in is reported file by file | Integration | FolderWatcherTest |
+| D5-051 | Many files with a common prefix are all reported | Integration | FolderWatcherTest |
+| D5-052 | The marker file and the temporary space are never reported | Integration | FolderWatcherTest |
+| D5-053 | Nothing is reported after the watcher is closed | Integration | FolderWatcherTest |
+| D5-054 | When the folder itself is removed the watcher is broken and reports the whole folder | Integration | FolderWatcherTest |
+| D5-055 | A missing folder cannot be watched | Integration | FolderWatcherTest |
+| D5-056 | A folder with many subfolders is watched throughout | Integration | FolderWatcherTest |
+| D5-057 | Delay sets the send delay in seconds | Unit | FolderRunSettingsCommandTest |
+| D5-058 | Delay refuses zero negative text and too long values | Unit | FolderRunSettingsCommandTest |
+| D5-059 | Delay refuses an unknown folder | Unit | FolderRunSettingsCommandTest |
+| D5-060 | Delay keeps the excludes and the enabled state | Unit | FolderRunSettingsCommandTest |
+| D5-061 | Pause stops the folder and list shows it paused | Unit | FolderRunSettingsCommandTest |
+| D5-062 | Pausing a paused folder says so and changes nothing | Unit | FolderRunSettingsCommandTest |
+| D5-063 | Resume syncs the folder again | Unit | FolderRunSettingsCommandTest |
+| D5-064 | Resuming a folder that is not paused says so | Unit | FolderRunSettingsCommandTest |
+| D5-065 | Pause and resume refuse an unknown folder | Unit | FolderRunSettingsCommandTest |
+| D5-066 | A folder being removed cannot be resumed | Unit | FolderRunSettingsCommandTest |
+| D5-067 | Run refuses a device that is not enrolled | Unit | FolderRunSettingsCommandTest |
+| D5-068 | Run refuses while another process holds the state folder | Unit | FolderRunSettingsCommandTest |
+| D5-069 | A change on one device reaches the other without a command | Integration | AgentSyncTest |
+| D5-070 | An edit on the second device comes back to the first | Integration | AgentSyncTest |
+| D5-071 | A changed file is not sent before the send delay has passed | Integration | AgentSyncTest |
+| D5-072 | A file that keeps changing is not sent until it stops | Integration | AgentSyncTest |
+| D5-073 | Files in a subfolder created while running are sent | Integration | AgentSyncTest |
+| D5-074 | A folder copied in with many files is sent whole | Integration | AgentSyncTest |
+| D5-075 | Files the agent receives are not taken for changes and not synced again | Integration | AgentSyncTest |
+| D5-076 | A file the agent removed because another device deleted it is not taken for a change | Integration | AgentSyncTest |
+| D5-077 | A change to an excluded file does not start a sync | Integration | AgentSyncTest |
+| D5-078 | A deletion is sent after the hold and removed on the other device | Integration | AgentSyncTest |
+| D5-079 | An edit is sent while a deletion is held | Integration | AgentSyncTest |
+| D5-080 | A change made by another device is picked up by the version check | Integration | AgentSyncTest |
+| D5-081 | Changes made while no agent ran are sent when it starts | Integration | AgentSyncTest |
+| D5-082 | A folder added while the agent runs starts syncing | Integration | AgentSyncTest |
+| D5-083 | A paused folder is not synced and resume catches up | Integration | AgentSyncTest |
+| D5-084 | A new send delay applies to the running folder | Integration | AgentSyncTest |
+| D5-085 | New excludes apply to the running folder at once | Integration | AgentSyncTest |
+| D5-086 | An unreachable server is retried with growing waits and reported once | Integration | AgentSyncTest |
+| D5-087 | An unreadable file is not ready never deleted and sent once it can be read | Integration | AgentSyncTest |
+| D5-088 | A file not ready for the changing time is listed as changing | Integration | AgentSyncTest |
+| D5-089 | Removing the folder stops watching at once | Integration | AgentSyncTest |
+| D5-090 | A folder being removed is not started by the agent | Integration | AgentSyncTest |
+| D5-091 | Folder remove ends a running deletion hold instead of waiting it out | Integration | AgentSyncTest |
+| D5-092 | Folder remove waits for a sync that is still running | Integration | AgentSyncTest |
+| D5-093 | Folder remove gives up when a sync stays running and finishes on the next run | Integration | AgentSyncTest |
+| D5-094 | A sync started after the removal was recorded is refused | Integration | AgentSyncTest |
+| D5-095 | An ended share stops the folder and keeps the files | Integration | AgentSyncTest |
+| D5-096 | Stopping the agent stops syncing | Integration | AgentSyncTest |
+| D5-097 | Stopping the agent ends a deletion hold at once | Integration | AgentSyncTest |
+| D5-098 | The status shows the folder as idle once it is synced | Integration | AgentSyncTest |
+| D5-099 | Two devices editing different files both end with both | Integration | AgentSyncTest |
+
+### D5 manual checklist
+
+| Id | Steps | Expected |
+|---|---|---|
+| D5-M1 | Run `nodefilesync run` on the PC and the laptop, save a game on the PC | The save reaches the laptop about the send delay (5 s) plus transfer time after the last write, with no command typed |
+| D5-M2 | While `run` is going, keep a large file being written (a long copy) | Nothing of that file is sent until it stops changing |
+| D5-M3 | Open a synced file exclusively in another program (Windows) and edit the rest | The rest syncs; the open file is reported as not ready, is not deleted, and is sent once it is closed |
+| D5-M4 | Run `folder delay <share> 20`, edit a file, watch the other device | The change arrives about 20 s after the last write, without restarting `run` |
+| D5-M5 | `folder pause <share>`, change a file, wait, then `folder resume <share>` | Nothing is sent while paused; the change is sent after resume |
+| D5-M6 | Stop the server, change a file, restart the server | `run` reports once that the server cannot be reached, retries with growing waits and syncs when the server is back |
+| D5-M7 | Delete a file while `run` is going | The sync says it holds the deletion for 60 s; the file disappears on the other device after that |
+| D5-M8 | Run `folder remove <share>` while `run` is going | The agent stops watching that folder at once; the removal completes and `run` keeps the other folders |
+| D5-M9 | Start `run` while another `run` or command holds the state | The second one waits up to 30 s, then is refused |

@@ -191,6 +191,7 @@ Other devices enroll again, are granted access again and join into empty folders
   7. Request counts, timeouts and thresholds are tuned in D6.
 - Compression is always on, no setting: every chunk and file list is zstd-compressed in transit (`zstd-jni`). Hashes, index and files on disk stay uncompressed.
 - Triggers: file watcher, scheduled metadata version check (every minute), hourly rescan (both configurable), manual CLI.
+- Agent decisions (`run`): the version check is a manifest request that returns only the folder id and version, compared with the version last sent; a difference starts a sync. A change starts a sync after the send delay without further changes; files that were locked or kept changing make the sync retry after the send delay, then after twice as long each time up to the rescan interval, and a file not ready for 5 minutes is reported as changing. An unreachable server is retried the same way and reported once. Files the agent itself writes (received, removed) are not taken for changes. The 60 s deletion hold runs inside the folder worker and ends at once when the agent stops, the folder is paused or removed; changes made during the hold are sent after it. The agent holds the state lock, so `run` is refused while another command or agent holds it. `NODEFILESYNC_VERSION_CHECK_SECONDS` and `NODEFILESYNC_RESCAN_SECONDS` change the two intervals. The server rescan of its own share files on a timer is not part of the client agent.
 
 ## 5. Sync rules
 
@@ -294,7 +295,7 @@ Decisions taken while building this:
 - **Ended share found during `folder remove`:** the files are kept whatever was asked, since the share no longer exists to hold them.
 - **A retired id** is answered with a precondition failure carrying a fixed text; the client reads it as "share ended" and drops marker, index and state, keeping files. Joining a retired id is refused the same way.
 - **Refusal while other devices use the share:** the server has no per-device folder use before the device list (D7); `folder remove` on any device is allowed, so only the server host removing its own share needs the admin command. Not built yet.
-- **Stopping the watcher** has no effect until the agent exists; the removal state alone blocks `sync` of that folder meanwhile.
+- **Stopping the watcher:** `folder remove` records the removal state and disables the folder in the registry; the running agent sees either within half a second, ends a deletion hold in progress and stops watching, and `folder remove` then waits for the folder lock before its final scan, so the agent and the removal never work on the folder together.
 
 **`admin folder unshare`:** confirm; the server retires the folder id, never reused and never read as empty; each device, offline ones on reconnect, removes marker, index and state, keeping files. Sharing again creates a new share from one copy.
 

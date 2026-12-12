@@ -129,10 +129,14 @@ public final class FolderSync {
         /** Told that the given number of deletions are held back for the given time before they are sent. */
         default void holding(int deletions, Duration hold) {
         }
+
+        /** Told that this sync just created, replaced or removed the entry at this path inside the folder. */
+        default void wrote(String relativePath) {
+        }
     }
 
     /** Waits for the given time. */
-    interface Pause {
+    public interface Pause {
         void sleep(Duration time) throws InterruptedException;
     }
 
@@ -187,6 +191,7 @@ public final class FolderSync {
 
     /** Counts kept over the attempts of one sync. */
     private static final class Tally {
+        final Progress progress;
         int sent;
         long uploaded;
         int received;
@@ -200,6 +205,14 @@ public final class FolderSync {
         boolean serverCopyIncomplete;
         final Map<String, RefusedEntry> notTaken = new LinkedHashMap<>();
         final Set<String> notReady = new LinkedHashSet<>();
+
+        Tally(Progress progress) {
+            this.progress = progress;
+        }
+
+        void wrote(String path) {
+            progress.wrote(path);
+        }
     }
 
     private final SyncServiceGrpc.SyncServiceBlockingStub stub;
@@ -223,6 +236,13 @@ public final class FolderSync {
         this(channel, credentials, stateRoot, clock, disk, Duration.ZERO, time -> { });
     }
 
+    /** A sync that holds deletions for the given time, waiting with the given pause. */
+    public FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot, Duration deletionHold,
+                      Pause pause) {
+        this(channel, credentials, stateRoot, ClientClock.get(), p -> Files.getFileStore(p).getUsableSpace(),
+                deletionHold, pause);
+    }
+
     FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot, Clock clock, DiskSpace disk,
                Duration deletionHold, Pause pause) {
         this.deletionHold = deletionHold;
@@ -241,7 +261,11 @@ public final class FolderSync {
                     + " 'nodefilesync folder remove " + folder.name() + "' again to finish");
         }
         try (StateLock ignored = StateLock.acquire(state.folderDir(folder.id()), Duration.ZERO)) {
-            Tally tally = new Tally();
+            if (FolderRemovalState.read(state.root(), folder.id()).isPresent()) {
+                throw new SyncException("'" + folder.name() + "' is being removed from this device; run"
+                        + " 'nodefilesync folder remove " + folder.name() + "' again to finish");
+            }
+            Tally tally = new Tally(progress);
             for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; ) {
                 Outcome o = attempt(folder, progress, tally);
                 if (o != null) {
@@ -262,6 +286,27 @@ public final class FolderSync {
             }
             throw e;
         }
+    }
+
+    /** The version of the folder the server holds now, without its entries. */
+    public long serverVersion(String folderId) throws SyncException {
+        try {
+            return stub().getManifest(TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folderId)
+                    .setVersionOnly(true).build()).getManifest().getVersion();
+        } catch (StatusRuntimeException e) {
+            if (isRetired(e)) {
+                throw new ShareEndedException(folderId);
+            }
+            if (e.getStatus().getCode() == Status.Code.NOT_FOUND) {
+                throw new SyncException("the server has no shared folder with id " + folderId);
+            }
+            throw e;
+        }
+    }
+
+    /** The server version this device last synced the folder to; 0 when it never did. */
+    public long syncedVersion(String folderId) throws IOException {
+        return readManifest(state.folderFile(folderId, LAST_SENT_FILE)).getVersion();
     }
 
     /** Tells the server this device no longer holds the folder; the server stops counting it as a member. */
@@ -510,6 +555,7 @@ public final class FolderSync {
                     Files.delete(target);
                     removed.add(l);
                     tally.applied++;
+                    tally.wrote(path);
                 } else {
                     tally.notReady.add(path);
                 }
@@ -531,6 +577,7 @@ public final class FolderSync {
             Files.delete(target);
             removed.add(l);
             tally.applied++;
+            tally.wrote(path);
         } catch (DirectoryNotEmptyException e) {
             if (holdsOnlyExcluded(root, target, excludes)) {
                 tally.kept.put(path, new RefusedEntry(path, KEPT_EXCLUDED));
@@ -648,6 +695,7 @@ public final class FolderSync {
                 Files.createDirectories(target);
                 agreed.put(path, s);
                 tally.received++;
+                tally.wrote(path);
             } else if (s.getEntryType() == EEntryType.E_ENTRY_TYPE_SYMLINK) {
                 Path to = target.getParent().resolve(s.getSymlinkTarget()).normalize();
                 if (!to.startsWith(root)) {
@@ -659,6 +707,7 @@ public final class FolderSync {
                 Files.createSymbolicLink(target, Path.of(s.getSymlinkTarget()));
                 agreed.put(path, s);
                 tally.received++;
+                tally.wrote(path);
             } else {
                 files.add(s);
             }
@@ -689,6 +738,7 @@ public final class FolderSync {
             if (placed == Placed.DONE) {
                 agreed.put(path, s);
                 tally.received++;
+                tally.wrote(path);
             } else if (placed == Placed.WAITING) {
                 waiting.put(path, TWaitingReplace.newBuilder().setPath(path).setEntry(s)
                         .setPreviousExisted(previous.existed()).setPreviousSize(previous.size())
@@ -720,6 +770,7 @@ public final class FolderSync {
             deleteTree(fileTemp(temp, w.getPath()));
             if (placed == Placed.DONE) {
                 tally.received++;
+                tally.wrote(w.getPath());
             } else if (placed == Placed.NO_SPACE) {
                 tally.pausedForSpace = true;
             }
