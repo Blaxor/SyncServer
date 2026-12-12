@@ -140,11 +140,35 @@ message TDownloadChunkResponse {
   bytes data = 1;
 }
 
+// Which devices each share's deletion notes are still waiting for.
+message TDeletionNotesRequest {
+  TRequestHeader header = 1;
+}
+
+message TDeviceNotesWaiting {
+  string device_id = 1;
+  string device_name = 2;
+  // How many deletion notes the device has not applied yet.
+  int32 notes = 3;
+}
+
+message TFolderNotesWaiting {
+  string folder_id = 1;
+  string name = 2;
+  repeated TDeviceNotesWaiting devices = 3;
+}
+
+message TDeletionNotesResponse {
+  // Only shares with at least one note waiting.
+  repeated TFolderNotesWaiting folders = 1;
+}
+
 service SyncService {
   rpc Enroll(TEnrollRequest) returns (TEnrollResponse);
   rpc ListFolders(TListFoldersRequest) returns (TListFoldersResponse);
   rpc CreateFolder(TCreateFolderRequest) returns (TCreateFolderResponse);
   rpc GetManifest(TGetManifestRequest) returns (TGetManifestResponse);
+  rpc ListDeletionNotes(TDeletionNotesRequest) returns (TDeletionNotesResponse);
   rpc Push(TPushRequest) returns (TPushResponse);
   rpc QueryMissingChunks(TQueryMissingChunksRequest) returns (TQueryMissingChunksResponse);
   // Client-streaming: large chunks are sent as a sequence of messages, not one oversized one.

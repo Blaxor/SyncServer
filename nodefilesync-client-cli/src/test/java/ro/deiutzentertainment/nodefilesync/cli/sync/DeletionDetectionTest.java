@@ -80,8 +80,9 @@ class DeletionDetectionTest extends SyncDevicesTestBase {
     }
 
     @Test
-    void anotherDeviceKeepsItsUnchangedFileAndDoesNotSendItBack() throws Exception {
+    void anotherDeviceRemovesItsUnchangedFileAndDoesNotSendItBack() throws Exception {
         marker(pc);
+        marker(laptop);
         syncedFile("a.txt", "v1");
         Files.delete(pc.file("a.txt"));
         pc.sync();
@@ -89,7 +90,7 @@ class DeletionDetectionTest extends SyncDevicesTestBase {
         FolderSync.Outcome o = laptop.sync();
 
         assertEquals(0, o.entriesSent());
-        assertEquals("v1", laptop.read("a.txt"));
+        assertFalse(Files.exists(laptop.file("a.txt")));
         assertTrue(entry("a.txt").orElseThrow().getDeleted());
     }
 

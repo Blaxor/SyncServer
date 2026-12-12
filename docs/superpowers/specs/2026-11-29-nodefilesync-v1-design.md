@@ -248,7 +248,10 @@ Accepted risk: an interrupted `rm -rf`, or one run while the agent is off, that 
 - Pruning a note does not change the folder version. A member that is behind and silent for 5 minutes (the heartbeat) while a note waits for it is alerted once; it is cleared when it catches up or is removed.
 - A device sends a delete as an entry with `deleted` set; the server turns it into a note only if its current entry is the version the device deleted (kind and checksum; link target). Otherwise the delete is dropped and the edit stays. The server also removes that version from the share's files, a folder only when empty.
 - A missing path next to a refused name in the same folder (or whose missing parent was) is not sent as deleted, since it may have been renamed to the refused name; its delete waits until the name is fixed.
-- A file still on a device that matches a note is neither sent back nor removed until applying deletions is built; a differing file is sent as an edit.
+- A file on a device that matches a note is removed there (safeguards below) and not sent back; a differing file is sent as an edit. A path already gone counts as done.
+- **How the hold and replay work in a sync:** a sync that finds deletions to send first sends edits and new files, then waits out the hold (the manual `sync` waits and prints it), scans again and sends the deletions only if no new deletion appeared meanwhile; a new one restarts the wait. After the wait the root and marker are checked again, and the deletions that are gone or sit in an unknown subtree are dropped. Applying incoming deletions needs no journal of its own: the notes stay on the server until the device reports the version it applied, a sync that stops half way reports the older version, and the next sync repeats the rules (hash check, marker, unknown subtree) on whatever is left.
+- A folder that still holds files to keep after its children were removed is sent as live. A folder holding only excluded content stays, is not pushed as new, and each sync lists it as "kept, excluded content".
+- `status --deleted` asks the server for each share's waiting notes: per device, how many it has not applied.
 - A rebuild carries no notes, so deletes not yet applied by the source device may return.
 - Accepted: a device with a very long retention that stays offline keeps notes waiting.
 

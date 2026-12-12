@@ -26,6 +26,7 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-04 | D2-200 | Rewritten: `nameWithSeparatorIsRefused` became `nameWithLeadingTrailingOrDoubledSeparatorIsRefused` | The design now allows `/` inside a share name (`project/in-sky`); the case checks the separator forms that are still refused |
 | 2026-12-12 | D3-052 | Rewritten: `localDeleteIsNotUndoneUntilTheServerCopyChanges` became `localDeleteIsSentAndNotRestoredBySyncingAgain` | From D4 on a local deletion is a real deletion and is sent (design section 6); the case checks it is sent and not restored |
 | 2026-12-12 | D3-088 | Rewritten: `deletesAreNeverSentToTheServerOrOtherDevices` became `aDeleteIsSentToTheServerAndTheServerCopyIsRemoved` | Same decision: the "drift" rule ended with D3; the case checks the delete reaches the server and removes the share copy |
+| 2026-12-12 | D4-026 | Rewritten: `anotherDeviceKeepsItsUnchangedFileAndDoesNotSendItBack` became `anotherDeviceRemovesItsUnchangedFileAndDoesNotSendItBack` | Applying deletions is built: the unchanged file is removed on the other device and still not sent back |
 | 2026-12-04 | Lesson test `shareNamesWithSeparatorsOrDotDotAreRefusedBeforeAnyPathIsBuilt` | Renamed `shareNamesWithDotPartsOrAbsolutePathsAreRefusedBeforeAnyPathIsBuilt`; `a/b` and `a\\b` removed from its list | Same design decision: those are now valid names; the path-escape names stay refused |
 
 ## Syncthing lesson tests (2026-12-04)
@@ -719,7 +720,7 @@ Run on the user's own machines (Windows PC and laptop over Tailscale); does not 
 | D3-M3 | Edit the same file on both devices while one is offline, then run `sync` on both | The newer edit wins on both; no conflict copy appears |
 | D3-M4 | Set the laptop clock 10 minutes ahead, run `status` and `sync` | A clock warning is shown, the sync completes and file times stay in step |
 | D3-M5 | Open a synced file in an app that locks it (Word, Excel) on the laptop, edit and sync it on the PC, run `sync` on the laptop, close the file, run `sync` again | The first sync lists the file as waiting and keeps the laptop copy; the second replaces it |
-| D3-M6 | Delete a synced file on the laptop and run `sync` on the laptop | From D4 on the delete is sent: the server copy is removed and the laptop does not get the file back; the PC keeps its copy until applying deletions is built |
+| D3-M6 | Delete a synced file on the laptop and run `sync` on the laptop | From D4 on the delete is sent: the server copy is removed and the laptop does not get the file back; after the PC syncs the file is removed there too (the sync waits 60 seconds first and says so) |
 | D3-M7 | Disconnect Tailscale during `folder join` of a large share, reconnect, run `folder join` again | The second run resumes and ends with the folder matching the server |
 | D3-M8 | Copy a file with an old modified date into a synced folder with Explorer, run `sync` | The file reaches the other device with its date |
 | D3-M9 | On the PC create `Readme.txt`, on the laptop `README.txt`, run `sync` on both | The clash is reported as an entry not taken; both files stay as they are |
@@ -776,3 +777,36 @@ Run on the user's own machines (Windows PC and laptop over Tailscale); does not 
 | D4-042 | A device that lost its state with files in place is refused before any push | Integration | DeletionDetectionTest |
 | D4-043 | A device that lost its state rejoins into an empty folder | Integration | DeletionDetectionTest |
 | D4-044 | A delete never reaches the server for a file that was never synced | Integration | DeletionDetectionTest |
+
+### Applying deletions safely, with a delay (NFILESYNC-34)
+
+26 automated cases `D4-045` to `D4-070` (26 Integration: in-process gRPC server, devices with their own folders). D4-026 was rewritten (see the change log). D4 so far: 70 cases; with D1 (145), D2 (279) and D3 (98) the plan holds 592. `mvn test`: 968 runs, 0 failures, 35 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-045 | A deletion is held for the hold time, then sent | Integration | DeletionHoldTest |
+| D4-046 | Edits and new files are sent while deletions are held | Integration | DeletionHoldTest |
+| D4-047 | A further deletion during the hold restarts it | Integration | DeletionHoldTest |
+| D4-048 | A file that comes back during the hold is not deleted | Integration | DeletionHoldTest |
+| D4-049 | A folder root that vanishes during the hold deletes nothing | Integration | DeletionHoldTest |
+| D4-050 | A marker that vanishes during the hold discards the held deletions | Integration | DeletionHoldTest |
+| D4-051 | The hold is shown to the person running the sync | Integration | DeletionHoldTest |
+| D4-052 | A sync with nothing deleted does not wait | Integration | DeletionHoldTest |
+| D4-053 | An unchanged file deleted on another device is removed and not sent back | Integration | DeletionApplyTest |
+| D4-054 | A file with other bytes of the same size is kept and synced as an edit | Integration | DeletionApplyTest |
+| D4-055 | A deleted folder with its files is removed, children first | Integration | DeletionApplyTest |
+| D4-056 | A folder that gained a file here is kept and the file is sent | Integration | DeletionApplyTest |
+| D4-057 | A folder holding only excluded content is kept, reported and not pushed as new | Integration | DeletionApplyTest |
+| D4-058 | A link is removed without following it | Integration | DeletionApplyTest |
+| D4-059 | A missing marker stops incoming deletes | Integration | DeletionApplyTest |
+| D4-060 | A folder that cannot be listed gets no incoming deletes | Integration | DeletionApplyTest |
+| D4-061 | An excluded file is not removed by an incoming delete | Integration | DeletionApplyTest |
+| D4-062 | A file already gone here counts as done and the note is released | Integration | DeletionApplyTest |
+| D4-063 | Applied deletions are repeatable and do nothing the second time | Integration | DeletionApplyTest |
+| D4-064 | A rename is created before the old name is deleted | Integration | DeletionApplyTest |
+| D4-065 | A file replaced by a folder of the same name is not removed by the delete | Integration | DeletionApplyTest |
+| D4-066 | status --deleted lists the devices a note is waiting for | Integration | StatusDeletedTest |
+| D4-067 | status --deleted says so when no note is waiting | Integration | StatusDeletedTest |
+| D4-068 | status --deleted with a folder name limits the list to that share | Integration | StatusDeletedTest |
+| D4-069 | status --deleted with an unknown folder name fails | Integration | StatusDeletedTest |
+| D4-070 | status --deleted on a device that is not enrolled says so | Integration | StatusDeletedTest |

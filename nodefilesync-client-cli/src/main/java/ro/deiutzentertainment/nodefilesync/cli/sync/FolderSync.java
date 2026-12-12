@@ -61,9 +61,11 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
@@ -96,7 +98,9 @@ import java.util.stream.Stream;
  * the newer one wins, with times corrected by the device's clock offset. Downloads are assembled in
  * temporary space and swapped in; uploads send only the chunks the server lacks. When another device
  * pushed in between, the sync starts over from the new server manifest. A file or folder that was synced and
- * is now gone from this device is sent as a deletion; it removes only the version this device had synced.
+ * is now gone from this device is sent as a deletion once no further deletion has appeared for the hold time;
+ * it removes only the version this device had synced. A deletion recorded by another device removes the local
+ * file only when it is still that version.
  */
 public final class FolderSync {
 
@@ -111,10 +115,23 @@ public final class FolderSync {
 
     private static final long CALL_SECONDS = 60;
     private static final int MAX_PUSH_ATTEMPTS = 5;
+    private static final String KEPT_EXCLUDED = "kept, excluded content";
+
+    /** How long deletions are held, with no further deletion, before they are sent. */
+    public static final Duration DELETION_HOLD = Duration.ofSeconds(60);
 
     /** Told how many bytes of the chunks to download, then of those to upload, have been transferred so far. */
     public interface Progress {
         void transferred(long doneBytes, long totalBytes);
+
+        /** Told that the given number of deletions are held back for the given time before they are sent. */
+        default void holding(int deletions, Duration hold) {
+        }
+    }
+
+    /** Waits for the given time. */
+    interface Pause {
+        void sleep(Duration time) throws InterruptedException;
     }
 
     /** The usable bytes on the disk holding a path. */
@@ -129,13 +146,15 @@ public final class FolderSync {
      * @param notReady  local files that were locked or kept changing; they are tried again next time
      * @param waiting   downloaded files waiting to replace a local file that is open
      * @param deletionsSent    entries sent as deleted
-     * @param deletionsStopped why no deletions were sent, or empty
+     * @param deletionsStopped why no deletions were sent or applied, or empty
+     * @param deletionsApplied entries removed here because another device deleted them
+     * @param kept      folders kept because they hold only excluded content
      */
     public record Outcome(long version, int entriesSent, long bytesUploaded, List<RefusedEntry> refusedHere,
                           List<RefusedEntry> refusedByServer, boolean serverCopyIncomplete, int entriesReceived,
                           List<RefusedEntry> notTaken, List<String> notReady, List<String> waiting,
                           boolean pausedForSpace, long clockOffsetMillis, long clockWarningMillis, int deletionsSent,
-                          String deletionsStopped) {
+                          String deletionsStopped, int deletionsApplied, List<RefusedEntry> kept) {
 
         /** True when this device's clock is further off the server's than the server allows. */
         public boolean clockWarning() {
@@ -162,6 +181,10 @@ public final class FolderSync {
         long uploaded;
         int received;
         int deleted;
+        int applied;
+        boolean holding;
+        Set<String> held = Set.of();
+        final Map<String, RefusedEntry> kept = new LinkedHashMap<>();
         String deletionsStopped = "";
         boolean pausedForSpace;
         boolean serverCopyIncomplete;
@@ -175,14 +198,25 @@ public final class FolderSync {
     private final StateDirectory state;
     private final Clock clock;
     private final DiskSpace disk;
+    private final Duration deletionHold;
+    private final Pause pause;
     private final FileAssembler assembler = new FileAssembler();
     private final ChangeDetector detector = new ChangeDetector();
 
     public FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot) {
-        this(channel, credentials, stateRoot, ClientClock.get(), p -> Files.getFileStore(p).getUsableSpace());
+        this(channel, credentials, stateRoot, ClientClock.get(), p -> Files.getFileStore(p).getUsableSpace(),
+                DELETION_HOLD, time -> Thread.sleep(time));
     }
 
+    /** A sync that sends deletions at once. */
     FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot, Clock clock, DiskSpace disk) {
+        this(channel, credentials, stateRoot, clock, disk, Duration.ZERO, time -> { });
+    }
+
+    FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot, Clock clock, DiskSpace disk,
+               Duration deletionHold, Pause pause) {
+        this.deletionHold = deletionHold;
+        this.pause = pause;
         this.stub = SyncServiceGrpc.newBlockingStub(channel);
         this.async = SyncServiceGrpc.newStub(channel);
         this.credentials = credentials;
@@ -194,10 +228,15 @@ public final class FolderSync {
     public Outcome sync(FolderRecord folder, Progress progress) throws SyncException, IOException {
         try (StateLock ignored = StateLock.acquire(state.folderDir(folder.id()), Duration.ZERO)) {
             Tally tally = new Tally();
-            for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; attempt++) {
+            for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; ) {
                 Outcome o = attempt(folder, progress, tally);
                 if (o != null) {
                     return o;
+                }
+                if (tally.holding) {
+                    tally.holding = false;
+                } else {
+                    attempt++;
                 }
             }
             throw new SyncException("the server kept changing while '" + folder.name() + "' was synced; sync again");
@@ -240,6 +279,7 @@ public final class FolderSync {
         Map<String, TWaitingReplace> waiting = readWaiting(waitingFile);
         tally.notTaken.clear();
         tally.notReady.clear();
+        tally.kept.clear();
         tally.deletionsStopped = "";
 
         retryWaiting(folder, temp, server.getVersion(), offset, waiting, tally);
@@ -254,11 +294,17 @@ public final class FolderSync {
         ExcludeMatcher excludes = ExcludeMatcher.compile(folder.excludes(), CaseSensitivity.forCurrentOs());
         Map<String, TFileMetadata> local = new LinkedHashMap<>();
         Map<String, TFileMetadata> onDisk = new HashMap<>();
+        Set<String> excludedParents = new HashSet<>();
+        Set<String> localParents = new HashSet<>();
         for (TFileMetadata f : scanned.getFilesList()) {
             String path = relativePath(f);
             if (notSynced(path, f, excludes)) {
+                if (isExcluded(path, f, excludes)) {
+                    addParents(excludedParents, path);
+                }
                 continue;
             }
+            addParents(localParents, path);
             onDisk.put(path, f);
             TFileMetadata.Builder entry = f.toBuilder().setId("");
             if (f.getModifiedTimeMillis() != 0) {
@@ -291,6 +337,7 @@ public final class FolderSync {
             refusedParents.add(parentOf(r.relativePath()));
         }
         List<TFileMetadata> toDelete = new ArrayList<>();
+        List<TFileMetadata> toApply = new ArrayList<>();
         Map<String, String> localByFold = new HashMap<>();
         local.keySet().forEach(p -> localByFold.put(WindowsNameValidator.caseFold(p), p));
         List<TFileMetadata> toSend = new ArrayList<>();
@@ -316,7 +363,14 @@ public final class FolderSync {
                 }
             } else if (s == null) {
                 TFileMetadata note = notes.get(path);
-                if (note == null || !DeletedVersion.matches(l, note)) {
+                if (note != null && DeletedVersion.matches(l, note)) {
+                    if (mayDelete) {
+                        toApply.add(l);
+                    }
+                } else if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY && excludedParents.contains(path)
+                        && !localParents.contains(path)) {
+                    tally.kept.put(path, new RefusedEntry(path, KEPT_EXCLUDED));
+                } else {
                     toSend.add(l);
                 }
             } else if (sameContent(l, s)) {
@@ -338,6 +392,20 @@ public final class FolderSync {
         receive(folder, temp, toReceive, onDisk, offset, server.getVersion(), waiting, tally, agreed, progress);
         writeWaiting(waitingFile, waiting);
         cleanTemp(temp, waiting.keySet());
+
+        if (!deletionsAllowed(folder, tally)) {
+            toDelete.clear();
+            toApply.clear();
+        }
+        List<TFileMetadata> removed = applyDeletions(folder, toApply, onDisk, excludes, tally, toSend);
+        Set<String> deletePaths = new HashSet<>();
+        toDelete.forEach(d -> deletePaths.add(relativePath(d)));
+        boolean holding = !toDelete.isEmpty() && !deletionHold.isZero() && !tally.held.containsAll(deletePaths);
+        if (holding) {
+            tally.held = deletePaths;
+            progress.holding(toDelete.size(), deletionHold);
+            toDelete.clear();
+        }
 
         long version = server.getVersion();
         List<RefusedEntry> refusedByServer = new ArrayList<>();
@@ -361,13 +429,126 @@ public final class FolderSync {
             tally.sent += toSend.size() - refusedByServer.size();
             tally.deleted += toDelete.size();
         }
-        saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, toDelete, refusedPaths, local, onServer, excludes,
+        removed.addAll(toDelete);
+        saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, removed, refusedPaths, local, onServer, excludes,
                 version);
+        if (holding) {
+            try {
+                pause.sleep(deletionHold);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new SyncException("interrupted while the deletions were held back");
+            }
+            tally.holding = true;
+            return null;
+        }
 
         return new Outcome(version, tally.sent, tally.uploaded, refusedHere, refusedByServer,
                 incomplete || tally.serverCopyIncomplete, tally.received, List.copyOf(tally.notTaken.values()),
                 List.copyOf(tally.notReady), List.copyOf(new TreeSet<>(waiting.keySet())), tally.pausedForSpace,
-                offset, answer.getClockWarningMillis(), tally.deleted, tally.deletionsStopped);
+                offset, answer.getClockWarningMillis(), tally.deleted, tally.deletionsStopped, tally.applied,
+                List.copyOf(tally.kept.values()));
+    }
+
+    /**
+     * Removes what another device deleted, children before their folder. A file goes only if it is still the
+     * scanned one; a folder only when empty. A folder that still holds files to keep is sent as live, and one
+     * holding only excluded content is kept and reported.
+     *
+     * @return the entries removed
+     */
+    private List<TFileMetadata> applyDeletions(FolderRecord folder, List<TFileMetadata> toApply,
+                                               Map<String, TFileMetadata> onDisk, ExcludeMatcher excludes,
+                                               Tally tally, List<TFileMetadata> toSend) {
+        Path root = folder.localPath().toAbsolutePath().normalize();
+        List<TFileMetadata> ordered = new ArrayList<>(toApply);
+        ordered.sort(Comparator.comparingInt((TFileMetadata f) -> relativePath(f).split("/").length).reversed()
+                .thenComparing(FolderSync::relativePath));
+        List<TFileMetadata> removed = new ArrayList<>();
+        for (TFileMetadata l : ordered) {
+            String path = relativePath(l);
+            Path target = root.resolve(path).normalize();
+            if (!target.startsWith(root) || target.equals(root)) {
+                continue;
+            }
+            try {
+                if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
+                    removeFolder(root, target, l, excludes, tally, toSend, removed);
+                } else if (isUnchanged(target, l, onDisk.get(path))) {
+                    Files.delete(target);
+                    removed.add(l);
+                    tally.applied++;
+                } else {
+                    tally.notReady.add(path);
+                }
+            } catch (IOException e) {
+                tally.notTaken.put(path, new RefusedEntry(path, "it could not be removed: " + e.getMessage()));
+            }
+        }
+        return removed;
+    }
+
+    private void removeFolder(Path root, Path target, TFileMetadata l, ExcludeMatcher excludes, Tally tally,
+                              List<TFileMetadata> toSend, List<TFileMetadata> removed) throws IOException {
+        String path = relativePath(l);
+        if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+            tally.notReady.add(path);
+            return;
+        }
+        try {
+            Files.delete(target);
+            removed.add(l);
+            tally.applied++;
+        } catch (DirectoryNotEmptyException e) {
+            if (holdsOnlyExcluded(root, target, excludes)) {
+                tally.kept.put(path, new RefusedEntry(path, KEPT_EXCLUDED));
+            } else {
+                toSend.add(l);
+            }
+        }
+    }
+
+    /** True when nothing under the folder is a file or link that is not excluded. */
+    private static boolean holdsOnlyExcluded(Path root, Path dir, ExcludeMatcher excludes) throws IOException {
+        try (Stream<Path> all = Files.walk(dir)) {
+            for (Path p : all.toList()) {
+                if (p.equals(dir)) {
+                    continue;
+                }
+                boolean isDir = Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS);
+                String relative = root.relativize(p).toString().replace('\\', '/');
+                if (!isDir && !excludes.isExcluded(relative, false, Files.isSymbolicLink(p))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** True when the path still holds the scanned version: same size and time for a file, same target for a link. */
+    private static boolean isUnchanged(Path target, TFileMetadata wanted, TFileMetadata scanned) throws IOException {
+        if (wanted.getEntryType() == EEntryType.E_ENTRY_TYPE_SYMLINK) {
+            return Files.isSymbolicLink(target)
+                    && Files.readSymbolicLink(target).toString().equals(wanted.getSymlinkTarget());
+        }
+        if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        BasicFileAttributes now = Files.readAttributes(target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        return now.isRegularFile() && now.size() == wanted.getSize()
+                && now.lastModifiedTime().toMillis() == scanned.getModifiedTimeMillis();
+    }
+
+    private static boolean isExcluded(String path, TFileMetadata f, ExcludeMatcher excludes) {
+        return excludes.isExcluded(path, f.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY,
+                f.getEntryType() == EEntryType.E_ENTRY_TYPE_SYMLINK);
+    }
+
+    /** Adds every folder above the path. */
+    private static void addParents(Set<String> parents, String path) {
+        for (String p = parentOf(path); !p.isEmpty(); p = parentOf(p)) {
+            parents.add(p);
+        }
     }
 
     /** Uploads the missing chunks and pushes the entries; null when another device pushed first. */
@@ -707,8 +888,15 @@ public final class FolderSync {
         }
     }
 
-    /** True when the folder's marker holds the folder's id; otherwise no deletion is sent and the reason is kept. */
+    /**
+     * True when the folder exists and its marker holds the folder's id; otherwise nothing is deleted, sent
+     * or applied, and the reason is kept.
+     */
     private static boolean deletionsAllowed(FolderRecord folder, Tally tally) throws IOException {
+        if (!Files.isDirectory(folder.localPath(), LinkOption.NOFOLLOW_LINKS)) {
+            tally.deletionsStopped = "the folder is missing; nothing is deleted";
+            return false;
+        }
         if (FolderMarkerFile.read(folder.localPath()).map(folder.id()::equals).orElse(false)) {
             return true;
         }

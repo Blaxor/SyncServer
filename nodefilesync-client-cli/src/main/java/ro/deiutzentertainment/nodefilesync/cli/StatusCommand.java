@@ -1,6 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.cli;
 
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
@@ -18,13 +19,20 @@ import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
+import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
+import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
+import ro.deiutzentertainment.nodefilesync.proto.TFolderNotesWaiting;
+import ro.deiutzentertainment.nodefilesync.proto.TRequestHeader;
+import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.TimeUnit;
 
 /**
  * {@code status [name]}: a local scan of one registered folder (files, chunks, skipped links, refused
@@ -37,8 +45,15 @@ public final class StatusCommand implements Callable<Integer> {
     @Parameters(index = "0", arity = "0..1", description = "Registered folder name; leave out for the server only.")
     String name;
 
+    @Option(names = "--deleted", description = "Shows the deletion notes still waiting and the devices they wait for;"
+            + " with a folder name, only that folder.")
+    boolean deleted;
+
     @Override
     public Integer call() {
+        if (deleted) {
+            return reportDeleted();
+        }
         int exit = name == null ? 0 : scanFolder();
         if (exit != 0) {
             return exit;
@@ -71,6 +86,58 @@ public final class StatusCommand implements Callable<Integer> {
             return 0;
         } catch (StatusRuntimeException e) {
             System.err.println("status: " + SyncRunner.describe(e, credentials.get().getServerAddress()));
+            return 1;
+        } finally {
+            SyncRunner.close(channel);
+        }
+    }
+
+    /** Prints, per share, the devices that have not applied some deletion notes yet and how many. */
+    private int reportDeleted() {
+        String onlyId = null;
+        if (name != null) {
+            Optional<FolderRecord> found = FolderLookup.byName(FolderRegistryLocator.open(), name);
+            if (found.isEmpty()) {
+                System.err.println("status: no folder named '" + name + "'");
+                return 1;
+            }
+            onlyId = found.get().id();
+        }
+        Optional<TDeviceCredentials> credentials;
+        try {
+            credentials = SyncRunner.credentials();
+        } catch (IOException e) {
+            System.err.println("status: could not read this device's enrollment: " + e.getMessage());
+            return 1;
+        }
+        if (credentials.isEmpty()) {
+            System.out.println("server: this device is not enrolled");
+            return 0;
+        }
+        TDeviceCredentials c = credentials.get();
+        ManagedChannel channel = SyncRunner.open(c);
+        try {
+            TRequestHeader header = TRequestHeader.newBuilder().setDeviceId(c.getDeviceId())
+                    .setDeviceSecret(c.getDeviceSecret()).setDeviceTimeMillis(ClientClock.get().millis())
+                    .setProtocolVersion(ProtocolVersion.CURRENT).build();
+            TDeletionNotesResponse r = SyncServiceGrpc.newBlockingStub(channel).withDeadlineAfter(30, TimeUnit.SECONDS)
+                    .listDeletionNotes(TDeletionNotesRequest.newBuilder().setHeader(header).build());
+            int shown = 0;
+            for (TFolderNotesWaiting f : r.getFoldersList()) {
+                if (onlyId != null && !onlyId.equals(f.getFolderId())) {
+                    continue;
+                }
+                shown++;
+                System.out.println("share: " + f.getName());
+                f.getDevicesList().forEach(d -> System.out.println("  waiting for " + d.getDeviceName() + ": "
+                        + d.getNotes() + (d.getNotes() == 1 ? " deletion" : " deletions")));
+            }
+            if (shown == 0) {
+                System.out.println("no deletion notes waiting");
+            }
+            return 0;
+        } catch (StatusRuntimeException e) {
+            System.err.println("status: " + SyncRunner.describe(e, c.getServerAddress()));
             return 1;
         } finally {
             SyncRunner.close(channel);

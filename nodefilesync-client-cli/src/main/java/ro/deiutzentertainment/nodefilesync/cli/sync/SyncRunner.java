@@ -13,6 +13,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -66,15 +67,24 @@ public final class SyncRunner {
         String name = folder.name();
         int[] lastTenth = {-1};
         try {
-            FolderSync.Outcome o = sync.sync(folder, (done, total) -> {
-                int tenth = total == 0 ? 10 : (int) (done * 10 / total);
-                if (tenth != lastTenth[0]) {
-                    lastTenth[0] = tenth;
-                    out.println(name + ": " + tenth * 10 + "% (" + size(done) + " of " + size(total) + ")");
+            FolderSync.Outcome o = sync.sync(folder, new FolderSync.Progress() {
+                @Override
+                public void transferred(long done, long total) {
+                    int tenth = total == 0 ? 10 : (int) (done * 10 / total);
+                    if (tenth != lastTenth[0]) {
+                        lastTenth[0] = tenth;
+                        out.println(name + ": " + tenth * 10 + "% (" + size(done) + " of " + size(total) + ")");
+                    }
+                }
+
+                @Override
+                public void holding(int deletions, Duration hold) {
+                    out.println(name + ": holding " + deletions + " deletions for " + hold.toSeconds()
+                            + " s; they are sent if no further deletion appears");
                 }
             });
             if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.deletionsSent() == 0
-                    && o.refusedByServer().isEmpty()) {
+                    && o.deletionsApplied() == 0 && o.refusedByServer().isEmpty()) {
                 out.println(name + ": up to date (server version " + o.version() + ")");
             } else {
                 if (o.entriesReceived() > 0) {
@@ -84,6 +94,12 @@ public final class SyncRunner {
                 if (o.deletionsSent() > 0) {
                     out.println(name + ": sent " + o.deletionsSent() + " deletions");
                 }
+                if (o.deletionsApplied() > 0) {
+                    out.println(name + ": removed " + o.deletionsApplied() + " entries deleted on another device");
+                }
+            }
+            for (RefusedEntry r : o.kept()) {
+                out.println(name + ": kept: " + r.relativePath() + " (" + r.reason() + ")");
             }
             if (!o.deletionsStopped().isEmpty()) {
                 out.println(name + ": deletions stopped: " + o.deletionsStopped());

@@ -13,6 +13,10 @@ import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TDeviceNotesWaiting;
+import ro.deiutzentertainment.nodefilesync.proto.TFolderNotesWaiting;
 import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
@@ -114,6 +118,26 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                     .mapToLong(TFileMetadata::getSize).sum();
             b.addFolders(TFolderSummary.newBuilder().setFolderId(f.getFolderId()).setName(f.getName())
                     .setSizeBytes(size));
+        }
+        response.onNext(b.build());
+        response.onCompleted();
+    }
+
+    @Override
+    public void listDeletionNotes(TDeletionNotesRequest request, StreamObserver<TDeletionNotesResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        TDeletionNotesResponse.Builder b = TDeletionNotesResponse.newBuilder();
+        for (TServerFolder f : state.folders()) {
+            TFolderNotesWaiting.Builder folder = TFolderNotesWaiting.newBuilder().setFolderId(f.getFolderId())
+                    .setName(f.getName());
+            coordinator.notesWaiting(f.getFolderId()).forEach((deviceId, count) -> folder.addDevices(
+                    TDeviceNotesWaiting.newBuilder().setDeviceId(deviceId).setNotes(count)
+                            .setDeviceName(registry.device(deviceId).map(d -> d.getName()).orElse(deviceId))));
+            if (folder.getDevicesCount() > 0) {
+                b.addFolders(folder);
+            }
         }
         response.onNext(b.build());
         response.onCompleted();
