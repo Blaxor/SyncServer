@@ -99,4 +99,29 @@ class ControlChannelTest {
         IOException e = assertThrows(IOException.class, () -> ControlServer.start(socket, ControlChannelTest::echo));
         assertTrue(e.getMessage().contains("too long"), e.getMessage());
     }
+
+    @Test
+    void closingWaitsForAReplyThatIsStillBeingMade() throws Exception {
+        Path socket = dir.resolve("control.sock");
+        java.util.concurrent.CountDownLatch inHandler = new java.util.concurrent.CountDownLatch(1);
+        ControlServer server = ControlServer.start(socket, args -> {
+            inHandler.countDown();
+            Thread.sleep(300);
+            return TControlResponse.newBuilder().setStdout("late").build();
+        });
+        java.util.concurrent.CompletableFuture<Optional<TControlResponse>> reply =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return ControlClient.send(socket, List.of("slow"));
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                });
+        assertTrue(inHandler.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        server.close();
+
+        assertEquals("late", reply.get(5, java.util.concurrent.TimeUnit.SECONDS).orElseThrow().getStdout());
+        assertFalse(Files.exists(socket));
+    }
 }

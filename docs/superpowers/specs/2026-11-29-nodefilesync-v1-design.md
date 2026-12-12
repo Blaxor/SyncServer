@@ -192,6 +192,8 @@ Other devices enroll again, are granted access again and join into empty folders
 - Compression is always on, no setting: every chunk and file list is zstd-compressed in transit (`zstd-jni`). Hashes, index and files on disk stay uncompressed.
 - Triggers: file watcher, scheduled metadata version check (every minute), hourly rescan (both configurable), manual CLI.
 - Agent decisions (`run`): the version check is a manifest request that returns only the folder id and version, compared with the version last sent; a difference starts a sync. A change starts a sync after the send delay without further changes; files that were locked or kept changing make the sync retry after the send delay, then after twice as long each time up to the rescan interval, and a file not ready for 5 minutes is reported as changing. An unreachable server is retried the same way and reported once. Files the agent itself writes (received, removed) are not taken for changes. The 60 s deletion hold runs inside the folder worker and ends at once when the agent stops, the folder is paused or removed; changes made during the hold are sent after it. The agent holds the state lock, so `run` is refused while another command or agent holds it. `NODEFILESYNC_VERSION_CHECK_SECONDS` and `NODEFILESYNC_RESCAN_SECONDS` change the two intervals. The server rescan of its own share files on a timer is not part of the client agent.
+- Client control channel and autostart (D5): the agent serves the same Unix-socket channel as the server in the state folder, also on Windows, where Java uses the same Unix-domain sockets and the state folder `%LOCALAPPDATA%\NodeFileSync\` is private to the user by its default permissions; this settles the former open point on the Windows pipe restriction (a named pipe is not needed). A command line is sent as typed, with the typed-in folder first (`--cwd=`), so relative paths mean the same inside the agent; output and exit code come back. Commands run inside the agent print through a thread-routed `System.out`, so the agent's own output is not mixed in. `folder remove` is not asked inside the agent and needs `--yes`. `stop` closes the agent and waits until the socket stops answering; closing the channel gives a reply in progress up to 2 s to be sent. `install` registers a logon task (Windows) or a systemd user unit with `Restart=on-failure` (Linux) and starts the agent now; a user unit starts at boot without a login only after `loginctl enable-linger`, which `install` prints as a hint and does not run.
+- Logs (D5): the agent and `sync` write one line per event (`<time> info|error <text>`) to `agent.log` in the state folder, replaced at 1 MiB, 5 files kept (about 5 MiB at most); `logs` and `status` read it. A deletion line names the entry and the device id that deleted it, or `by this device`; the client does not know other devices' names yet, so the id is shown.
 
 ## 5. Sync rules
 
@@ -355,8 +357,6 @@ Testing: multi-container Docker environment allowed by the user; see `docs/TEST-
 Open, to be settled while building:
 - D1: chunk size limits (measured).
 - D2: Unix socket path length, socket and lock on Docker Desktop mounts.
-- D5: Windows named-pipe restriction.
 - D6: swarm request counts, timeouts and thresholds; limit for abandoned chunks.
 - Telling a rename to a refused name apart from a delete (D2/D4); detecting a mountpoint inside the container.
-- How logs are kept and for how long.
 - Not in v1: device rename, per-device opt-out from serving chunks, `device list --removed` / `forget`.

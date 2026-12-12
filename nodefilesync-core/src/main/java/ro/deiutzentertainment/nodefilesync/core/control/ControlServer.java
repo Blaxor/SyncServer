@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Serves the local control channel: a Unix socket that only the owning user may open (mode
@@ -39,6 +40,7 @@ public final class ControlServer implements AutoCloseable {
     private final Path socket;
     private final ServerSocketChannel channel;
     private final Handler handler;
+    private final AtomicInteger inFlight = new AtomicInteger();
     private volatile boolean closed;
 
     private ControlServer(Path socket, ServerSocketChannel channel, Handler handler) {
@@ -78,6 +80,7 @@ public final class ControlServer implements AutoCloseable {
         while (!closed) {
             try {
                 SocketChannel connection = channel.accept();
+                inFlight.incrementAndGet();
                 Thread.ofVirtual().start(() -> serve(connection));
             } catch (ClosedChannelException e) {
                 return;
@@ -90,6 +93,14 @@ public final class ControlServer implements AutoCloseable {
     }
 
     private void serve(SocketChannel connection) {
+        try {
+            serveOne(connection);
+        } finally {
+            inFlight.decrementAndGet();
+        }
+    }
+
+    private void serveOne(SocketChannel connection) {
         try (connection; InputStream in = Channels.newInputStream(connection);
              OutputStream out = Channels.newOutputStream(connection)) {
             TControlRequest request = TControlRequest.parseDelimitedFrom(in);
@@ -111,12 +122,24 @@ public final class ControlServer implements AutoCloseable {
         }
     }
 
-    /** Stops accepting and removes the socket file. */
+    /** Longest wait, when closing, for commands still being answered to send their reply. */
+    private static final long REPLY_GRACE_MILLIS = 2_000;
+
+    /** Stops accepting, gives replies in progress a moment to be sent, and removes the socket file. */
     @Override
     public void close() throws IOException {
         closed = true;
         try {
             channel.close();
+            long end = System.nanoTime() + REPLY_GRACE_MILLIS * 1_000_000;
+            while (inFlight.get() > 0 && System.nanoTime() < end) {
+                try {
+                    Thread.sleep(10);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
         } finally {
             Files.deleteIfExists(socket);
         }

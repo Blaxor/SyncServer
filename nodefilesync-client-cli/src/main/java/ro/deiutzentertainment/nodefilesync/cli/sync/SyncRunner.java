@@ -84,6 +84,11 @@ public final class SyncRunner {
                 }
 
                 @Override
+                public void deleted(String relativePath, String byDevice) {
+                    out.println(name + ": deleted " + relativePath + " (" + deletedBy(byDevice) + ")");
+                }
+
+                @Override
                 public void holding(int deletions, Duration hold) {
                     out.println(name + ": holding " + deletions + " deletions for " + hold.toSeconds()
                             + " s; they are sent if no further deletion appears");
@@ -160,6 +165,11 @@ public final class SyncRunner {
         if (o.serverCopyIncomplete()) {
             out.println(name + ": the server has not written every file yet; sync again later");
         }
+    }
+
+    /** Who deleted an entry, in words: this device when no id is given. */
+    public static String deletedBy(String deviceId) {
+        return deviceId == null || deviceId.isEmpty() ? "by this device" : "by device " + deviceId;
     }
 
     /** A server error in plain words. */

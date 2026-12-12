@@ -1041,3 +1041,71 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 | D5-M7 | Delete a file while `run` is going | The sync says it holds the deletion for 60 s; the file disappears on the other device after that |
 | D5-M8 | Run `folder remove <share>` while `run` is going | The agent stops watching that folder at once; the removal completes and `run` keeps the other folders |
 | D5-M9 | Start `run` while another `run` or command holds the state | The second one waits up to 30 s, then is refused |
+
+### Client autostart, status and logs (NFILESYNC-37)
+
+50 automated cases `D5-100` to `D5-149` (Unit: activity log and rotation, autostart commands and unit text, thread-routed output; Integration: the agent's control channel with real commands, `status`, `stop`, `logs`, the log of deletions with a real server and two devices). Windows commands are unit-tested as text only; systemd and Task Scheduler are not run here. `mvn test`: 1245 runs, 0 failures, 42 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 33 passed. D5 so far: 149 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 814. No earlier case was rewritten. What is covered: commands going through the running agent and failing without change when the lock is held and nothing answers; `stop`; `status` with agent state, folders, problems, paused folders and recent errors; `logs`; the log's rotation and the deletion lines with the deleting device's id; Task Scheduler and systemd text and the order of the commands. Not built here: the system case for autostart, and names instead of ids for deleting devices.
+
+| D5-100 | A log line has the time, the level and the text | Unit | ActivityLogTest |
+| D5-101 | The tail is the last lines, oldest first | Unit | ActivityLogTest |
+| D5-102 | A log never written has no lines | Unit | ActivityLogTest |
+| D5-103 | A full file is replaced and the old one kept numbered | Unit | ActivityLogTest |
+| D5-104 | Only the given number of files is kept | Unit | ActivityLogTest |
+| D5-105 | The tail reads on into the rotated files | Unit | ActivityLogTest |
+| D5-106 | The oldest file is deleted, not the newest | Unit | ActivityLogTest |
+| D5-107 | Recent errors are only the error lines | Unit | ActivityLogTest |
+| D5-108 | A text with newlines stays one line | Unit | ActivityLogTest |
+| D5-109 | A tee stream prints and logs each line | Unit | ActivityLogTest |
+| D5-110 | A log in a folder that cannot be written does not throw | Unit | ActivityLogTest |
+| D5-111 | The Windows task runs the agent when the user logs on | Unit | AutostartTest |
+| D5-112 | The Windows commands to start, end and delete the task | Unit | AutostartTest |
+| D5-113 | Install on Windows creates the task, then starts it | Unit | AutostartTest |
+| D5-114 | Install on Windows fails when the task is refused and does not start it | Unit | AutostartTest |
+| D5-115 | Uninstall on Windows ends and deletes the task | Unit | AutostartTest |
+| D5-116 | The systemd unit runs the agent and restarts it on failure | Unit | AutostartTest |
+| D5-117 | A path with a space stays one argument in the unit | Unit | AutostartTest |
+| D5-118 | Install on Linux writes the unit, then enables and starts it | Unit | AutostartTest |
+| D5-119 | Install on Linux fails when systemctl refuses the unit | Unit | AutostartTest |
+| D5-120 | Install on Linux without systemctl reports it and exits non-zero | Unit | AutostartTest |
+| D5-121 | Installing twice replaces the unit | Unit | AutostartTest |
+| D5-122 | Uninstall on Linux disables the unit and deletes the file | Unit | AutostartTest |
+| D5-123 | Uninstall when nothing was installed changes nothing | Unit | AutostartTest |
+| D5-124 | A system without support is refused | Unit | AutostartTest |
+| D5-125 | The system is told from its name | Unit | AutostartTest |
+| D5-126 | Install refuses to run from classes instead of a jar | Unit | AutostartTest |
+| D5-127 | A change goes to the running agent while it holds the state | Integration | AgentControlTest |
+| D5-128 | A reading command answers from the running agent | Integration | AgentControlTest |
+| D5-129 | A lock held with no answer fails the command and changes nothing | Integration | AgentControlTest |
+| D5-130 | With no agent a command runs directly and releases the lock | Integration | AgentControlTest |
+| D5-131 | A relative path is relative to the folder the command was typed in | Integration | AgentControlTest |
+| D5-132 | `stop` asks the agent to stop and waits until it has | Integration | AgentControlTest |
+| D5-133 | `stop` with no agent says not running | Integration | AgentControlTest |
+| D5-134 | `status` through the agent says it runs and shows each folder | Integration | AgentControlTest |
+| D5-135 | `status` shows why a folder cannot sync | Integration | AgentControlTest |
+| D5-136 | `status` with no agent says so and lists paused folders | Integration | AgentControlTest |
+| D5-137 | `status` lists the recent errors from the log | Integration | AgentControlTest |
+| D5-138 | `status` with a folder name shows only that folder | Integration | AgentControlTest |
+| D5-139 | `enroll` is refused while an agent runs | Integration | AgentControlTest |
+| D5-140 | `folder remove` without `--yes` is refused while an agent runs | Integration | AgentControlTest |
+| D5-141 | `logs` runs directly while another process holds the state | Integration | AgentControlTest |
+| D5-142 | `logs -n` shows the last lines asked for | Integration | AgentControlTest |
+| D5-143 | `logs` with nothing logged says so | Integration | AgentControlTest |
+| D5-144 | The control socket is open to its owner only | Integration | AgentControlTest |
+| D5-145 | A captured command returns what it printed and its exit code | Unit | ThreadOutputTest |
+| D5-146 | Another thread keeps printing to the real stream | Unit | ThreadOutputTest |
+| D5-147 | Uninstall puts the original streams back | Unit | ThreadOutputTest |
+| D5-148 | Closing the control channel waits for a reply still being made | Integration | ControlChannelTest |
+| D5-149 | The log names what was deleted and by which device | Integration | AgentSyncTest |
+
+### Manual checks (autostart, status and logs)
+
+Run on the user's own machines; does not count toward the totals.
+
+| Id | Check | Expected |
+|---|---|---|
+| D5-M10 | On Windows run `nodefilesync install`, restart the PC, log on, run `nodefilesync status` | `agent: running`; the task `NodeFileSync` is in Task Scheduler |
+| D5-M11 | On Linux run `nodefilesync install` and `loginctl enable-linger`, reboot without logging in, then log in and run `nodefilesync status` | `agent: running` |
+| D5-M12 | Run `nodefilesync stop` with the agent running, then again | `stopped`, then `not running` |
+| D5-M13 | Run `nodefilesync uninstall`, restart | The agent does not start by itself; `uninstall` stopped the running one |
+| D5-M14 | While the agent runs, `nodefilesync folder add ..\saves --name saves` from another folder, and `nodefilesync folder remove saves --yes` | Both go through the agent; the relative path means the folder you typed it in |
+| D5-M15 | Delete a file on the laptop, then on the PC run `nodefilesync logs` | A line `deleted <file> (by device <id>)` |

@@ -75,6 +75,11 @@ public final class SyncAgent implements AutoCloseable {
                 .sorted(java.util.Comparator.comparing(FolderStatus::name, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
+    /** Starts stopping the agent and returns at once; {@link #awaitStop} returns when it has stopped. */
+    public void requestStop() {
+        Thread.ofVirtual().name("agent-stop").start(this::close);
+    }
+
     /** Waits until the agent has stopped. */
     public void awaitStop() throws InterruptedException {
         stopped.await();

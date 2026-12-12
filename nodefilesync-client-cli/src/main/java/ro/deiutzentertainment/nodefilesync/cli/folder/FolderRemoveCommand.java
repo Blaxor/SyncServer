@@ -39,6 +39,11 @@ public final class FolderRemoveCommand implements Callable<Integer> {
             + " are sent and the server holds every file, and may lose unsent changes.")
     boolean force;
 
+    /** True when the command was told not to ask first. */
+    public boolean assumesYes() {
+        return yes;
+    }
+
     @Override
     public Integer call() {
         FolderRegistry registry = FolderRegistryLocator.open();

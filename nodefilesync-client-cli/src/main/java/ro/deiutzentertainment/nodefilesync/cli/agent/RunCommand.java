@@ -3,8 +3,10 @@ package ro.deiutzentertainment.nodefilesync.cli.agent;
 import io.grpc.ManagedChannel;
 import picocli.CommandLine.Command;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.cli.ThreadOutput;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
+import ro.deiutzentertainment.nodefilesync.core.control.ControlServer;
 import ro.deiutzentertainment.nodefilesync.core.control.OneWriter;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
@@ -57,16 +59,26 @@ public final class RunCommand implements Callable<Integer> {
         }
         try (StateLock lock = StateLock.acquire(stateRoot, lockWait)) {
             ManagedChannel channel = SyncRunner.open(credentials.get());
+            ActivityLog log = ActivityLog.forState(stateRoot);
             SyncAgent agent = new SyncAgent(FolderRegistryLocator.open(), stateRoot, channel, credentials.get(),
-                    settings, System.out, System.err);
+                    settings, log.tee(System.out, ActivityLog.INFO), log.tee(System.err, ActivityLog.ERROR));
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                 agent.close();
                 SyncRunner.close(channel);
             }, "agent-shutdown"));
             agent.start();
+            ControlServer control = AgentControl.start(stateRoot, agent);
+            log.write(ActivityLog.INFO, "agent started for " + credentials.get().getServerAddress());
             System.out.println("run: syncing folders of " + credentials.get().getServerAddress()
-                    + "; press Ctrl+C to stop");
-            agent.awaitStop();
+                    + "; press Ctrl+C or run 'nodefilesync stop' to stop");
+            try {
+                agent.awaitStop();
+            } finally {
+                control.close();
+                RunningAgent.clear();
+                ThreadOutput.uninstall();
+                log.write(ActivityLog.INFO, "agent stopped");
+            }
             SyncRunner.close(channel);
             return 0;
         } catch (LockTimeoutException e) {

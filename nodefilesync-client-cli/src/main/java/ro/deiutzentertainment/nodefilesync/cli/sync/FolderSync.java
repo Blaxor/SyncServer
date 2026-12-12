@@ -133,6 +133,13 @@ public final class FolderSync {
         /** Told that this sync just created, replaced or removed the entry at this path inside the folder. */
         default void wrote(String relativePath) {
         }
+
+        /**
+         * Told that the entry at this path is deleted: removed here because another device deleted it
+         * ({@code byDevice} is that device's id), or sent as deleted by this device ({@code byDevice} is empty).
+         */
+        default void deleted(String relativePath, String byDevice) {
+        }
     }
 
     /** Waits for the given time. */
@@ -200,6 +207,8 @@ public final class FolderSync {
         boolean holding;
         Set<String> held = Set.of();
         final Map<String, RefusedEntry> kept = new LinkedHashMap<>();
+        /** The device that deleted each entry this sync is removing, by path. */
+        final Map<String, String> deletedBy = new HashMap<>();
         String deletionsStopped = "";
         boolean pausedForSpace;
         boolean serverCopyIncomplete;
@@ -443,6 +452,7 @@ public final class FolderSync {
                 if (note != null && DeletedVersion.matches(l, note)) {
                     if (mayDelete) {
                         toApply.add(l);
+                        tally.deletedBy.put(path, note.getDeletedBy());
                     }
                 } else if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY && excludedParents.contains(path)
                         && !localParents.contains(path)) {
@@ -505,6 +515,7 @@ public final class FolderSync {
             incomplete = response.getServerCopyIncomplete() || response.getMissingChunkIdsCount() > 0;
             tally.sent += toSend.size() - refusedByServer.size();
             tally.deleted += toDelete.size();
+            toDelete.forEach(d -> progress.deleted(relativePath(d), ""));
         }
         removed.addAll(toDelete);
         saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, removed, refusedPaths, local, onServer, excludes,
@@ -556,6 +567,7 @@ public final class FolderSync {
                     removed.add(l);
                     tally.applied++;
                     tally.wrote(path);
+                    tally.progress.deleted(path, tally.deletedBy.getOrDefault(path, ""));
                 } else {
                     tally.notReady.add(path);
                 }
@@ -578,6 +590,7 @@ public final class FolderSync {
             removed.add(l);
             tally.applied++;
             tally.wrote(path);
+            tally.progress.deleted(path, tally.deletedBy.getOrDefault(path, ""));
         } catch (DirectoryNotEmptyException e) {
             if (holdsOnlyExcluded(root, target, excludes)) {
                 tally.kept.put(path, new RefusedEntry(path, KEPT_EXCLUDED));

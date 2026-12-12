@@ -321,6 +321,20 @@ class AgentSyncTest extends SyncDevicesTestBase {
     }
 
     @Test
+    void theLogNamesWhatWasDeletedAndByWhichDevice() throws Exception {
+        run(pc, QUICK);
+        run(laptop, QUICK);
+        writeNow(pc.file("old.sav"), "x");
+        await(() -> Files.exists(laptop.file("old.sav")), "file on the laptop");
+
+        Files.delete(pc.file("old.sav"));
+        await(() -> !Files.exists(laptop.file("old.sav")), "file gone from the laptop");
+
+        assertTrue(log().contains("Docs: deleted old.sav (by this device)"), log());
+        assertTrue(log().contains("Docs: deleted old.sav (by device " + pc.credentials.getDeviceId() + ")"), log());
+    }
+
+    @Test
     void anEditIsSentWhileADeletionIsHeld() throws Exception {
         SyncAgent agent = run(pc, registryFor(pc, QUICK), settings(Duration.ofSeconds(4)), pc.channel);
         awaitFirstSync(agent);

@@ -278,6 +278,11 @@ final class FolderWorker implements Runnable {
             public void wrote(String relativePath) {
                 own.wrote(relativePath);
             }
+
+            @Override
+            public void deleted(String relativePath, String byDevice) {
+                out.println(name + ": deleted " + relativePath + " (" + SyncRunner.deletedBy(byDevice) + ")");
+            }
         };
     }
 
