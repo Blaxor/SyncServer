@@ -1,16 +1,23 @@
-# NodeFileSync — Handoff note — 2026-12-04
+# NodeFileSync — Handoff note — 2026-12-12
 
 Remote: `Blaxor/SyncServer`. Long-lived branches: `develop` (PRs target it) and `master`.
-Current work: `feature/epic/NFILESYNC-19-two-way-sync-and-join` (D3), local, not pushed.
+Current work: `feature/epic/NFILESYNC-21-automatic-sync-for-game-saves` (D5), local, not pushed.
+Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #5 open) ← D4
+`feature/epic/NFILESYNC-20-deletions-and-leaving-folders` (local) ← D5 (local).
 
 ## State
-- **D1 and D2 are merged into `develop`.** The Syncthing lesson tests (NFILESYNC-55, PR #4) are merged too.
-- **D3 (two-way sync and empty-folder join, NFILESYNC-19) is done. In Review By Human.** Commits on the epic branch:
-  `5eb6a15` design update, `12407de` folder names with groups (-54), `f26fa5b` two-way sync and join (-31),
-  `621b15f` join, sync and status commands (-14), `ecdb5dc` D3 test cases and Syncthing lessons (-32), plus a docs commit.
-- Full suite: 898 runs, 0 failures, 35 skipped (all skips are `@Disabled("Bug: ...")` Syncthing-lesson tests).
-  System test `system-test/run.sh`: 32 passed.
-- Test plan: `docs/TEST-PLAN.md`, D1 145 + D2 279 + D3 98 cases; manual checklists D1-M*, D2-M1..M8, D3-M1..M9.
+- **D1 and D2 are merged into `develop`.** D3 is pushed as PR #5 (open).
+- **D3, D4 and D5 are In Review By Human** (epics NFILESYNC-19, -20, -21 and all their tasks).
+  - D4 commits: `a3d5cb2` deletion notes (-33), `2536222` apply deletions with 60 s hold, `status --deleted` (-34),
+    `66b3e07` `folder remove` and `admin folder unshare` (-35), `00a6be9` D4 tests and lessons (-36).
+  - D5 commits: `cde705a` `run` agent with watcher and checks (-15), `87cf493` control channel, stop, install,
+    status, logs (-37), `fd3b403` D5 tests and lessons (-38), `17aac2f` release jars, README setup guide, game-save run (-17).
+- Full suite: 1319 runs, 0 failures, 47 skipped (all skips are `@Disabled("Bug: ...")` Syncthing-lesson tests).
+  System test `system-test/run.sh`: 36 passed.
+- Release jars: `mvn -B -DskipTests package` → `nodefilesync-client-cli/target/release/nodefilesync-client.jar`,
+  `nodefilesync-server-cli/target/release/nodefilesync-server.jar`.
+- Test plan: `docs/TEST-PLAN.md`, total 822 cases; manual checklists D1-M*, D2-M1..M8, D3-M1..M9, D4-M1..M14, D5-M1..M25 (not run;
+  D5-M20..M25 is the real Windows/Linux game-save check).
 - Modules: proto, core, server-core, client-cli, server-cli. Java 25, image `maven:3.9.11-eclipse-temurin-25`.
 - Documents (read in this order):
   1. `docs/superpowers/specs/2026-11-29-nodefilesync-v1-design.md` (wins over everything else)
@@ -24,8 +31,15 @@ Current work: `feature/epic/NFILESYNC-19-two-way-sync-and-join` (D3), local, not
 ## Open
 - Bugs To Do, each with disabled tests: NFILESYNC-56 folder scan, -57 names and excludes, -58 file writes,
   -59 server share safety, -60 startup and CLI, -61 two-way sync name/type clashes, -62 scan rehashes every file
-  (needs a decision: speed vs catching same-size, same-time changes).
-- D3 choices made: a file deleted locally does not come back unless the server copy changes ("drift" rule).
+  (needs a decision: speed vs catching same-size, same-time changes), -63 D4 deletion lessons, -64 D5 lessons.
+- D3 "drift" rule ended in D4: a local delete is now sent (after a 60 s hold).
+- D4/D5 choices made by default (recorded in design doc sections 6, 7 and the agent section): lagging member alerted after 5 min;
+  lost state checked against what the device last reported; no journal, deletion notes stay until the device reports the applied version;
+  Windows client uses a Unix-domain socket, not a named pipe; `folder remove` needs `--yes` while the agent runs;
+  Linux autostart without login needs `loginctl enable-linger` (printed only).
+- Open questions for the user: a failed delete is reported as applied, so the file comes back (suggest: keep the note until applied);
+  type changes, case-only renames and folder renames sync badly; cap the retry wait at 5 min?; show "changing" during the send delay?;
+  device names in logs/status (ids only now); the server rescan timer of its own shares (gap 4) needs its own task.
   `folder list --available` shows every share to every enrolled device until D7 adds per-device access;
   a device still receives only the shares it joined.
 - Test-mode setting `NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS` fakes a client clock offset (CLI manual).
@@ -41,7 +55,7 @@ Current work: `feature/epic/NFILESYNC-19-two-way-sync-and-join` (D3), local, not
 - Commit and push: only when the user asks.
 
 ## Next
-D4 (deletions, renames, unshare) after the user reviews D3. Its Syncthing lessons: `docs/syncthing-lessons/later-deliverables.md`, D4 section (120 issues).
+D6 (swarm transfer) after the user reviews D3-D5. Its Syncthing lessons: `docs/syncthing-lessons/later-deliverables.md`, D6 section.
 
 ## Environment notes
 - No JDK or Maven here; builds run in containers (rules in `/data/CLAUDE.md`; command in TEST-PLAN or the D3 worker brief:
