@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
+import ro.deiutzentertainment.nodefilesync.core.manifest.DeletedVersion;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.name.WindowsNameValidator;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
@@ -42,12 +43,28 @@ public final class Coordinator {
         return ba.length - bb.length;
     };
 
+    /** A member that has not been heard from for this long while a deletion note waits for it is alerted. */
+    static final long LAG_ALERT_MILLIS = 5 * 60_000L;
+
     private final ServerState state;
+    private final Predicate<String> enrolled;
+    private final AlertLog alerts;
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
     private final Set<String> moving = ConcurrentHashMap.newKeySet();
+    private final Set<String> alertedLagging = ConcurrentHashMap.newKeySet();
 
     public Coordinator(ServerState state) {
+        this(state, id -> true, new AlertLog());
+    }
+
+    /**
+     * @param enrolled whether a device still exists; a removed device no longer holds deletion notes back
+     * @param alerts   where a device that lags behind a deletion note is reported
+     */
+    public Coordinator(ServerState state, Predicate<String> enrolled, AlertLog alerts) {
         this.state = state;
+        this.enrolled = enrolled;
+        this.alerts = alerts;
     }
 
     /** The entry's path relative to the share root, with '/' between components. */
@@ -91,7 +108,9 @@ public final class Coordinator {
             for (TFileMetadata f : current.getFilesList()) {
                 String p = relativePath(f);
                 merged.put(p, f);
-                currentByFold.put(fold(p), p);
+                if (!f.getDeleted()) {
+                    currentByFold.put(fold(p), p);
+                }
             }
 
             List<TFileMetadata> entries = new ArrayList<>(proposed.getFilesList());
@@ -104,6 +123,14 @@ public final class Coordinator {
 
             for (TFileMetadata e : entries) {
                 String p = relativePath(e);
+                if (e.getDeleted()) {
+                    TFileMetadata note = deletionNote(merged.get(p), e, deviceId, current.getVersion() + 1);
+                    if (note != null) {
+                        merged.put(p, note);
+                        changed = true;
+                    }
+                    continue;
+                }
                 String reason = refusal(p, refusedPaths, currentByFold, acceptedByFold);
                 if (reason != null) {
                     refused.add(new RefusedEntry(p, reason));
@@ -139,7 +166,134 @@ public final class Coordinator {
                         .build());
             }
             recordApplied(folderId, deviceId, version);
+            pruneNotes(folderId);
             return PushResult.accepted(version, refused);
+        }
+    }
+
+    /**
+     * The note that replaces the entry, or null when the delete does not apply: the path is unknown,
+     * already deleted, or holds a version other than the one the device deleted (an edit is kept).
+     */
+    private static TFileMetadata deletionNote(TFileMetadata current, TFileMetadata deleted, String deviceId,
+                                              long version) {
+        if (current == null || current.getDeleted() || !DeletedVersion.matches(current, deleted)) {
+            return null;
+        }
+        return current.toBuilder().clearId().clearChunks().clearModifiedTimeMillis().setDeleted(true)
+                .setDeletedBy(deviceId).setDeletedInVersion(version).build();
+    }
+
+    /** What a device's report of its own state led to. */
+    public enum StateCheck { OK, LOST_STATE }
+
+    /**
+     * Records the folder version a device says its own state holds, the first time a device asks for a
+     * share's manifest in a sync. A device reporting an older version than it reported before has lost
+     * its state and is refused, unless it is rejoining into an empty folder, which starts it afresh.
+     */
+    public StateCheck reportState(String folderId, String deviceId, long reportedVersion, boolean rejoining) {
+        if (state.folder(folderId).isEmpty()) {
+            return StateCheck.OK;
+        }
+        synchronized (lock(folderId)) {
+            TFolderDevices.Builder b = TFolderDevices.newBuilder();
+            long now = System.currentTimeMillis();
+            boolean found = false;
+            for (TDeviceApplied d : state.devices(folderId).getDevicesList()) {
+                if (!d.getDeviceId().equals(deviceId)) {
+                    b.addDevices(d);
+                    continue;
+                }
+                found = true;
+                if (rejoining) {
+                    b.addDevices(d.toBuilder().setAppliedVersion(reportedVersion).setReportedVersion(reportedVersion)
+                            .setLastSeenMillis(now));
+                } else if (reportedVersion < d.getReportedVersion()) {
+                    return StateCheck.LOST_STATE;
+                } else {
+                    b.addDevices(d.toBuilder().setAppliedVersion(Math.max(d.getAppliedVersion(), reportedVersion))
+                            .setReportedVersion(reportedVersion).setLastSeenMillis(now));
+                }
+            }
+            if (!found) {
+                b.addDevices(TDeviceApplied.newBuilder().setDeviceId(deviceId).setAppliedVersion(reportedVersion)
+                        .setReportedVersion(reportedVersion).setLastSeenMillis(now));
+            }
+            state.putDevices(folderId, b.build());
+            pruneNotes(folderId);
+            return StateCheck.OK;
+        }
+    }
+
+    /** For each member behind a deletion note, how many notes it has not applied yet. */
+    public Map<String, Integer> notesWaiting(String folderId) {
+        synchronized (lock(folderId)) {
+            Map<String, Integer> waiting = new TreeMap<>();
+            TMetadata manifest = state.manifest(folderId);
+            for (TDeviceApplied d : state.devices(folderId).getDevicesList()) {
+                if (!enrolled.test(d.getDeviceId())) {
+                    continue;
+                }
+                int count = (int) manifest.getFilesList().stream()
+                        .filter(f -> f.getDeleted() && f.getDeletedInVersion() > d.getAppliedVersion()).count();
+                if (count > 0) {
+                    waiting.put(d.getDeviceId(), count);
+                }
+            }
+            return waiting;
+        }
+    }
+
+    /** Lets go of the deletion notes that a removed device was holding back, in every share. */
+    public void releaseNotes() {
+        for (var folder : state.folders()) {
+            synchronized (lock(folder.getFolderId())) {
+                pruneNotes(folder.getFolderId());
+            }
+        }
+    }
+
+    /**
+     * Drops each deletion note every member has applied. Members are the enrolled devices that joined
+     * the share. A member that is behind and has been silent for a while is alerted once.
+     */
+    private void pruneNotes(String folderId) {
+        TMetadata manifest = state.manifest(folderId);
+        if (manifest.getFilesList().stream().noneMatch(TFileMetadata::getDeleted)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long oldestApplied = Long.MAX_VALUE;
+        for (TDeviceApplied d : state.devices(folderId).getDevicesList()) {
+            String key = folderId + "/" + d.getDeviceId();
+            if (!enrolled.test(d.getDeviceId())) {
+                alertedLagging.remove(key);
+                continue;
+            }
+            oldestApplied = Math.min(oldestApplied, d.getAppliedVersion());
+            boolean behind = manifest.getFilesList().stream()
+                    .anyMatch(f -> f.getDeleted() && f.getDeletedInVersion() > d.getAppliedVersion());
+            if (!behind) {
+                alertedLagging.remove(key);
+            } else if (now - d.getLastSeenMillis() >= LAG_ALERT_MILLIS && alertedLagging.add(key)) {
+                alerts.add("Device " + d.getDeviceId() + " lags behind deletions in share "
+                        + state.folder(folderId).map(f -> "'" + f.getName() + "'").orElse(folderId)
+                        + "; its deletion notes are kept until it syncs or is removed.");
+            }
+        }
+        long applied = oldestApplied;
+        TMetadata.Builder next = manifest.toBuilder().clearFiles();
+        boolean dropped = false;
+        for (TFileMetadata f : manifest.getFilesList()) {
+            if (f.getDeleted() && f.getDeletedInVersion() <= applied) {
+                dropped = true;
+            } else {
+                next.addFiles(f);
+            }
+        }
+        if (dropped) {
+            state.putManifest(folderId, next.build());
         }
     }
 

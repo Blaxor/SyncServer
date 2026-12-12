@@ -61,6 +61,12 @@ message TCreateFolderResponse {
 message TGetManifestRequest {
   TRequestHeader header = 1;
   string folder_id = 2;
+  // True when the device reports the folder version its own state holds (applied_version). A device
+  // whose state is older than the server recorded has lost it and is refused, unless it is rejoining
+  // into an empty folder.
+  bool reports_state = 3;
+  int64 applied_version = 4;
+  bool rejoining = 5;
 }
 
 message TGetManifestResponse {

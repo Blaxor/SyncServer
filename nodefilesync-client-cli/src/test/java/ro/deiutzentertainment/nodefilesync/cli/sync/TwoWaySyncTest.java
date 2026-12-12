@@ -223,20 +223,22 @@ class TwoWaySyncTest {
     }
 
     @Test
-    void localDeleteIsNotUndoneUntilTheServerCopyChanges() throws Exception {
+    void localDeleteIsSentAndNotRestoredBySyncingAgain() throws Exception {
+        Files.writeString(laptopDir.resolve(".nodefilesync-folder-id"), FOLDER_ID);
         write(pcDir.resolve("a.txt"), "v1", now() - 60_000);
         pc.sync(pcFolder, QUIET);
         laptop.sync(laptopFolder, QUIET);
         Files.delete(laptopDir.resolve("a.txt"));
 
         FolderSync.Outcome o = laptop.sync(laptopFolder, QUIET);
+        assertEquals(1, o.deletionsSent());
         assertEquals(0, o.entriesReceived());
         assertFalse(Files.exists(laptopDir.resolve("a.txt")));
+        assertFalse(Files.exists(server.files.resolve("Docs/a.txt")));
 
-        write(pcDir.resolve("a.txt"), "v2", now() - 1000);
-        pc.sync(pcFolder, QUIET);
-        laptop.sync(laptopFolder, QUIET);
-        assertEquals("v2", Files.readString(laptopDir.resolve("a.txt")));
+        FolderSync.Outcome again = laptop.sync(laptopFolder, QUIET);
+        assertEquals(0, again.entriesReceived());
+        assertFalse(Files.exists(laptopDir.resolve("a.txt")));
     }
 
     @Test

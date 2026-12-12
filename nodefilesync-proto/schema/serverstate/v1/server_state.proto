@@ -21,6 +21,8 @@ message TDeviceApplied {
   string device_id = 1;
   int64 applied_version = 2;
   int64 last_seen_millis = 3;
+  // The version the device itself reported holding when it last asked for the manifest.
+  int64 reported_version = 4;
 }
 
 message TFolderDevices {

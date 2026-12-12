@@ -26,6 +26,7 @@ import ro.deiutzentertainment.nodefilesync.core.folder.CaseSensitivity;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
+import ro.deiutzentertainment.nodefilesync.core.manifest.DeletedVersion;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
@@ -94,7 +95,8 @@ import java.util.stream.Stream;
  * decides per entry: an entry only one side changed goes to the other side; when both changed a file,
  * the newer one wins, with times corrected by the device's clock offset. Downloads are assembled in
  * temporary space and swapped in; uploads send only the chunks the server lacks. When another device
- * pushed in between, the sync starts over from the new server manifest. Deletions are not synced.
+ * pushed in between, the sync starts over from the new server manifest. A file or folder that was synced and
+ * is now gone from this device is sent as a deletion; it removes only the version this device had synced.
  */
 public final class FolderSync {
 
@@ -126,11 +128,14 @@ public final class FolderSync {
      * @param notTaken  server entries this device did not take, and why
      * @param notReady  local files that were locked or kept changing; they are tried again next time
      * @param waiting   downloaded files waiting to replace a local file that is open
+     * @param deletionsSent    entries sent as deleted
+     * @param deletionsStopped why no deletions were sent, or empty
      */
     public record Outcome(long version, int entriesSent, long bytesUploaded, List<RefusedEntry> refusedHere,
                           List<RefusedEntry> refusedByServer, boolean serverCopyIncomplete, int entriesReceived,
                           List<RefusedEntry> notTaken, List<String> notReady, List<String> waiting,
-                          boolean pausedForSpace, long clockOffsetMillis, long clockWarningMillis) {
+                          boolean pausedForSpace, long clockOffsetMillis, long clockWarningMillis, int deletionsSent,
+                          String deletionsStopped) {
 
         /** True when this device's clock is further off the server's than the server allows. */
         public boolean clockWarning() {
@@ -156,6 +161,8 @@ public final class FolderSync {
         int sent;
         long uploaded;
         int received;
+        int deleted;
+        String deletionsStopped = "";
         boolean pausedForSpace;
         boolean serverCopyIncomplete;
         final Map<String, RefusedEntry> notTaken = new LinkedHashMap<>();
@@ -219,9 +226,13 @@ public final class FolderSync {
     /** One pass: download, upload and push. Null when another device pushed first and the pass must start over. */
     private Outcome attempt(FolderRecord folder, Progress progress, Tally tally) throws SyncException, IOException {
         Path root = folder.localPath();
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+            throw new SyncException("the folder " + root + " is missing or is not a folder; nothing was synced");
+        }
         Path lastSentFile = state.folderFile(folder.id(), LAST_SENT_FILE);
-        Map<String, TFileMetadata> lastSent = byPath(readManifest(lastSentFile));
-        TGetManifestResponse answer = serverManifest(folder);
+        TMetadata lastSentManifest = readManifest(lastSentFile);
+        Map<String, TFileMetadata> lastSent = byPath(lastSentManifest);
+        TGetManifestResponse answer = serverManifest(folder, lastSentManifest);
         TMetadata server = answer.getManifest();
         long offset = answer.getClockOffsetMillis();
         Path temp = tempRoot(folder);
@@ -229,6 +240,7 @@ public final class FolderSync {
         Map<String, TWaitingReplace> waiting = readWaiting(waitingFile);
         tally.notTaken.clear();
         tally.notReady.clear();
+        tally.deletionsStopped = "";
 
         retryWaiting(folder, temp, server.getVersion(), offset, waiting, tally);
 
@@ -268,7 +280,17 @@ public final class FolderSync {
         tally.notReady.addAll(builder.changingFiles());
         blocked.addAll(builder.skippedLinks());
 
-        Map<String, TFileMetadata> onServer = byPath(server);
+        Map<String, TFileMetadata> onServer = new HashMap<>();
+        Map<String, TFileMetadata> notes = new HashMap<>();
+        for (TFileMetadata f : server.getFilesList()) {
+            (f.getDeleted() ? notes : onServer).put(relativePath(f), f);
+        }
+        boolean mayDelete = deletionsAllowed(folder, tally);
+        Set<String> refusedParents = new HashSet<>();
+        for (RefusedEntry r : refusedHere) {
+            refusedParents.add(parentOf(r.relativePath()));
+        }
+        List<TFileMetadata> toDelete = new ArrayList<>();
         Map<String, String> localByFold = new HashMap<>();
         local.keySet().forEach(p -> localByFold.put(WindowsNameValidator.caseFold(p), p));
         List<TFileMetadata> toSend = new ArrayList<>();
@@ -289,9 +311,14 @@ public final class FolderSync {
                     tally.notTaken.put(path, new RefusedEntry(path, "its name differs only in case from " + clash));
                 } else if (b == null || !sameContent(b, s)) {
                     toReceive.add(s);
+                } else if (mayDelete && !renamedToRefusedName(path, local, refusedParents)) {
+                    toDelete.add(b.toBuilder().clearChunks().setDeleted(true).build());
                 }
             } else if (s == null) {
-                toSend.add(l);
+                TFileMetadata note = notes.get(path);
+                if (note == null || !DeletedVersion.matches(l, note)) {
+                    toSend.add(l);
+                }
             } else if (sameContent(l, s)) {
                 agreed.put(path, s);
             } else if (l.getEntryType() != s.getEntryType()) {
@@ -316,11 +343,13 @@ public final class FolderSync {
         List<RefusedEntry> refusedByServer = new ArrayList<>();
         boolean incomplete = false;
         Set<String> refusedPaths = new HashSet<>();
-        if (!toSend.isEmpty()) {
-            TPushResponse response = send(folder, toSend, server.getVersion(), progress, tally);
+        List<TFileMetadata> pushEntries = new ArrayList<>(toSend);
+        pushEntries.addAll(toDelete);
+        if (!pushEntries.isEmpty()) {
+            TPushResponse response = send(folder, pushEntries, server.getVersion(), progress, tally);
             if (response == null) {
-                saveLastSent(lastSentFile, folder, lastSent, agreed, List.of(), Set.of(), local, onServer, excludes,
-                        server.getVersion());
+                saveLastSent(lastSentFile, folder, lastSent, agreed, List.of(), List.of(), Set.of(), local, onServer,
+                        excludes, server.getVersion());
                 return null;
             }
             for (TRefusedPath r : response.getRefusedList()) {
@@ -330,13 +359,15 @@ public final class FolderSync {
             version = response.getNewVersion();
             incomplete = response.getServerCopyIncomplete() || response.getMissingChunkIdsCount() > 0;
             tally.sent += toSend.size() - refusedByServer.size();
+            tally.deleted += toDelete.size();
         }
-        saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, refusedPaths, local, onServer, excludes, version);
+        saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, toDelete, refusedPaths, local, onServer, excludes,
+                version);
 
         return new Outcome(version, tally.sent, tally.uploaded, refusedHere, refusedByServer,
                 incomplete || tally.serverCopyIncomplete, tally.received, List.copyOf(tally.notTaken.values()),
                 List.copyOf(tally.notReady), List.copyOf(new TreeSet<>(waiting.keySet())), tally.pausedForSpace,
-                offset, answer.getClockWarningMillis());
+                offset, answer.getClockWarningMillis(), tally.deleted, tally.deletionsStopped);
     }
 
     /** Uploads the missing chunks and pushes the entries; null when another device pushed first. */
@@ -368,16 +399,18 @@ public final class FolderSync {
 
     /**
      * Records what both sides now agree on: the earlier record without entries that are excluded or gone
-     * from both sides, plus the entries taken from or accepted by the server.
+     * from both sides or just deleted, plus the entries taken from or accepted by the server.
      */
     private void saveLastSent(Path file, FolderRecord folder, Map<String, TFileMetadata> lastSent,
-                              Map<String, TFileMetadata> agreed, List<TFileMetadata> pushed, Set<String> refused,
+                              Map<String, TFileMetadata> agreed, List<TFileMetadata> pushed,
+                              List<TFileMetadata> deleted, Set<String> refused,
                               Map<String, TFileMetadata> local, Map<String, TFileMetadata> onServer,
                               ExcludeMatcher excludes, long version) throws IOException {
         Map<String, TFileMetadata> next = new LinkedHashMap<>(lastSent);
         next.entrySet().removeIf(e -> notSynced(e.getKey(), e.getValue(), excludes)
                 || (!local.containsKey(e.getKey()) && !onServer.containsKey(e.getKey())));
         next.putAll(agreed);
+        deleted.forEach(f -> next.remove(relativePath(f)));
         for (TFileMetadata f : pushed) {
             if (!refused.contains(relativePath(f))) {
                 next.put(relativePath(f), f);
@@ -646,8 +679,11 @@ public final class FolderSync {
         };
     }
 
-    private TGetManifestResponse serverManifest(FolderRecord folder) {
-        TGetManifestRequest get = TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folder.id()).build();
+    private TGetManifestResponse serverManifest(FolderRecord folder, TMetadata lastSent) throws IOException {
+        TGetManifestRequest get = TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folder.id())
+                .setReportsState(true).setAppliedVersion(lastSent.getVersion())
+                .setRejoining(lastSent.getFilesCount() == 0 && lastSent.getVersion() == 0
+                        && holdsNothingSynced(folder.localPath())).build();
         try {
             return stub().getManifest(get);
         } catch (StatusRuntimeException e) {
@@ -658,6 +694,50 @@ public final class FolderSync {
         stub().createFolder(TCreateFolderRequest.newBuilder().setHeader(header()).setFolderId(folder.id())
                 .setName(folder.name()).build());
         return stub().getManifest(get.toBuilder().setHeader(header()).build());
+    }
+
+    /** True when the folder holds nothing but its own marker and the temporary space. */
+    private static boolean holdsNothingSynced(Path root) throws IOException {
+        if (!Files.isDirectory(root)) {
+            return true;
+        }
+        try (Stream<Path> entries = Files.list(root)) {
+            return entries.allMatch(p -> FolderMarkerFile.isMarkerPath(p.getFileName().toString())
+                    || p.getFileName().toString().equals(IN_FOLDER_TEMP));
+        }
+    }
+
+    /** True when the folder's marker holds the folder's id; otherwise no deletion is sent and the reason is kept. */
+    private static boolean deletionsAllowed(FolderRecord folder, Tally tally) throws IOException {
+        if (FolderMarkerFile.read(folder.localPath()).map(folder.id()::equals).orElse(false)) {
+            return true;
+        }
+        tally.deletionsStopped = "the folder marker is missing or holds another folder id; nothing is deleted";
+        return false;
+    }
+
+    /**
+     * True when a refused name sits where the missing path was, or where a folder above it was, so the
+     * path may have been renamed to the refused name; its deletion waits until the name is fixed.
+     */
+    private static boolean renamedToRefusedName(String path, Map<String, TFileMetadata> local,
+                                                Set<String> refusedParents) {
+        String current = path;
+        while (true) {
+            String parent = parentOf(current);
+            if (refusedParents.contains(parent)) {
+                return true;
+            }
+            if (parent.isEmpty() || local.containsKey(parent)) {
+                return false;
+            }
+            current = parent;
+        }
+    }
+
+    private static String parentOf(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? "" : path.substring(0, slash);
     }
 
     private long upload(FolderRecord folder, List<String> ids, Map<String, ChunkSource> sources, Progress progress)

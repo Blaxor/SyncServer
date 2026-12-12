@@ -73,13 +73,20 @@ public final class SyncRunner {
                     out.println(name + ": " + tenth * 10 + "% (" + size(done) + " of " + size(total) + ")");
                 }
             });
-            if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.refusedByServer().isEmpty()) {
+            if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.deletionsSent() == 0
+                    && o.refusedByServer().isEmpty()) {
                 out.println(name + ": up to date (server version " + o.version() + ")");
             } else {
                 if (o.entriesReceived() > 0) {
                     out.println(name + ": received " + o.entriesReceived() + " entries");
                 }
                 out.println(name + ": sent " + o.entriesSent() + " entries, server version " + o.version());
+                if (o.deletionsSent() > 0) {
+                    out.println(name + ": sent " + o.deletionsSent() + " deletions");
+                }
+            }
+            if (!o.deletionsStopped().isEmpty()) {
+                out.println(name + ": deletions stopped: " + o.deletionsStopped());
             }
             for (RefusedEntry r : o.refusedHere()) {
                 out.println(name + ": not sent: " + r.relativePath() + " (" + r.reason() + ")");

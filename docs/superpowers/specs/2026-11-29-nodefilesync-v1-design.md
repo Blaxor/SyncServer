@@ -243,6 +243,12 @@ Accepted risk: an interrupted `rm -rf`, or one run while the agent is off, that 
 - Device removal (by command or retention) releases its notes.
 - A device presenting a version older than the one recorded for it has lost state: it must rejoin into an empty folder before any push. The same applies to a device upgraded from read-only that fails this check.
 - A device that lags behind is alerted; `status --deleted` shows which devices notes are waiting for.
+- Members count read-only devices too; the retention period bounds how long the server waits for a lagging device.
+- A device tells the server, with each manifest request, the version its own state holds. A report older than the one it made before means lost state (refused); a device whose folder is empty and has no state rejoins and starts afresh. The server records both what a device reported and what it applied; a push counts as applied for the pusher.
+- Pruning a note does not change the folder version. A member that is behind and silent for 5 minutes (the heartbeat) while a note waits for it is alerted once; it is cleared when it catches up or is removed.
+- A device sends a delete as an entry with `deleted` set; the server turns it into a note only if its current entry is the version the device deleted (kind and checksum; link target). Otherwise the delete is dropped and the edit stays. The server also removes that version from the share's files, a folder only when empty.
+- A missing path next to a refused name in the same folder (or whose missing parent was) is not sent as deleted, since it may have been renamed to the refused name; its delete waits until the name is fixed.
+- A file still on a device that matches a note is neither sent back nor removed until applying deletions is built; a differing file is sent as an edit.
 - A rebuild carries no notes, so deletes not yet applied by the source device may return.
 - Accepted: a device with a very long retention that stays offline keeps notes waiting.
 

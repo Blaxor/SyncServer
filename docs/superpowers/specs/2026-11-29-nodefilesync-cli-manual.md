@@ -65,7 +65,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 
 | Command | What it does |
 |---|---|
-| `sync [name]` | syncs now both ways, with progress; reports entries received and sent, entries not taken (and why), files not ready (locked or changing), files waiting for an open file, a pause for lack of free space, and a warning when the clock is off by more than the server allows |
+| `sync [name]` | syncs now both ways, with progress; reports entries received and sent, deletions sent (and when deletions are stopped because the folder marker is missing or wrong), entries not taken (and why), files not ready (locked or changing), files waiting for an open file, a pause for lack of free space, and a warning when the clock is off by more than the server allows |
 | `status [name]` | this device's clock against the server (offset, with a warning beyond the limit) and, with a name, a local scan of that folder; alerts, waiting and failed files come in later deliverables |
 | `status --deleted` | deletion notes still waiting, and the devices they wait for |
 | `check <path>` | whether a file syncs, which rule excludes it, and the case mode used |

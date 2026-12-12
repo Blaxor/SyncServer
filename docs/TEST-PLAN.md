@@ -24,6 +24,8 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-02 | D1-009 | Rewritten: `requestResponseDataClassesAreGenerated` became `syncServiceRequestHeaderClassIsGenerated` | The design replaced the request/response DTO messages with the gRPC SyncService; the case now checks the service request header class is generated |
 | 2026-12-02 | D1-010 | Rewritten: `enumerationClassIsGenerated` became `replacedDtoMessagesAreRemoved` | The design replaced the DTO messages (and their enumeration) with the gRPC SyncService; the case now checks the replaced messages are gone |
 | 2026-12-04 | D2-200 | Rewritten: `nameWithSeparatorIsRefused` became `nameWithLeadingTrailingOrDoubledSeparatorIsRefused` | The design now allows `/` inside a share name (`project/in-sky`); the case checks the separator forms that are still refused |
+| 2026-12-12 | D3-052 | Rewritten: `localDeleteIsNotUndoneUntilTheServerCopyChanges` became `localDeleteIsSentAndNotRestoredBySyncingAgain` | From D4 on a local deletion is a real deletion and is sent (design section 6); the case checks it is sent and not restored |
+| 2026-12-12 | D3-088 | Rewritten: `deletesAreNeverSentToTheServerOrOtherDevices` became `aDeleteIsSentToTheServerAndTheServerCopyIsRemoved` | Same decision: the "drift" rule ended with D3; the case checks the delete reaches the server and removes the share copy |
 | 2026-12-04 | Lesson test `shareNamesWithSeparatorsOrDotDotAreRefusedBeforeAnyPathIsBuilt` | Renamed `shareNamesWithDotPartsOrAbsolutePathsAreRefusedBeforeAnyPathIsBuilt`; `a/b` and `a\\b` removed from its list | Same design decision: those are now valid names; the path-escape names stay refused |
 
 ## Syncthing lesson tests (2026-12-04)
@@ -717,7 +719,60 @@ Run on the user's own machines (Windows PC and laptop over Tailscale); does not 
 | D3-M3 | Edit the same file on both devices while one is offline, then run `sync` on both | The newer edit wins on both; no conflict copy appears |
 | D3-M4 | Set the laptop clock 10 minutes ahead, run `status` and `sync` | A clock warning is shown, the sync completes and file times stay in step |
 | D3-M5 | Open a synced file in an app that locks it (Word, Excel) on the laptop, edit and sync it on the PC, run `sync` on the laptop, close the file, run `sync` again | The first sync lists the file as waiting and keeps the laptop copy; the second replaces it |
-| D3-M6 | Delete a synced file on the laptop and run `sync` on both | The PC and the server keep the file; the laptop does not get it back until the server copy changes |
+| D3-M6 | Delete a synced file on the laptop and run `sync` on the laptop | From D4 on the delete is sent: the server copy is removed and the laptop does not get the file back; the PC keeps its copy until applying deletions is built |
 | D3-M7 | Disconnect Tailscale during `folder join` of a large share, reconnect, run `folder join` again | The second run resumes and ends with the folder matching the server |
 | D3-M8 | Copy a file with an old modified date into a synced folder with Explorer, run `sync` | The file reaches the other device with its date |
 | D3-M9 | On the PC create `Readme.txt`, on the laptop `README.txt`, run `sync` on both | The clash is reported as an entry not taken; both files stay as they are |
+
+## D4 cases (NFILESYNC-20)
+
+### Deletion detection and deletion notes (NFILESYNC-33)
+
+44 automated cases `D4-001` to `D4-044` (17 Unit server, 5 Unit share writer, 22 Integration: in-process gRPC server, two devices with their own folders). Two D3 cases were rewritten (see the change log): D3-052 and D3-088. D4 so far: 44 cases; with D1 (145), D2 (279) and D3 (98) the plan holds 566. `mvn test`: 942 runs, 0 failures, 35 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-001 | Deleting the current version leaves a note with deleted_by, version and last checksum, no chunks or time | Unit | CoordinatorDeletionTest |
+| D4-002 | A delete of a differing version is ignored and the edit is kept | Unit | CoordinatorDeletionTest |
+| D4-003 | A delete of an unknown path changes nothing | Unit | CoordinatorDeletionTest |
+| D4-004 | A delete of an already deleted path changes nothing | Unit | CoordinatorDeletionTest |
+| D4-005 | A folder delete leaves a note for the folder and its files | Unit | CoordinatorDeletionTest |
+| D4-006 | A link is deleted only while its target is the one deleted | Unit | CoordinatorDeletionTest |
+| D4-007 | A new file at a noted path replaces the note | Unit | CoordinatorDeletionTest |
+| D4-008 | A noted name does not refuse a name that differs only in case | Unit | CoordinatorDeletionTest |
+| D4-009 | A note stays until every member applied its version | Unit | CoordinatorDeletionTest |
+| D4-010 | A device that only reads counts as a member | Unit | CoordinatorDeletionTest |
+| D4-011 | Removing the lagging device releases the note | Unit | CoordinatorDeletionTest |
+| D4-012 | Dropping a note does not change the folder version | Unit | CoordinatorDeletionTest |
+| D4-013 | A device reporting an older version than before has lost its state | Unit | CoordinatorDeletionTest |
+| D4-014 | A device rejoining into an empty folder starts afresh | Unit | CoordinatorDeletionTest |
+| D4-015 | A device that never reported is not refused | Unit | CoordinatorDeletionTest |
+| D4-016 | A lagging member not heard from recently is alerted once | Unit | CoordinatorDeletionTest |
+| D4-017 | A lagging member seen just now is not alerted | Unit | CoordinatorDeletionTest |
+| D4-018 | A deletion note removes the file from the share | Unit | ShareWriterDeletionTest |
+| D4-019 | A file that differs from the noted version stays in the share | Unit | ShareWriterDeletionTest |
+| D4-020 | A folder is removed from the share only once it is empty | Unit | ShareWriterDeletionTest |
+| D4-021 | A deleted file no longer counts as held by the share | Unit | ShareWriterDeletionTest |
+| D4-022 | A note for a file the share never had changes nothing | Unit | ShareWriterDeletionTest |
+| D4-023 | A synced file that is gone is sent as deleted and leaves a note | Integration | DeletionDetectionTest |
+| D4-024 | A file known only from the manifest is never sent as deleted | Integration | DeletionDetectionTest |
+| D4-025 | The deleting device does not get the file back | Integration | DeletionDetectionTest |
+| D4-026 | Another device keeps its unchanged file and does not send it back | Integration | DeletionDetectionTest |
+| D4-027 | A file edited offline before the delete is kept and synced as an edit | Integration | DeletionDetectionTest |
+| D4-028 | A delete of a version already edited elsewhere sends nothing and the edit comes back | Integration | DeletionDetectionTest |
+| D4-029 | A file recreated after the delete is sent and replaces the note | Integration | DeletionDetectionTest |
+| D4-030 | A folder and its files are sent as deleted | Integration | DeletionDetectionTest |
+| D4-031 | An empty folder that is removed is sent as deleted | Integration | DeletionDetectionTest |
+| D4-032 | An excluded file that is missing is never sent as deleted | Integration | DeletionDetectionTest |
+| D4-033 | A folder that cannot be listed sends no deletes from it | Integration | DeletionDetectionTest |
+| D4-034 | A missing marker stops deletions and says so | Integration | DeletionDetectionTest |
+| D4-035 | A marker holding another folder id stops deletions | Integration | DeletionDetectionTest |
+| D4-036 | A missing folder root sends nothing | Integration | DeletionDetectionTest |
+| D4-037 | A file renamed to a refused name is not deleted elsewhere | Integration | DeletionDetectionTest |
+| D4-038 | A delete next to a refused name in another folder is still sent | Integration | DeletionDetectionTest |
+| D4-039 | A locked file that cannot be read is not sent as deleted | Integration | DeletionDetectionTest |
+| D4-040 | A note is gone once every device has synced | Integration | DeletionDetectionTest |
+| D4-041 | A note stays while a device has not synced since the delete | Integration | DeletionDetectionTest |
+| D4-042 | A device that lost its state with files in place is refused before any push | Integration | DeletionDetectionTest |
+| D4-043 | A device that lost its state rejoins into an empty folder | Integration | DeletionDetectionTest |
+| D4-044 | A delete never reaches the server for a file that was never synced | Integration | DeletionDetectionTest |

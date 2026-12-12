@@ -110,7 +110,7 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                 .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis());
         for (TServerFolder f : state.folders()) {
             long size = state.manifest(f.getFolderId()).getFilesList().stream()
-                    .filter(e -> e.getEntryType() == EEntryType.E_ENTRY_TYPE_FILE)
+                    .filter(e -> e.getEntryType() == EEntryType.E_ENTRY_TYPE_FILE && !e.getDeleted())
                     .mapToLong(TFileMetadata::getSize).sum();
             b.addFolders(TFolderSummary.newBuilder().setFolderId(f.getFolderId()).setName(f.getName())
                     .setSizeBytes(size));
@@ -136,6 +136,14 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     @Override
     public void getManifest(TGetManifestRequest request, StreamObserver<TGetManifestResponse> response) {
         if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        if (request.getReportsState() && coordinator.reportState(request.getFolderId(),
+                request.getHeader().getDeviceId(), request.getAppliedVersion(), request.getRejoining())
+                == Coordinator.StateCheck.LOST_STATE) {
+            response.onError(Status.FAILED_PRECONDITION.withDescription("this device lost its state for the share:"
+                    + " the server holds a newer version than the one this device reports. Remove the folder here,"
+                    + " then join it again into an empty folder (copy out unsent work first)").asRuntimeException());
             return;
         }
         long offset = registry.device(request.getHeader().getDeviceId())

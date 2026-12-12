@@ -7,6 +7,7 @@ import ro.deiutzentertainment.nodefilesync.core.apply.PreviousFileState;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkIndex;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
+import ro.deiutzentertainment.nodefilesync.core.manifest.DeletedVersion;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
@@ -129,9 +130,11 @@ public final class ShareWriter {
         boolean diskFull = false;
         boolean failed = false;
 
+        removeDeleted(root, entries, written);
+
         for (TFileMetadata e : entries) {
             String path = Coordinator.relativePath(e);
-            if (FolderMarkerFile.isMarkerPath(path) || upToDate(e, written.get(path))) {
+            if (e.getDeleted() || FolderMarkerFile.isMarkerPath(path) || upToDate(e, written.get(path))) {
                 continue;
             }
             Path target = insideShare(root, path);
@@ -176,6 +179,31 @@ public final class ShareWriter {
             store.prune(folderId, Set.of(), ORPHAN_CHUNK_AGE);
         }
         return new Result(complete, false, List.copyOf(missing));
+    }
+
+    /**
+     * Removes what the deletion notes name, deepest first. An entry is removed only if the share holds
+     * the version the note records; a folder only when it is empty.
+     */
+    private static void removeDeleted(Path root, List<TFileMetadata> entries, Map<String, TFileMetadata> written) {
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            TFileMetadata note = entries.get(i);
+            String path = Coordinator.relativePath(note);
+            TFileMetadata have = written.get(path);
+            if (!note.getDeleted() || have == null || !DeletedVersion.matches(have, note)) {
+                continue;
+            }
+            Path target = insideShare(root, path);
+            if (target == null) {
+                continue;
+            }
+            try {
+                Files.deleteIfExists(target);
+                written.remove(path);
+            } catch (IOException e) {
+                // A folder that is not empty, or a file that cannot be removed now, stays; the next write tries again.
+            }
+        }
     }
 
     private static boolean upToDate(TFileMetadata wanted, TFileMetadata have) {

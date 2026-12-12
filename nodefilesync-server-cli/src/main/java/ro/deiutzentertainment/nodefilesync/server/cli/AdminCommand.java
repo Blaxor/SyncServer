@@ -197,6 +197,7 @@ final class AdminCommand implements Runnable {
             }
             TEnrolledDevice d = found.get();
             services.registry().remove(d.getDeviceId(), reason == null ? "removed by the administrator" : reason);
+            services.coordinator().releaseNotes();
             out.println("removed device " + d.getName() + " (" + d.getDeviceId() + ")");
             out.println("Also remove it from your Tailscale network so it can no longer reach the server.");
             return 0;

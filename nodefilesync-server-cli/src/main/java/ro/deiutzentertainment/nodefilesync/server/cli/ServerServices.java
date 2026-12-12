@@ -64,11 +64,11 @@ public final class ServerServices implements AutoCloseable {
     public static ServerServices open(Path stateDir, Path filesDir, Clock clock) {
         Duration clockWarning = clockWarning(System.getenv());
         ServerState state = new ServerState(stateDir);
-        Coordinator coordinator = new Coordinator(state);
-        ServerFolderPathRules rules = new ServerFolderPathRules(filesDir, stateDir, Set.of());
-        FolderMover mover = new FolderMover(state, coordinator, rules);
         DeviceRegistry registry = new DeviceRegistry(stateDir, clock);
         AlertLog alerts = new AlertLog();
+        Coordinator coordinator = new Coordinator(state, id -> registry.device(id).isPresent(), alerts);
+        ServerFolderPathRules rules = new ServerFolderPathRules(filesDir, stateDir, Set.of());
+        FolderMover mover = new FolderMover(state, coordinator, rules);
         ChunkStore store = new ChunkStore(rules, FreeSpace.DISK);
         ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts,
                 FreeSpace.DISK);
