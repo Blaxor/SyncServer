@@ -7,6 +7,7 @@ import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderLookup;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
+import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemovalState;
 import ro.deiutzentertainment.nodefilesync.cli.sync.ServerShares;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkIndex;
@@ -24,6 +25,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderNotesWaiting;
+import ro.deiutzentertainment.nodefilesync.proto.TFolderRemoval;
 import ro.deiutzentertainment.nodefilesync.proto.TRequestHeader;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
@@ -58,7 +60,33 @@ public final class StatusCommand implements Callable<Integer> {
         if (exit != 0) {
             return exit;
         }
+        reportRemovals();
         return reportServer();
+    }
+
+    /** Lists the folders being removed from this device, and the files a partial removal kept. */
+    private void reportRemovals() {
+        for (FolderRecord f : FolderRegistryLocator.open().findAll()) {
+            if (name != null && !f.name().equalsIgnoreCase(name)) {
+                continue;
+            }
+            try {
+                Optional<TFolderRemoval> removal = FolderRemovalState.read(ClientStateRoot.get(), f.id());
+                if (removal.isEmpty()) {
+                    continue;
+                }
+                if (!removal.get().getPartial()) {
+                    System.out.println("removal: " + f.name() + ": being removed; run 'nodefilesync folder remove "
+                            + f.name() + "' again to finish");
+                    continue;
+                }
+                System.out.println("removal: " + f.name() + ": partial, " + removal.get().getKeptPathsCount()
+                        + " kept files; run 'nodefilesync folder remove " + f.name() + "' again to finish");
+                removal.get().getKeptPathsList().forEach(p -> System.out.println("  kept: " + p));
+            } catch (IOException e) {
+                System.err.println("status: could not read the removal state of '" + f.name() + "': " + e.getMessage());
+            }
+        }
     }
 
     /** Prints the clock offset against the server this device is enrolled with, and flags one beyond the limit. */

@@ -163,12 +163,23 @@ message TDeletionNotesResponse {
   repeated TFolderNotesWaiting folders = 1;
 }
 
+// A device tells the server it no longer holds the share; the server drops it from the members.
+// Asking for a share that is unknown or already ended succeeds and changes nothing.
+message TLeaveFolderRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+}
+
+message TLeaveFolderResponse {
+}
+
 service SyncService {
   rpc Enroll(TEnrollRequest) returns (TEnrollResponse);
   rpc ListFolders(TListFoldersRequest) returns (TListFoldersResponse);
   rpc CreateFolder(TCreateFolderRequest) returns (TCreateFolderResponse);
   rpc GetManifest(TGetManifestRequest) returns (TGetManifestResponse);
   rpc ListDeletionNotes(TDeletionNotesRequest) returns (TDeletionNotesResponse);
+  rpc LeaveFolder(TLeaveFolderRequest) returns (TLeaveFolderResponse);
   rpc Push(TPushRequest) returns (TPushResponse);
   rpc QueryMissingChunks(TQueryMissingChunksRequest) returns (TQueryMissingChunksResponse);
   // Client-streaming: large chunks are sent as a sequence of messages, not one oversized one.

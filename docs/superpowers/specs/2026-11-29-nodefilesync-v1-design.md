@@ -287,6 +287,15 @@ Accepted risk: an interrupted `rm -rf`, or one run while the agent is off, that 
 - On the server, refused while other devices use the share.
 - The server drops the device from the folder's members.
 
+Decisions taken while building this:
+- **What "unsent" means:** a file that is new, or differs from the version recorded at the last sync. Synced files the server does not hold in that version (another device changed them) also refuse the removal. `--keep-files` skips both checks, as no file is deleted.
+- **Kept files with `--force`:** unsent files are never deleted; they are kept and listed, so a forced removal usually ends `partial`.
+- **Leave on the next contact:** a leave that could not be sent is stored on the device and sent with the next `sync` or `folder remove`; the server treats a leave from a non-member as done.
+- **Ended share found during `folder remove`:** the files are kept whatever was asked, since the share no longer exists to hold them.
+- **A retired id** is answered with a precondition failure carrying a fixed text; the client reads it as "share ended" and drops marker, index and state, keeping files. Joining a retired id is refused the same way.
+- **Refusal while other devices use the share:** the server has no per-device folder use before the device list (D7); `folder remove` on any device is allowed, so only the server host removing its own share needs the admin command. Not built yet.
+- **Stopping the watcher** has no effect until the agent exists; the removal state alone blocks `sync` of that folder meanwhile.
+
 **`admin folder unshare`:** confirm; the server retires the folder id, never reused and never read as empty; each device, offline ones on reconnect, removes marker, index and state, keeping files. Sharing again creates a new share from one copy.
 
 ## 8. Command line

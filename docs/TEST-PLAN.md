@@ -810,3 +810,59 @@ Run on the user's own machines (Windows PC and laptop over Tailscale); does not 
 | D4-068 | status --deleted with a folder name limits the list to that share | Integration | StatusDeletedTest |
 | D4-069 | status --deleted with an unknown folder name fails | Integration | StatusDeletedTest |
 | D4-070 | status --deleted on a device that is not enrolled says so | Integration | StatusDeletedTest |
+
+### Removing and unsharing folders (NFILESYNC-35)
+
+49 automated cases `D4-071` to `D4-119` (49 Integration: in-process gRPC server and devices, the admin command, the client commands). D4 so far: 119 cases; with D1 (145), D2 (279) and D3 (98) the plan holds 641. `mvn test`: 1017 runs, 0 failures, 35 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-071 | Leaving drops the device from the members | Integration | ShareLeaveAndRetireTest |
+| D4-072 | Leaving releases a note only the leaving device was holding back | Integration | ShareLeaveAndRetireTest |
+| D4-073 | Leaving adds no deletion note and keeps the version | Integration | ShareLeaveAndRetireTest |
+| D4-074 | Leaving an unknown share changes nothing | Integration | ShareLeaveAndRetireTest |
+| D4-075 | Ending a share removes it from the list keeps its files and remembers the id | Integration | ShareLeaveAndRetireTest |
+| D4-076 | A retired id is never used again | Integration | ShareLeaveAndRetireTest |
+| D4-077 | The name is shared again as a new share once the kept files are moved away | Integration | ShareLeaveAndRetireTest |
+| D4-078 | Ending a share is refused while it is being moved | Integration | ShareLeaveAndRetireTest |
+| D4-079 | Ending a share removes its waiting chunks | Integration | ShareLeaveAndRetireTest |
+| D4-080 | Ending an unknown share does nothing | Integration | ShareLeaveAndRetireTest |
+| D4-081 | Unsharing with yes ends the share and keeps the files | Integration | AdminUnshareTest |
+| D4-082 | Unsharing asks first and a yes goes ahead | Integration | AdminUnshareTest |
+| D4-083 | Anything but yes cancels and changes nothing | Integration | AdminUnshareTest |
+| D4-084 | Unsharing an unknown share fails | Integration | AdminUnshareTest |
+| D4-085 | Removing deletes the local copy its state and its registry entry | Integration | FolderRemoveTest |
+| D4-086 | Removing changes nothing on the server or on other devices | Integration | FolderRemoveTest |
+| D4-087 | The question shows the file count and size and the excluded files separately | Integration | FolderRemoveTest |
+| D4-088 | Answering no cancels and deletes nothing | Integration | FolderRemoveTest |
+| D4-089 | An unsent new file refuses the removal | Integration | FolderRemoveTest |
+| D4-090 | An edited synced file counts as unsent | Integration | FolderRemoveTest |
+| D4-091 | A synced file the server no longer holds in that version refuses the removal | Integration | FolderRemoveTest |
+| D4-092 | Force skips the checks shows the unsent count and keeps the unsent file | Integration | FolderRemoveTest |
+| D4-093 | Leaving tells the server and drops the device from the members | Integration | FolderRemoveTest |
+| D4-094 | A device that leaves no longer holds back a deletion note | Integration | FolderRemoveTest |
+| D4-095 | A device that left can join again into an empty folder | Integration | FolderRemoveTest |
+| D4-096 | An unreachable server refuses the removal without force | Integration | FolderRemoveTest |
+| D4-097 | A forced leave with the server unreachable is sent on the next contact | Integration | FolderRemoveTest |
+| D4-098 | Keep files keeps every file and only stops syncing | Integration | FolderRemoveTest |
+| D4-099 | A missing folder only leaves and says so | Integration | FolderRemoveTest |
+| D4-100 | A missing marker only leaves and deletes nothing | Integration | FolderRemoveTest |
+| D4-101 | A marker with another folder id only leaves and deletes nothing | Integration | FolderRemoveTest |
+| D4-102 | An unsynced link is kept and the file it points to is untouched | Integration | FolderRemoveTest |
+| D4-103 | A synced link is removed without following it | Integration | FolderRemoveTest |
+| D4-104 | A folder holding a kept file stays with its parents | Integration | FolderRemoveTest |
+| D4-105 | A file changed just before it is deleted is kept | Integration | FolderRemoveTest |
+| D4-106 | A kept file leaves the share in a partial state that keeps the marker and lists | Integration | FolderRemoveTest |
+| D4-107 | Running it again finishes a partial removal | Integration | FolderRemoveTest |
+| D4-108 | Running it again finishes a removal that was interrupted | Integration | FolderRemoveTest |
+| D4-109 | A folder being removed is not synced | Integration | FolderRemoveTest |
+| D4-110 | The home folder is never deleted | Integration | FolderRemoveTest |
+| D4-111 | A folder holding another share is never deleted | Integration | FolderRemoveTest |
+| D4-112 | A share ended on the server keeps the files whatever was asked | Integration | FolderRemoveTest |
+| D4-113 | Remove with yes deletes the copy and leaves the server alone | Integration | FolderRemoveCommandTest |
+| D4-114 | Remove of an unknown folder fails | Integration | FolderRemoveCommandTest |
+| D4-115 | Keep files keeps the files and says so | Integration | FolderRemoveCommandTest |
+| D4-116 | A partial removal is listed by status and folder list | Integration | FolderRemoveCommandTest |
+| D4-117 | Sync refuses a folder that is being removed | Integration | FolderRemoveCommandTest |
+| D4-118 | Sync after the administrator unshared drops the folder and keeps the files | Integration | FolderRemoveCommandTest |
+| D4-119 | An unshared id cannot be joined again | Integration | FolderRemoveCommandTest |

@@ -13,6 +13,15 @@ public abstract class AdminOperation {
     @Mixin
     StateOptions where;
 
+    /** An operation that asks the person for confirmation before it changes anything. */
+    interface Confirmed {
+        /** True when the person already said yes on the command line. */
+        boolean yes();
+
+        /** What is about to happen, asked as a question. */
+        String question();
+    }
+
     /** @return the exit code */
     abstract int run(ServerServices services, PrintWriter out, PrintWriter err) throws Exception;
 }

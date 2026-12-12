@@ -10,6 +10,7 @@ import ro.deiutzentertainment.nodefilesync.server.ServerFolderPathRules;
 import ro.deiutzentertainment.nodefilesync.server.ServerIndex;
 import ro.deiutzentertainment.nodefilesync.server.ServerState;
 import ro.deiutzentertainment.nodefilesync.server.ShareJoiner;
+import ro.deiutzentertainment.nodefilesync.server.ShareRetirer;
 import ro.deiutzentertainment.nodefilesync.server.ShareWriter;
 import ro.deiutzentertainment.nodefilesync.server.SyncServiceImpl;
 
@@ -26,6 +27,7 @@ public final class ServerServices implements AutoCloseable {
     private final DeviceRegistry registry;
     private final Coordinator coordinator;
     private final FolderMover mover;
+    private final ShareRetirer retirer;
     private final Clock clock;
     private final SyncServiceImpl syncService;
     private final Duration clockWarning;
@@ -34,12 +36,13 @@ public final class ServerServices implements AutoCloseable {
     static final String CLOCK_WARNING_VARIABLE = "NODEFILESYNC_CLOCK_WARNING_MINUTES";
 
     private ServerServices(ServerState state, DeviceRegistry registry, Coordinator coordinator, FolderMover mover,
-                           Clock clock, SyncServiceImpl syncService, Duration clockWarning) {
+                           ShareRetirer retirer, Clock clock, SyncServiceImpl syncService, Duration clockWarning) {
         this.clockWarning = clockWarning;
         this.state = state;
         this.registry = registry;
         this.coordinator = coordinator;
         this.mover = mover;
+        this.retirer = retirer;
         this.clock = clock;
         this.syncService = syncService;
     }
@@ -74,7 +77,8 @@ public final class ServerServices implements AutoCloseable {
                 FreeSpace.DISK);
         SyncServiceImpl sync = new SyncServiceImpl(registry, state, coordinator, new ShareJoiner(state, rules, alerts),
                 store, writer, clockWarning);
-        return new ServerServices(state, registry, coordinator, mover, clock, sync, clockWarning);
+        return new ServerServices(state, registry, coordinator, mover, new ShareRetirer(state, coordinator, store, clock),
+                clock, sync, clockWarning);
     }
 
     /** The sync protocol service devices talk to. */
@@ -96,6 +100,10 @@ public final class ServerServices implements AutoCloseable {
 
     public FolderMover mover() {
         return mover;
+    }
+
+    public ShareRetirer retirer() {
+        return retirer;
     }
 
     /** A device clock offset larger than this, either way, is shown as a warning. */

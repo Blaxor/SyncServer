@@ -82,3 +82,19 @@ message TWaitingReplace {
 message TWaitingReplaces {
   repeated TWaitingReplace files = 1;
 }
+
+// folders/<id>/removal.pb: a folder this device is leaving. Present from the moment the removal starts
+// until it is finished; a removal that kept files stays listed as partial.
+message TFolderRemoval {
+  // The files are kept: the device only stops syncing.
+  bool keep_files = 1;
+  // Some files were kept; running the removal again finishes it.
+  bool partial = 2;
+  repeated string kept_paths = 3;
+}
+
+// pending-leaves.pb: folders this device left while the server could not be reached; the server is told
+// on the next contact.
+message TPendingLeaves {
+  repeated string folder_ids = 1;
+}

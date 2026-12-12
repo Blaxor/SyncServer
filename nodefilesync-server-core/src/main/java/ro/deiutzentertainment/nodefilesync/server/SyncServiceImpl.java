@@ -5,6 +5,7 @@ import io.grpc.ServerServiceDefinition;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
 import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
@@ -25,6 +26,8 @@ import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderSummary;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
@@ -140,6 +143,16 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
             }
         }
         response.onNext(b.build());
+        response.onCompleted();
+    }
+
+    @Override
+    public void leaveFolder(TLeaveFolderRequest request, StreamObserver<TLeaveFolderResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        coordinator.leave(request.getFolderId(), request.getHeader().getDeviceId());
+        response.onNext(TLeaveFolderResponse.getDefaultInstance());
         response.onCompleted();
     }
 
@@ -345,7 +358,10 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         return true;
     }
 
-    private static RuntimeException unknown(String folderId) {
+    private RuntimeException unknown(String folderId) {
+        if (state.isRetired(folderId)) {
+            return Status.FAILED_PRECONDITION.withDescription(ShareRetired.DESCRIPTION).asRuntimeException();
+        }
         return Status.NOT_FOUND.withDescription("the server has no share with id " + folderId).asRuntimeException();
     }
 

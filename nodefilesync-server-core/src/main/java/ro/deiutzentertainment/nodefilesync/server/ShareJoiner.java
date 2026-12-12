@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
+import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 
@@ -42,6 +43,9 @@ public final class ShareJoiner {
         }
         if (state.folder(folderId).isPresent()) {
             return JoinResult.joined(folderId);
+        }
+        if (state.isRetired(folderId)) {
+            return refuse(name, deviceId, ShareRetired.DESCRIPTION);
         }
         List<TServerFolder> existing = state.folders();
         String reason = ShareNameRules.validate(name, existing.stream().map(TServerFolder::getName).toList());

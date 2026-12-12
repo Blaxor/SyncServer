@@ -4,6 +4,7 @@ import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
 import ro.deiutzentertainment.nodefilesync.core.device.ClockOffset;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
@@ -37,6 +38,11 @@ public final class SyncRunner {
         int exit = 0;
         try {
             FolderSync sync = new FolderSync(channel, credentials, stateRoot);
+            try {
+                PendingLeaves.flush(stateRoot, sync);
+            } catch (IOException e) {
+                err.println("could not tell the server about folders this device left: " + e.getMessage());
+            }
             for (FolderRecord folder : folders) {
                 if (!syncOne(sync, folder, credentials.getServerAddress(), out, err)) {
                     exit = 1;
@@ -129,6 +135,15 @@ public final class SyncRunner {
             if (o.serverCopyIncomplete()) {
                 out.println(name + ": the server has not written every file yet; sync again later");
             }
+            return true;
+        } catch (FolderSync.ShareEndedException e) {
+            try {
+                FolderLeave.dropLocal(folder, FolderRegistryLocator.open(), ClientStateRoot.get());
+            } catch (IOException io) {
+                err.println(name + ": could not finish leaving the ended share: " + io.getMessage());
+                return false;
+            }
+            out.println(name + ": " + e.getMessage() + " (files at " + folder.localPath() + ")");
             return true;
         } catch (FolderSync.SyncException e) {
             err.println(name + ": " + e.getMessage());

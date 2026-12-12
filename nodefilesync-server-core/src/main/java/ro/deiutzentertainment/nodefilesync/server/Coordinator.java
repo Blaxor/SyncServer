@@ -297,6 +297,38 @@ public final class Coordinator {
         }
     }
 
+    /**
+     * Drops the device from the share's members, so deletion notes no longer wait for it and the notes it
+     * was holding back are released. Nothing happens for a share that is unknown or ended.
+     */
+    public void leave(String folderId, String deviceId) {
+        if (state.folder(folderId).isEmpty()) {
+            return;
+        }
+        synchronized (lock(folderId)) {
+            TFolderDevices.Builder b = TFolderDevices.newBuilder();
+            for (TDeviceApplied d : state.devices(folderId).getDevicesList()) {
+                if (!d.getDeviceId().equals(deviceId)) {
+                    b.addDevices(d);
+                }
+            }
+            state.putDevices(folderId, b.build());
+            alertedLagging.remove(folderId + "/" + deviceId);
+            pruneNotes(folderId);
+        }
+    }
+
+    /** Ends the share. False, with nothing changed, while the share is being moved. */
+    public boolean retire(String folderId, long nowMillis) {
+        synchronized (lock(folderId)) {
+            if (moving.contains(folderId)) {
+                return false;
+            }
+            state.retire(folderId, nowMillis);
+            return true;
+        }
+    }
+
     /** Marks the share as moving so pushes get retry-later. False if a move already runs. */
     public boolean beginMove(String folderId) {
         synchronized (lock(folderId)) {

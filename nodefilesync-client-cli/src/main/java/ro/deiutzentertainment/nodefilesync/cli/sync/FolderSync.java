@@ -7,6 +7,7 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import ro.deiutzentertainment.nodefilesync.cli.ClientClock;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
 import ro.deiutzentertainment.nodefilesync.core.apply.AssembledFileHashMismatchException;
 import ro.deiutzentertainment.nodefilesync.core.apply.ChunkHashMismatchException;
 import ro.deiutzentertainment.nodefilesync.core.apply.FileAssembler;
@@ -43,6 +44,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
+import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
@@ -163,9 +165,17 @@ public final class FolderSync {
     }
 
     /** A sync that could not finish; the message is meant for the person running it. */
-    public static final class SyncException extends Exception {
+    public static class SyncException extends Exception {
         public SyncException(String message) {
             super(message);
+        }
+    }
+
+    /** The server ended the share; this device keeps its files and stops syncing the folder. */
+    public static final class ShareEndedException extends SyncException {
+        public ShareEndedException(String folderName) {
+            super("the server ended the share '" + folderName + "' for every device; this device stops syncing it"
+                    + " and keeps its files");
         }
     }
 
@@ -226,6 +236,10 @@ public final class FolderSync {
     }
 
     public Outcome sync(FolderRecord folder, Progress progress) throws SyncException, IOException {
+        if (FolderRemovalState.read(state.root(), folder.id()).isPresent()) {
+            throw new SyncException("'" + folder.name() + "' is being removed from this device; run"
+                    + " 'nodefilesync folder remove " + folder.name() + "' again to finish");
+        }
         try (StateLock ignored = StateLock.acquire(state.folderDir(folder.id()), Duration.ZERO)) {
             Tally tally = new Tally();
             for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; ) {
@@ -242,7 +256,22 @@ public final class FolderSync {
             throw new SyncException("the server kept changing while '" + folder.name() + "' was synced; sync again");
         } catch (LockTimeoutException e) {
             throw new SyncException("a sync of '" + folder.name() + "' is already running");
+        } catch (StatusRuntimeException e) {
+            if (isRetired(e)) {
+                throw new ShareEndedException(folder.name());
+            }
+            throw e;
         }
+    }
+
+    /** Tells the server this device no longer holds the folder; the server stops counting it as a member. */
+    public void leave(String folderId) {
+        stub().leaveFolder(TLeaveFolderRequest.newBuilder().setHeader(header()).setFolderId(folderId).build());
+    }
+
+    private static boolean isRetired(StatusRuntimeException e) {
+        return e.getStatus().getCode() == Status.Code.FAILED_PRECONDITION
+                && ShareRetired.DESCRIPTION.equals(e.getStatus().getDescription());
     }
 
     /**
@@ -255,6 +284,9 @@ public final class FolderSync {
             return stub().getManifest(TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folderId)
                     .build());
         } catch (StatusRuntimeException e) {
+            if (isRetired(e)) {
+                throw new ShareEndedException(folderId);
+            }
             if (e.getStatus().getCode() == Status.Code.NOT_FOUND) {
                 throw new SyncException("the server has no shared folder with id " + folderId);
             }
@@ -526,7 +558,7 @@ public final class FolderSync {
     }
 
     /** True when the path still holds the scanned version: same size and time for a file, same target for a link. */
-    private static boolean isUnchanged(Path target, TFileMetadata wanted, TFileMetadata scanned) throws IOException {
+    static boolean isUnchanged(Path target, TFileMetadata wanted, TFileMetadata scanned) throws IOException {
         if (wanted.getEntryType() == EEntryType.E_ENTRY_TYPE_SYMLINK) {
             return Files.isSymbolicLink(target)
                     && Files.readSymbolicLink(target).toString().equals(wanted.getSymlinkTarget());

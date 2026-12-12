@@ -51,6 +51,8 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `folder remove <name>` | this device leaves; **deletes its copy**, excluded files included, when folder and marker are present, otherwise only leaves; asks first; changed files are kept and listed, rerun to finish |
 | `... --keep-files` / `--yes` / `--force` | keeps files / no question / works with the server unreachable (skips the "all changes sent" and "server has every file" checks), may lose unsent changes |
 
+`folder remove` marks the folder `removing` and `folder list` shows that state (`partial` when files were kept). `sync <name>` refuses a folder in that state; `status` lists the kept files, and rerunning `folder remove <name>` finishes the work, also after an interruption. A leave that could not reach the server is sent on the next `sync`. `admin folder unshare <name>` asks first; `--yes` skips the question and is required when the admin command is forwarded to a running server.
+
 ## access (trusted devices and server; `request` for others)
 
 | Command | What it does |

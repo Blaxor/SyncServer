@@ -86,3 +86,15 @@ message TEnrollmentToken {
 message TEnrollmentTokens {
   repeated TEnrollmentToken tokens = 1;
 }
+
+// retired-folders.pb: ids of shares that were ended with unshare. An id is never used again and never
+// reads as an empty share.
+message TRetiredFolder {
+  string folder_id = 1;
+  string name = 2;
+  int64 retired_millis = 3;
+}
+
+message TRetiredFolders {
+  repeated TRetiredFolder folders = 1;
+}

@@ -18,6 +18,7 @@ import ro.deiutzentertainment.nodefilesync.server.ServerFolderPathRules;
 import ro.deiutzentertainment.nodefilesync.server.ServerIndex;
 import ro.deiutzentertainment.nodefilesync.server.ServerState;
 import ro.deiutzentertainment.nodefilesync.server.ShareJoiner;
+import ro.deiutzentertainment.nodefilesync.server.ShareRetirer;
 import ro.deiutzentertainment.nodefilesync.server.ShareWriter;
 import ro.deiutzentertainment.nodefilesync.server.SyncServiceImpl;
 
@@ -37,6 +38,8 @@ public final class TestSyncServer implements AutoCloseable {
     public final ChunkStore store;
     public final AtomicLong freeBytes = new AtomicLong(Long.MAX_VALUE);
     private final DeviceRegistry registry;
+    private final ServerState state;
+    private final Coordinator coordinator;
     private final Server server;
 
     public TestSyncServer(Path dir) throws IOException {
@@ -48,17 +51,31 @@ public final class TestSyncServer implements AutoCloseable {
         files = Files.createDirectories(dir.resolve("files"));
         Path stateDir = dir.resolve("state");
         registry = new DeviceRegistry(dir.resolve("registry"), serverClock);
-        ServerState state = new ServerState(stateDir);
+        state = new ServerState(stateDir);
         ServerFolderPathRules rules = new ServerFolderPathRules(files, stateDir, Set.of());
         AlertLog alerts = new AlertLog();
         FreeSpace space = path -> freeBytes.get();
         store = new ChunkStore(rules, space);
-        Coordinator coordinator = new Coordinator(state);
+        coordinator = new Coordinator(state);
         ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts, space);
         SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
                 new ShareJoiner(state, rules, alerts), store, writer);
         server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
                 .addService(SyncServiceImpl.withAuthentication(service, registry)).build().start();
+    }
+
+    /** Ends the share for every device, as the administrator does; false if there is no such share. */
+    public boolean unshare(String folderId) {
+        return new ShareRetirer(state, coordinator, store, Clock.systemUTC()).retire(folderId);
+    }
+
+    /** What the server holds of a share's manifest. */
+    public ServerState state() {
+        return state;
+    }
+
+    public Coordinator coordinator() {
+        return coordinator;
     }
 
     public String address() {
