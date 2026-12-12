@@ -15,6 +15,8 @@ import ro.deiutzentertainment.nodefilesync.server.SyncServiceImpl;
 
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
 
 /** The server's state objects, opened on one state folder and files root. */
@@ -26,9 +28,14 @@ public final class ServerServices implements AutoCloseable {
     private final FolderMover mover;
     private final Clock clock;
     private final SyncServiceImpl syncService;
+    private final Duration clockWarning;
+
+    /** The environment setting holding the device clock offset, in whole minutes, that raises a warning. */
+    static final String CLOCK_WARNING_VARIABLE = "NODEFILESYNC_CLOCK_WARNING_MINUTES";
 
     private ServerServices(ServerState state, DeviceRegistry registry, Coordinator coordinator, FolderMover mover,
-                           Clock clock, SyncServiceImpl syncService) {
+                           Clock clock, SyncServiceImpl syncService, Duration clockWarning) {
+        this.clockWarning = clockWarning;
         this.state = state;
         this.registry = registry;
         this.coordinator = coordinator;
@@ -37,7 +44,25 @@ public final class ServerServices implements AutoCloseable {
         this.syncService = syncService;
     }
 
+    /** The clock warning limit set in the environment, 5 minutes when unset. */
+    static Duration clockWarning(Map<String, String> environment) {
+        String value = environment.get(CLOCK_WARNING_VARIABLE);
+        if (value == null || value.isBlank()) {
+            return SyncServiceImpl.DEFAULT_CLOCK_WARNING;
+        }
+        try {
+            long minutes = Long.parseLong(value.trim());
+            if (minutes >= 0) {
+                return Duration.ofMinutes(minutes);
+            }
+        } catch (NumberFormatException e) {
+            // reported below
+        }
+        throw new IllegalArgumentException(CLOCK_WARNING_VARIABLE + " must be a whole number of minutes, not " + value);
+    }
+
     public static ServerServices open(Path stateDir, Path filesDir, Clock clock) {
+        Duration clockWarning = clockWarning(System.getenv());
         ServerState state = new ServerState(stateDir);
         Coordinator coordinator = new Coordinator(state);
         ServerFolderPathRules rules = new ServerFolderPathRules(filesDir, stateDir, Set.of());
@@ -48,8 +73,8 @@ public final class ServerServices implements AutoCloseable {
         ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts,
                 FreeSpace.DISK);
         SyncServiceImpl sync = new SyncServiceImpl(registry, state, coordinator, new ShareJoiner(state, rules, alerts),
-                store, writer);
-        return new ServerServices(state, registry, coordinator, mover, clock, sync);
+                store, writer, clockWarning);
+        return new ServerServices(state, registry, coordinator, mover, clock, sync, clockWarning);
     }
 
     /** The sync protocol service devices talk to. */
@@ -71,6 +96,11 @@ public final class ServerServices implements AutoCloseable {
 
     public FolderMover mover() {
         return mover;
+    }
+
+    /** A device clock offset larger than this, either way, is shown as a warning. */
+    public Duration clockWarning() {
+        return clockWarning;
     }
 
     public Clock clock() {

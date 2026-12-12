@@ -15,6 +15,22 @@ final class FolderExcludeSupport {
     private FolderExcludeSupport() {
     }
 
+    /** The patterns from repeated options plus those in a file (one per line, blanks skipped), normalised. */
+    static List<String> collect(List<String> patterns, java.nio.file.Path file) throws java.io.IOException {
+        List<String> normalized = new ArrayList<>();
+        for (String raw : patterns) {
+            normalized.add(ExcludePatternNormalizer.normalize(raw));
+        }
+        if (file != null) {
+            for (String line : java.nio.file.Files.readAllLines(file)) {
+                if (!line.isBlank()) {
+                    normalized.add(ExcludePatternNormalizer.normalize(line));
+                }
+            }
+        }
+        return normalized;
+    }
+
     static int add(String folderName, String rawPattern) {
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> found = FolderLookup.byName(registry, folderName);

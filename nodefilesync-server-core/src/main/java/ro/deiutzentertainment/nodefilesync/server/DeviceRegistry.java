@@ -172,7 +172,15 @@ public final class DeviceRegistry {
     }
 
     /** Checks a call's credentials and, if they are valid, records the server's clock as last seen. */
-    public synchronized AuthResult authenticate(String deviceId, String secret) {
+    public AuthResult authenticate(String deviceId, String secret) {
+        return authenticate(deviceId, secret, 0);
+    }
+
+    /**
+     * Same as {@link #authenticate(String, String)}, and also records the device's clock offset
+     * (its time minus the server's) when the call carries the device's time (above zero).
+     */
+    public synchronized AuthResult authenticate(String deviceId, String secret, long deviceTimeMillis) {
         if (deviceId == null || deviceId.isEmpty() || secret == null || secret.isEmpty()) {
             return new AuthResult(AuthOutcome.UNKNOWN, null);
         }
@@ -183,7 +191,11 @@ public final class DeviceRegistry {
                 return new AuthResult(AuthOutcome.UNKNOWN, null);
             }
             long now = clock.millis();
-            devices.put(deviceId, device.toBuilder().setLastSeenMillis(now).build());
+            TEnrolledDevice.Builder seen = device.toBuilder().setLastSeenMillis(now);
+            if (deviceTimeMillis > 0) {
+                seen.setClockOffsetMillis(deviceTimeMillis - now);
+            }
+            devices.put(deviceId, seen.build());
             if (now - lastSeenWritten.getOrDefault(deviceId, 0L) >= LAST_SEEN_WRITE_INTERVAL_MILLIS) {
                 lastSeenWritten.put(deviceId, now);
                 writeDevices();

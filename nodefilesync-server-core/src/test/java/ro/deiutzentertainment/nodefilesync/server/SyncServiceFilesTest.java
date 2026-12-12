@@ -18,6 +18,9 @@ import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
@@ -73,13 +76,13 @@ class SyncServiceFilesTest {
     private SyncServiceGrpc.SyncServiceBlockingStub stub;
     private SyncServiceGrpc.SyncServiceStub async;
     private TRequestHeader header;
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-12-01T10:00:00Z"));
 
     @BeforeEach
     void setUp() throws Exception {
         device = Files.createDirectories(tmp.resolve("device"));
         files = Files.createDirectories(tmp.resolve("files"));
-        DeviceRegistry registry = new DeviceRegistry(tmp.resolve("registry"),
-                new MutableClock(Instant.parse("2026-12-01T10:00:00Z")));
+        DeviceRegistry registry = new DeviceRegistry(tmp.resolve("registry"), clock);
         state = new ServerState(tmp.resolve("state"));
         ServerFolderPathRules rules = new ServerFolderPathRules(files, tmp.resolve("state"), Set.of());
         AlertLog alerts = new AlertLog();
@@ -340,5 +343,105 @@ class SyncServiceFilesTest {
         TMetadata m = scan().manifest();
         StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> push(0, m));
         assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
+    }
+
+    /** The chunk as the server sends it back, decompressed, after joining every part. */
+    private byte[] download(String chunkId) throws Exception {
+        java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+        var parts = stub.downloadChunk(TDownloadChunkRequest.newBuilder().setHeader(header).setFolderId(FOLDER_ID)
+                .setChunkId(chunkId).build());
+        while (parts.hasNext()) {
+            TDownloadChunkResponse part = parts.next();
+            data.writeBytes(part.getData().toByteArray());
+        }
+        return TransitCodec.decompress(data.toByteArray(), 16 * 1024 * 1024);
+    }
+
+    private Scan pushAll() throws Exception {
+        Scan s = scan();
+        for (Map.Entry<String, byte[]> c : s.chunks().entrySet()) {
+            upload(c.getKey(), c.getValue());
+        }
+        assertTrue(push(manifest().getVersion(), s.manifest()).getAccepted());
+        return s;
+    }
+
+    @Test
+    void downloadServesAChunkFromTheShareFilesOnceTheyAreWritten() throws Exception {
+        createFolder("Saves");
+        Files.write(device.resolve("a.dat"), random(400_000, 11));
+        Scan s = pushAll();
+
+        for (Map.Entry<String, byte[]> c : s.chunks().entrySet()) {
+            assertFalse(store.has(FOLDER_ID, c.getKey()), "the store keeps no chunk once the file is written");
+            assertArrayEquals(c.getValue(), download(c.getKey()));
+        }
+    }
+
+    @Test
+    void downloadServesAChunkStillWaitingInTheStore() throws Exception {
+        createFolder("Saves");
+        byte[] raw = random(30_000, 12);
+        String id = ChunkStore.sha256Hex(raw);
+        upload(id, raw);
+
+        assertArrayEquals(raw, download(id));
+    }
+
+    @Test
+    void downloadOfAChunkTheServerDoesNotHoldIsNotFound() throws Exception {
+        createFolder("Saves");
+        String id = ChunkStore.sha256Hex(random(10, 13));
+
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> download(id));
+        assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
+    }
+
+    @Test
+    void downloadOfAChunkWhoseServerFileWasEditedIsNotFound() throws Exception {
+        createFolder("Saves");
+        Files.write(device.resolve("a.dat"), random(50_000, 14));
+        Scan s = pushAll();
+        Files.write(files.resolve("Saves/a.dat"), random(50_000, 15));
+
+        String id = s.chunks().keySet().iterator().next();
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> download(id));
+        assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
+    }
+
+    @Test
+    void downloadFromAnUnknownShareIsNotFound() {
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class,
+                () -> download(ChunkStore.sha256Hex(random(10, 16))));
+        assertEquals(Status.Code.NOT_FOUND, e.getStatus().getCode());
+    }
+
+    @Test
+    void manifestTellsTheDeviceItsClockOffsetAndTheWarningLimit() {
+        createFolder("Saves");
+        header = header.toBuilder().setDeviceTimeMillis(clock.millis() + 420_000).build();
+
+        TGetManifestResponse r = stub.getManifest(TGetManifestRequest.newBuilder().setHeader(header)
+                .setFolderId(FOLDER_ID).build());
+
+        assertEquals(420_000, r.getClockOffsetMillis());
+        assertEquals(Duration.ofMinutes(5).toMillis(), r.getClockWarningMillis());
+    }
+
+    @Test
+    void listTellsEachShareSizeAndTheClockOffset() throws Exception {
+        createFolder("project/a");
+        Files.write(device.resolve("a.dat"), random(1_000, 20));
+        Files.write(device.resolve("b.dat"), random(2_000, 21));
+        pushAll();
+        header = header.toBuilder().setDeviceTimeMillis(clock.millis() - 90_000).build();
+
+        var r = stub.listFolders(TListFoldersRequest.newBuilder().setHeader(header).build());
+
+        assertEquals(1, r.getFoldersCount());
+        assertEquals("project/a", r.getFolders(0).getName());
+        assertEquals(3_000, r.getFolders(0).getSizeBytes());
+        assertEquals(-90_000, r.getClockOffsetMillis());
+        assertEquals(Duration.ofMinutes(5).toMillis(), r.getClockWarningMillis());
     }
 }

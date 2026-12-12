@@ -88,6 +88,32 @@ class AdminCommandsTest {
     }
 
     @Test
+    void deviceListShowsEachClockOffsetAndFlagsOneBeyondTheLimit() throws Exception {
+        DeviceRegistry registry = new DeviceRegistry(state, Clock.systemUTC());
+        DeviceRegistry.Enrollment fast = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "Fast");
+        DeviceRegistry.Enrollment fine = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "Fine");
+        registry.authenticate(fast.deviceId(), fast.secret(), System.currentTimeMillis() + 600_000);
+        registry.authenticate(fine.deviceId(), fine.secret(), System.currentTimeMillis() + 60_000);
+        registry.flush();
+
+        String out = admin(state, files, "admin", "device", "list").stdout();
+
+        String fastLine = out.lines().filter(l -> l.startsWith("Fast")).findFirst().orElseThrow();
+        String fineLine = out.lines().filter(l -> l.startsWith("Fine")).findFirst().orElseThrow();
+        assertTrue(fastLine.contains("ahead of the server") && fastLine.contains("clock warning"), fastLine);
+        assertTrue(fineLine.contains("ahead of the server") && !fineLine.contains("clock warning"), fineLine);
+    }
+
+    @Test
+    void clockWarningLimitComesFromTheEnvironmentWithFiveMinutesByDefault() {
+        assertEquals(Duration.ofMinutes(5), ServerServices.clockWarning(java.util.Map.of()));
+        assertEquals(Duration.ofMinutes(12),
+                ServerServices.clockWarning(java.util.Map.of("NODEFILESYNC_CLOCK_WARNING_MINUTES", "12")));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> ServerServices.clockWarning(java.util.Map.of("NODEFILESYNC_CLOCK_WARNING_MINUTES", "-1")));
+    }
+
+    @Test
     void removingAnUnknownDeviceFails() {
         AdminTestSupport.Result r = admin(state, files, "admin", "device", "remove", "Ghost");
         assertEquals(1, r.exitCode());

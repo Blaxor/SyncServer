@@ -5,6 +5,7 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
+import ro.deiutzentertainment.nodefilesync.core.device.ClockOffset;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
@@ -31,7 +32,7 @@ public final class SyncRunner {
     /** Syncs each folder in turn; returns 0 when all of them finished, 1 otherwise. */
     public static int run(TDeviceCredentials credentials, List<FolderRecord> folders, PrintStream out, PrintStream err) {
         Path stateRoot = ClientStateRoot.get();
-        ManagedChannel channel = NettyChannelBuilder.forTarget(credentials.getServerAddress()).usePlaintext().build();
+        ManagedChannel channel = open(credentials);
         int exit = 0;
         try {
             FolderSync sync = new FolderSync(channel, credentials, stateRoot);
@@ -41,14 +42,23 @@ public final class SyncRunner {
                 }
             }
         } finally {
-            channel.shutdownNow();
-            try {
-                channel.awaitTermination(5, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            close(channel);
         }
         return exit;
+    }
+
+    /** A plain connection to the server this device is enrolled with. */
+    public static ManagedChannel open(TDeviceCredentials credentials) {
+        return NettyChannelBuilder.forTarget(credentials.getServerAddress()).usePlaintext().build();
+    }
+
+    public static void close(ManagedChannel channel) {
+        channel.shutdownNow();
+        try {
+            channel.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static boolean syncOne(FolderSync sync, FolderRecord folder, String address, PrintStream out,
@@ -63,9 +73,12 @@ public final class SyncRunner {
                     out.println(name + ": " + tenth * 10 + "% (" + size(done) + " of " + size(total) + ")");
                 }
             });
-            if (o.entriesSent() == 0 && o.refusedByServer().isEmpty()) {
+            if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.refusedByServer().isEmpty()) {
                 out.println(name + ": up to date (server version " + o.version() + ")");
             } else {
+                if (o.entriesReceived() > 0) {
+                    out.println(name + ": received " + o.entriesReceived() + " entries");
+                }
                 out.println(name + ": sent " + o.entriesSent() + " entries, server version " + o.version());
             }
             for (RefusedEntry r : o.refusedHere()) {
@@ -73,6 +86,22 @@ public final class SyncRunner {
             }
             for (RefusedEntry r : o.refusedByServer()) {
                 out.println(name + ": refused by the server: " + r.relativePath() + " (" + r.reason() + ")");
+            }
+            for (RefusedEntry r : o.notTaken()) {
+                out.println(name + ": not taken: " + r.relativePath() + " (" + r.reason() + ")");
+            }
+            for (String p : o.notReady()) {
+                out.println(name + ": not ready: " + p + " (locked or still changing; tried again next sync)");
+            }
+            for (String p : o.waiting()) {
+                out.println(name + ": waiting: " + p + " (the file is open; replaced on a later sync)");
+            }
+            if (o.pausedForSpace()) {
+                out.println(name + ": paused: not enough free space to download; free space, then sync again");
+            }
+            if (o.clockWarning()) {
+                out.println(name + ": warning: this device's clock is " + ClockOffset.describe(o.clockOffsetMillis())
+                        + "; set the clock right so the newest change wins");
             }
             if (o.serverCopyIncomplete()) {
                 out.println(name + ": the server has not written every file yet; sync again later");
@@ -88,7 +117,8 @@ public final class SyncRunner {
         return false;
     }
 
-    private static String describe(StatusRuntimeException e, String address) {
+    /** A server error in plain words. */
+    public static String describe(StatusRuntimeException e, String address) {
         String detail = e.getStatus().getDescription() == null ? "" : e.getStatus().getDescription();
         return switch (e.getStatus().getCode()) {
             case UNAVAILABLE, DEADLINE_EXCEEDED -> "cannot reach the server at " + address
@@ -101,7 +131,7 @@ public final class SyncRunner {
     }
 
     /** A byte count as B, KiB, MiB or GiB with one decimal. */
-    static String size(long bytes) {
+    public static String size(long bytes) {
         if (bytes < 1024) {
             return bytes + " B";
         }

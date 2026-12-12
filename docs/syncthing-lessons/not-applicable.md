@@ -74,6 +74,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#994](https://github.com/syncthing/syncthing/issues/994) | Staggered file versioning - files missing in .stversions | closed | versioning and history not in v1 scope |
 | [#996](https://github.com/syncthing/syncthing/issues/996) | Empty ignore patterns on startup | closed | Syncthing REST API |
 | [#1008](https://github.com/syncthing/syncthing/issues/1008) | gui: CSRF cookie expiring can cause UI to remain out of sync but look "live" | closed | GUI status and CSRF cookies |
+| [#1016](https://github.com/syncthing/syncthing/issues/1016) | v0.10.7: WinXP x86 panic: Failed to find CreateSymbolicLinkW procedure in kernel32.dll | closed | Windows symlink privilege; Windows behaviour is a manual check |
 | [#1023](https://github.com/syncthing/syncthing/issues/1023) | Versioner doesn't like files with ~ in them | closed | versioner filename parsing |
 | [#1025](https://github.com/syncthing/syncthing/issues/1025) | Panic detected | closed | panic report with no repro detail |
 | [#1035](https://github.com/syncthing/syncthing/issues/1035) | WebGUI port stops listening | closed | web GUI port; no GUI in NodeFileSync |
@@ -356,6 +357,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#4947](https://github.com/syncthing/syncthing/issues/4947) | Recent Changes shows empty folder label | closed | Web UI recent changes label; no web UI. |
 | [#5012](https://github.com/syncthing/syncthing/issues/5012) | Cannot add new devices | closed | Web UI device dialog; no web UI. |
 | [#5017](https://github.com/syncthing/syncthing/issues/5017) | "kiB" should be "KiB" | closed | Web UI unit label; no web UI. |
+| [#5028](https://github.com/syncthing/syncthing/issues/5028) | RestartFolder deadlock | closed | no long-running folder restart: a sync is one command |
 | [#5038](https://github.com/syncthing/syncthing/issues/5038) | Repeating INFO: UPnP parse: unrecognized UPnP device of type upnp:rootdevice | closed | UPnP; not in NodeFileSync. |
 | [#5073](https://github.com/syncthing/syncthing/issues/5073) | lib/logger: tests fail due to compilation error with go 1.11 | closed | Go vet print-format build error; Go only. |
 | [#5078](https://github.com/syncthing/syncthing/issues/5078) | panic: nil pointer dereference when unpausing folders | closed | Folder pause/resume not in NodeFileSync. |
@@ -552,6 +554,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#7090](https://github.com/syncthing/syncthing/issues/7090) | panics in failure reporting | closed | failure reporting service, no NodeFileSync equivalent |
 | [#7103](https://github.com/syncthing/syncthing/issues/7103) | Compile error | closed | build error from dependency download |
 | [#7113](https://github.com/syncthing/syncthing/issues/7113) | JS error when accepting new device | closed | web GUI device acceptance |
+| [#7122](https://github.com/syncthing/syncthing/issues/7122) | Sometimes indexes for some folders aren't sent after starting Syncthing | closed | no cluster config exchange: the client asks the server for the manifest |
 | [#7124](https://github.com/syncthing/syncthing/issues/7124) | . | closed | report has no content |
 | [#7137](https://github.com/syncthing/syncthing/issues/7137) | [Untrusted] Remove Unexpected Items leaves things behind | closed | encrypted untrusted device feature |
 | [#7138](https://github.com/syncthing/syncthing/issues/7138) | Wrong theme on selection | closed | GUI theme |
@@ -629,6 +632,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#7583](https://github.com/syncthing/syncthing/issues/7583) | WebUI: Editing a folder after editing folder defaults broken. | closed | GUI only |
 | [#7584](https://github.com/syncthing/syncthing/issues/7584) | Folder label missing from folder path when adding new folders | closed | GUI only |
 | [#7587](https://github.com/syncthing/syncthing/issues/7587) | Cannot read property 'split' of undefined when sharing new folders | closed | GUI only |
+| [#7589](https://github.com/syncthing/syncthing/issues/7589) | Need accounting is failing | closed | no pending-work counters |
 | [#7592](https://github.com/syncthing/syncthing/issues/7592) | Web UI doesn't handle long machine names well | closed | GUI only |
 | [#7593](https://github.com/syncthing/syncthing/issues/7593) | ChaCha priority detection logic broken | closed | TLS detail of Syncthing protocol |
 | [#7628](https://github.com/syncthing/syncthing/issues/7628) | upgrade with apt fails in post-inst script | closed | Packaging |
@@ -793,6 +797,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#8400](https://github.com/syncthing/syncthing/issues/8400) | Folder names invisible in edit device window | closed | GUI dialog |
 | [#8403](https://github.com/syncthing/syncthing/issues/8403) | files synchronized from other devices have turned into hidden files.... | closed | SMB hidden attribute, platform-specific |
 | [#8410](https://github.com/syncthing/syncthing/issues/8410) | Tray: Open Folder: Unable to select folder when shown on left side of tray | closed | Windows tray UI |
+| [#8411](https://github.com/syncthing/syncthing/issues/8411) | Synchronized Symbolic Links do not Update Time Information | open | links carry no modification time in v1 (design) |
 | [#8425](https://github.com/syncthing/syncthing/issues/8425) | https://discovery-v6.syncthing.net/v2/ has a self-signed (untrusted) SSL cert | closed | Global discovery server |
 | [#8429](https://github.com/syncthing/syncthing/issues/8429) | Syncthing Android shows that the device is updated while it is still syncing | closed | Android GUI |
 | [#8437](https://github.com/syncthing/syncthing/issues/8437) | Ram usage sudden spike (from ~200MB to 1000+) | closed | Rechecked: Manifest is built whole in memory by design |
@@ -821,6 +826,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#8589](https://github.com/syncthing/syncthing/issues/8589) | gui: "TypeError: Cannot read properties of undefined (reading 'label')" when trying to accept multiple shared folders using the Web GUI | closed | web GUI multi-select share dialog; no web UI |
 | [#8592](https://github.com/syncthing/syncthing/issues/8592) | Newly added "connection type" icon and text in device info is slightly misaligned | closed | GUI icon alignment |
 | [#8594](https://github.com/syncthing/syncthing/issues/8594) | Extended attributes are only synced one way | closed | extended attributes sync; not in NodeFileSync scope |
+| [#8605](https://github.com/syncthing/syncthing/issues/8605) | Do not slow down syncing when using "newest first" | closed | no newest-first ordering of transfers |
 | [#8608](https://github.com/syncthing/syncthing/issues/8608) | syncting sync ownership simply don't work (for newly added foledrs) | closed | file ownership sync; out of scope |
 | [#8611](https://github.com/syncthing/syncthing/issues/8611) | Behaviour when enabling sync-ownership or sync-extended-attributes on existing folders | open | ownership sync; out of scope |
 | [#8617](https://github.com/syncthing/syncthing/issues/8617) | $FOLDER_PASSWORD is not read; consider adding a password prompt for folder decryption | closed | untrusted encrypted device password; not in NodeFileSync |
@@ -991,6 +997,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#9668](https://github.com/syncthing/syncthing/issues/9668) | The Web UI defaults to Filipino on Finnish browsers. | closed | Web UI locale mapping; NodeFileSync has no web UI. |
 | [#9670](https://github.com/syncthing/syncthing/issues/9670) | lib/api: /svc/lang disregards the passed quality values | closed | Web UI Accept-Language handling; not applicable. |
 | [#9678](https://github.com/syncthing/syncthing/issues/9678) | Immediate crash after auto-upgrade to v1.27.11 on OpenBSD 7.5 | closed | OpenBSD Go binary linkage; NodeFileSync is Java. |
+| [#9684](https://github.com/syncthing/syncthing/issues/9684) | Syncthing never sync if folder settings is only upload on master and only download on client | closed | no chained send-only and receive-only folders |
 | [#9709](https://github.com/syncthing/syncthing/issues/9709) | Syncthing does not perform UPnP/NAT-PMP redirection for UDP when QUIC is enabled | closed | UPnP/QUIC; NodeFileSync has neither. |
 | [#9719](https://github.com/syncthing/syncthing/issues/9719) | Unable to establish/maintain multiple connections due to connection priority error | closed | Syncthing connection pool priorities; NodeFileSync uses one gRPC link. |
 | [#9727](https://github.com/syncthing/syncthing/issues/9727) | Wrong documentation: receive-only is now receiveonly | closed | Syncthing documentation wording; not applicable. |
@@ -1044,6 +1051,7 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#9983](https://github.com/syncthing/syncthing/issues/9983) | [bug] gpg: invalid radix64 character 2D skipped \| invalid packet (ctb=10) \| no valid OpenPGP data found | closed | GPG signature verification |
 | [#9986](https://github.com/syncthing/syncthing/issues/9986) | Untrusted machine errors…UI? maybe, partially. | closed | Untrusted encrypted device, not in NodeFileSync |
 | [#9990](https://github.com/syncthing/syncthing/issues/9990) | Tildes break directory autocomplete | closed | GUI folder path autocomplete |
+| [#9994](https://github.com/syncthing/syncthing/issues/9994) | Permission of the root of a folder are not propagated on a change, nor set on initial Sharing. | closed | directory modes are not synced in v1; only the executable bit is recorded |
 | [#10008](https://github.com/syncthing/syncthing/issues/10008) | Unresolvable stun.syncthing.net domain is still used by default | closed | STUN server, not in NodeFileSync |
 | [#10026](https://github.com/syncthing/syncthing/issues/10026) | "syncthing.exe: error: unknown flag -n" after upgrading to latest v2.0.0-beta.3 | closed | Syncthing CLI flag on auto-upgrade |
 | [#10046](https://github.com/syncthing/syncthing/issues/10046) | Speed limit not enforced | closed | Bandwidth limits not in NodeFileSync plan |
@@ -1213,4 +1221,5 @@ NodeFileSync has no equivalent feature (web UI, Android, relays, discovery, vers
 | [#10943](https://github.com/syncthing/syncthing/issues/10943) | /rest/db/file availability lists a peer that is ignoring the file | closed | Syncthing availability REST API |
 | [#10952](https://github.com/syncthing/syncthing/issues/10952) | strelaysrv: second join of a session is refused with "already connected" although the session is not full | open | Relay server |
 | [#10967](https://github.com/syncthing/syncthing/issues/10967) | Unexpected database migration after upgrade to Syncthing 2.1.6 | open | Syncthing database migration |
+| [#10971](https://github.com/syncthing/syncthing/issues/10971) | Directory ACL permissions repeatedly become invalid during synchronization on fnOS | open | directory ACLs are not synced |
 | [#10972](https://github.com/syncthing/syncthing/issues/10972) | Can't set long password for GUI authentication | closed | GUI password length |

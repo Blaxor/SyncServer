@@ -4,7 +4,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
-import ro.deiutzentertainment.nodefilesync.core.folder.ExcludePatternNormalizer;
+import ro.deiutzentertainment.nodefilesync.core.folder.FolderNameRules;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderPathConflictException;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
@@ -12,7 +12,6 @@ import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +29,7 @@ public final class FolderAddCommand implements Callable<Integer> {
     @Parameters(index = "0", description = "Local path of the folder to share.")
     Path path;
 
-    @Option(names = "--name", required = true, description = "Display name for the folder, unique ignoring case.")
+    @Option(names = "--name", required = true, description = "Name for the folder, unique ignoring case; may contain / to group it (project/in-sky).")
     String name;
 
     @Option(names = "--exclude", description = "Exclude pattern (gitignore style); repeatable.")
@@ -62,39 +61,34 @@ public final class FolderAddCommand implements Callable<Integer> {
             System.err.println("folder add: --name must not be blank");
             return 1;
         }
-        if (name.length() > 63) {
-            System.err.println("folder add: name must be at most 63 characters");
-            return 1;
-        }
 
         FolderRegistry registry = FolderRegistryLocator.open();
+        List<String> existingNames = new ArrayList<>();
         for (FolderRecord existing : registry.findAll()) {
             if (existing.name().equalsIgnoreCase(name)) {
                 System.err.println("folder add: a folder named '" + existing.name() + "' is already registered");
                 return 1;
             }
+            existingNames.add(existing.name());
         }
+        String nameProblem = FolderNameRules.validate(name, existingNames);
+        if (nameProblem != null) {
+            System.err.println("folder add: " + nameProblem);
+            return 1;
+        }
+        String folderName = FolderNameRules.normalize(name);
 
-        List<String> normalizedExcludes = new ArrayList<>();
-        for (String raw : excludes) {
-            normalizedExcludes.add(ExcludePatternNormalizer.normalize(raw));
-        }
-        if (excludeFile != null) {
-            try {
-                for (String line : Files.readAllLines(excludeFile)) {
-                    if (!line.isBlank()) {
-                        normalizedExcludes.add(ExcludePatternNormalizer.normalize(line));
-                    }
-                }
-            } catch (IOException e) {
-                System.err.println("folder add: could not read --exclude-file " + excludeFile + ": " + e.getMessage());
-                return 1;
-            }
+        List<String> normalizedExcludes;
+        try {
+            normalizedExcludes = FolderExcludeSupport.collect(excludes, excludeFile);
+        } catch (IOException e) {
+            System.err.println("folder add: could not read --exclude-file " + excludeFile + ": " + e.getMessage());
+            return 1;
         }
 
         FolderRecord record = new FolderRecord(
                 UUID.randomUUID().toString(),
-                name,
+                folderName,
                 path,
                 normalizedExcludes,
                 true,

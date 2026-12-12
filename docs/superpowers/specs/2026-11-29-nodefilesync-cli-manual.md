@@ -17,7 +17,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `... --retention <days>` | removes the device after this many days unseen (default 30, minimum 1) |
 | `... --replaces <device>` | the new device takes this name and the old entry is retired; fails if the device does not exist |
 | `admin token list` / `admin token revoke <id>` | shows (with any `--replaces` target) or cancels unused tokens |
-| `admin device list` | devices, trust, folders, last seen, retention, clock offset; flags upcoming removal and trusted devices on default retention |
+| `admin device list` | devices, trust, folders, last seen, retention, clock offset; flags upcoming removal, trusted devices on default retention, and a clock more than `NODEFILESYNC_CLOCK_WARNING_MINUTES` (server setting, default 5) off |
 | `admin device trust <device>` / `untrust <device>` | all folders, and may approve access requests |
 | `admin device remove <device>` | retires a device; its files are untouched |
 | `admin device retention <device> <days>` | changes retention (1 day = 86,400 s unseen); 999999 is effectively never |
@@ -42,9 +42,9 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | Command | What it does |
 |---|---|
 | `folder add <path> --name <name>` | shares a folder for the first time; may contain files |
-| `folder join <name> <path>` | joins a shared folder; the path must be empty |
+| `folder join <name> <path>` | joins a shared folder by the name `folder list --available` shows; the path must be empty or new; downloads it with progress in percent and bytes |
 | `... --exclude <pattern>` / `--exclude-file <file>` | on `add` and `join`: excluded from the first sync |
-| `folder list` / `folder list --available` | folders here, or folders you can see on the server |
+| `folder list` / `folder list --available` | folders here, or folders you can see on the server, grouped by name (`project/in-sky` under `project`) with size; folder names may contain `/` at any depth, and one folder may not sit inside another |
 | `folder exclude <name> list` / `add <pattern>` / `remove <pattern>` | manages this device's excludes (gitignore rules; `\` is stored as `/`); refused on the server, as are `--exclude` options there |
 | `folder delay <name> <seconds>` | quiet time before a changed file is sent (default 5) |
 | `folder pause <name>` / `folder resume <name>` | stops for now, or catches up |
@@ -65,12 +65,14 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 
 | Command | What it does |
 |---|---|
-| `sync [name]` | syncs now, with progress |
-| `status [name]` | state, alerts, waiting and failed files |
+| `sync [name]` | syncs now both ways, with progress; reports entries received and sent, entries not taken (and why), files not ready (locked or changing), files waiting for an open file, a pause for lack of free space, and a warning when the clock is off by more than the server allows |
+| `status [name]` | this device's clock against the server (offset, with a warning beyond the limit) and, with a name, a local scan of that folder; alerts, waiting and failed files come in later deliverables |
 | `status --deleted` | deletion notes still waiting, and the devices they wait for |
 | `check <path>` | whether a file syncs, which rule excludes it, and the case mode used |
 | `logs` | recent activity, including what was deleted and by which device |
 | `--help` / `version` | help and version |
+
+For tests of clock differences, the environment variable `NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS` (whole seconds, negative for behind) shifts the clock the client reports; it is not meant for normal use.
 
 Commands exit with 0 on success and non-zero on failure. A command waits up to 30 seconds if another one holds the state; `enroll`, `run` and `admin start` are refused while an agent is running.
 

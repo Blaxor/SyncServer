@@ -13,6 +13,7 @@ Keep a workspace with any kind of file copied and up to date across a PC, a lapt
 1. Game saves continued on another device. One share per game; only one game session runs at a time.
 2. AI agent sessions on several machines write files that the user reviews and edits on the PC: a shared `agent-work` folder with one subfolder per session.
 3. Workspace copy.
+4. Working away on a slow or metered link (café Wi-Fi, phone hotspot): the device downloads only the shares needed today. Real case (2026-12-04): a laptop offline for a month had downloaded 7 GB of a 10 GB Syncthing folder after 2 hours and still had not finished when the user had to leave, when the day's work needed only the NodeFileSync project (300 MB).
 
 | Goal | Done when |
 |---|---|
@@ -22,6 +23,7 @@ Keep a workspace with any kind of file copied and up to date across a PC, a lapt
 | G4 Empty join | joining with any file present is refused |
 | G5 Real files | the server copy opens normally and serves devices while the sender is off |
 | G6 Agents | agents on several machines share a folder |
+| G7 Pick what to sync | a device sees the server's shares with their sizes, joins only some, and after any time offline transfers only data of the shares it joined |
 
 Non-goals: version history, trash or restore, conflict copies, graphical UI, NAT traversal, separate TLS, multiple users, mobile.
 
@@ -38,7 +40,7 @@ Accepted risks: a mistaken delete or overwrite reaches every device and cannot b
 ### Server joins new shares
 
 - The server joins every new share automatically, so the server copy exists from the first sync (G5). "New share" means one created by an enrolled device; from D8 the device needs the create privilege.
-- The server joins with an empty folder at `<root>/<name>`. If that folder is not empty (for example files kept by `admin folder unshare`), the join is refused and no share is created; the admin removes or moves the folder, or the creator picks another name.
+- The server joins with an empty folder at `<root>/<name>` (a name with `/` makes nested folders, see "Server folder locations"). If that folder is not empty (for example files kept by `admin folder unshare`), the join is refused and no share is created; the admin removes or moves the folder, or the creator picks another name.
 - The usual limits apply: name rules, Windows-name rules and free space (from D2), permissions (D7), create privilege and quota (D8). A refusal is told to the creating device and raised as an alert.
 - A disk filling up during the first upload pauses the folder and keeps verified chunks; the creator's copy stays complete and the server copy is incomplete until space is freed.
 - Joining automatically grants no other device access.
@@ -140,7 +142,9 @@ Applies to every path component, files and folders, in every share, including Li
 ### Server folder locations
 
 - The server has a default root for all shares; a share's location can be chosen and changed, only by commands run on the server. Without a choice, a new share lands in `<root>/<name>`.
-- **Name:** a single path component, checked before the folder is created: no separators or `..`; Windows name rules; unique ignoring case; no leading dot; at most 63 characters; Unicode normalised to NFC before the uniqueness check. A non-empty `<root>/<name>` refuses the share.
+- **Name:** one or more parts joined by `/`, any depth (for example `project/in-sky`, `saves/rimworld`, `project/clients/acme`); `\` is accepted and stored as `/`. Each part is checked before the folder is created: not empty, not `.` or `..`; Windows name rules; no leading dot; at most 63 characters. No leading or trailing `/`. The whole name is normalised to NFC and is unique ignoring case. A non-empty `<root>/<name>` refuses the share.
+- **No nesting:** a share's name may not start with another share's name plus `/`, nor be the start of one (compared ignoring case). With `saves/rimworld` shared, `saves/rimworld/save1` and `saves` are refused. The upper parts (`project`, `saves`) are only groups: plain folders on the server, never shares, holding nothing but other shares' folders. A large set (game saves) is split by giving each part its own name side by side (`saves/rimworld`, `saves/minecraft`); there is no partial join of one share.
+- **Browsing:** `folder list --available` shows the shares the device may see, grouped by their upper parts, with size; a device joins only the shares it picks. A missing share is created either from a client (`folder add`, the server joins it) or on the server; both appear in the list for other devices with access.
 - **Path:** accepted only if it is under the files mount (`files/<share>/`) or is itself a mountpoint, exists and is writable by the server user. A path in the container's writable layer is refused with an error naming the mount. It must not lie inside, or contain, another share, the state folder or another mount root of the server. A dedicated disk's mount root is allowed (`lost+found` is ignored by the emptiness check).
 - **Own-path rule:** the new path may not be inside the old path, and the old path may not be inside the new path.
 - **Move:** destination empty, not overlapping, with free space at least the source size, all checked before copying. The move is journaled: pushes get a retry-later answer and local edits are held; the copy keeps mtime, symlinks and mode and is hash-verified; changed files are re-copied; then the destination marker is written, the state switched, and the old marker and then the old copy removed. A crash before the switch rolls back; after it, removal resumes.
@@ -325,7 +329,7 @@ Testing: multi-container Docker environment allowed by the user; see `docs/TEST-
 | Ticket lifetime | 15 min |
 | Access request expiry / reason length | never / 200 characters |
 | Recovery code | 15 min, 5 attempts |
-| Device and folder name length | 63 characters |
+| Device name length / folder name part length | 63 characters (folder names have no depth limit) |
 | Retention default / removal warning / heartbeat | 30 days / 7 days / 5 min |
 | Wait for a busy lock | 30 s |
 

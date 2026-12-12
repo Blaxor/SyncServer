@@ -165,6 +165,37 @@ class DeviceRegistryTest {
     }
 
     @Test
+    void clockOffsetIsTheDeviceTimeMinusTheServerTime() throws Exception {
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
+
+        registry.authenticate(e.deviceId(), e.secret(), clock.millis() + 420_000);
+        assertEquals(420_000, registry.device(e.deviceId()).orElseThrow().getClockOffsetMillis());
+
+        registry.authenticate(e.deviceId(), e.secret(), clock.millis() - 3_000);
+        assertEquals(-3_000, registry.device(e.deviceId()).orElseThrow().getClockOffsetMillis());
+    }
+
+    @Test
+    void aCallWithoutDeviceTimeOrWithAWrongSecretKeepsTheLastOffset() throws Exception {
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
+        registry.authenticate(e.deviceId(), e.secret(), clock.millis() + 60_000);
+
+        registry.authenticate(e.deviceId(), e.secret());
+        registry.authenticate(e.deviceId(), "wrong", clock.millis() - 999_000);
+
+        assertEquals(60_000, registry.device(e.deviceId()).orElseThrow().getClockOffsetMillis());
+    }
+
+    @Test
+    void clockOffsetSurvivesARestart() throws Exception {
+        DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
+        registry.authenticate(e.deviceId(), e.secret(), clock.millis() + 420_000);
+        registry.flush();
+
+        assertEquals(420_000, new DeviceRegistry(state, clock).device(e.deviceId()).orElseThrow().getClockOffsetMillis());
+    }
+
+    @Test
     void lastSeenSurvivesARestartToTheMinute() throws Exception {
         DeviceRegistry.Enrollment e = registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
         clock.advance(Duration.ofHours(3));

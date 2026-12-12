@@ -67,7 +67,8 @@ public final class AuthInterceptor implements ServerInterceptor {
         if (header == null) {
             return GENERIC_REFUSAL;
         }
-        DeviceRegistry.AuthResult result = registry.authenticate(header.getDeviceId(), header.getDeviceSecret());
+        DeviceRegistry.AuthResult result = registry.authenticate(header.getDeviceId(), header.getDeviceSecret(),
+                header.getDeviceTimeMillis());
         return switch (result.outcome()) {
             case OK -> null;
             case REMOVED -> result.reason();
