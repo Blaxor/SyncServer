@@ -1099,7 +1099,7 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 
 ### Hung server, game-save runs and Syncthing lessons (NFILESYNC-38)
 
-8 automated cases `D5-150` to `D5-157` (Integration: the control channel against a server that accepts and never replies; the game-save run with two devices, a real server and the agent, no manual `sync`). The 66 D5 lesson tests (`SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest`, `SyncthingLessonsAutostartTest`) are extra and have no case id; 5 of them are `@Disabled` for open bugs. `mvn test`: 1319 runs, 0 failures, 47 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 34 passed (new case D5-301: the agent syncs a changed file to the other device with no manual `sync`). D5 in all: 157 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 822. No earlier case was rewritten. Not built here: the game-saves acceptance task.
+8 automated cases `D5-150` to `D5-157` (Integration: the control channel against a server that accepts and never replies; the game-save run with two devices, a real server and the agent, no manual `sync`). The 66 D5 lesson tests (`SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest`, `SyncthingLessonsAutostartTest`) are extra and have no case id; 5 of them are `@Disabled` for open bugs. `mvn test`: 1319 runs, 0 failures, 47 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 34 passed (new case D5-301: the agent syncs a changed file to the other device with no manual `sync`). D5 in all: 157 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 822. No earlier case was rewritten. The game-saves acceptance task follows below.
 
 | Id | Case | Type | Class |
 |---|---|---|---|
@@ -1128,3 +1128,25 @@ Run on the user's own machines; does not count toward the totals.
 | D5-M17 | Add a share at a drive root (`D:\`) and save a file | The share syncs; the marker file is created at the root and nothing outside the share is touched |
 | D5-M18 | With `run` going on the laptop, suspend it for 10 minutes, wake it, change a file on the PC | The laptop catches up within the check interval without restarting `run` |
 | D5-M19 | On Windows, put a junction inside a synced folder pointing outside it | The junction is not followed and nothing outside the share is sent |
+
+### Game saves end-to-end acceptance (NFILESYNC-17)
+
+2 new System cases (`system-test/run.sh`: 36 passed, 0 failed with them; `mvn test` unchanged at 1319 runs, 0 failures, 47 skipped; not counted in the totals, like D2-301 and following): `D5-302` a game save written on the PC while both agents run reaches the second device with no command, then a session on the second device (changed save, new slot) comes back to the PC, and both copies equal the server's by hash; `D5-303` the release jars run alone (the install folders hold only `nodefilesync.jar`) and answer `--help` and an admin command. The system test now runs the release jars, so every system case runs against them. No new unit or integration case: the in-process version of the game-save run is D5-151 to D5-157. The release jars are `nodefilesync-client-cli/target/release/nodefilesync-client.jar` and `nodefilesync-server-cli/target/release/nodefilesync-server.jar` (`mvn -DskipTests package`).
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-302 | A game saved on one device continues on the other and comes back, with no command typed | System | run.sh |
+| D5-303 | The release jars run alone, without a lib folder | System | run.sh |
+
+### Manual check: continue a game between Windows and Linux
+
+Run on the user's own machines, with copies of real saves (never the only copy); follow the setup in `README.md` ("Set up game saves on two devices"). Does not count toward the totals.
+
+| Id | Check | Expected |
+|---|---|---|
+| D5-M20 | Build the jars (`mvn -DskipTests package`), copy each to its machine, run `java -jar nodefilesync-client.jar --help` on Windows and Linux | Help shows on both with no extra Java option |
+| D5-M21 | Set up the server, the Windows PC and the Linux laptop as in the README; on each device `nodefilesync status` | `agent: running` on both, the folder `game-saves` listed on both |
+| D5-M22 | On the PC play a short session in the real game, quit it, wait 15 seconds | `nodefilesync status` on the PC shows `idle`; the save files on the server equal the PC's |
+| D5-M23 | On the laptop (no command typed) start the game | The game loads the save from the PC session; the file sizes and times match the PC |
+| D5-M24 | Play on the laptop, quit, wait 15 seconds, then start the game on the PC | The PC continues from the laptop's session; `nodefilesync logs` on the PC shows the received files |
+| D5-M25 | Shut the laptop down, play on the PC, start the laptop | The laptop's agent catches up on its own and the game continues from the PC's last save |
