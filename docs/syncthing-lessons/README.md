@@ -10,19 +10,20 @@ Source: all GitHub issues labelled `bug` at https://github.com/syncthing/syncthi
 
 | Where it goes | Issues | File |
 |---|---:|---|
-| Tested now (D1, D2 code) | 383 | [tested-now.md](tested-now.md) |
-| D3 join, pull, two-way sync | 84 | [later-deliverables.md](later-deliverables.md) |
-| D4 deletions, renames, unshare | 117 | [later-deliverables.md](later-deliverables.md) |
+| Tested now (D1, D2, D3 code) | 455 | [tested-now.md](tested-now.md) |
+| D3 join, pull, two-way sync | 0 (84 handled: 72 in tested-now, 9 not applicable, 3 moved to D4) | [tested-now.md](tested-now.md) |
+| D4 deletions, renames, unshare | 120 | [later-deliverables.md](later-deliverables.md) |
 | D5 watcher, delay, rescans, status, retries | 142 | [later-deliverables.md](later-deliverables.md) |
 | D6 swarm transfer | 15 | [later-deliverables.md](later-deliverables.md) |
 | D7 access | 18 | [later-deliverables.md](later-deliverables.md) |
 | D8 tokens, quotas, retention, container | 9 | [later-deliverables.md](later-deliverables.md) |
 | D9 server rebuild | 0 | |
-| Not applicable (no equivalent feature) | 1,210 | [not-applicable.md](not-applicable.md) |
+| Not applicable (no equivalent feature) | 1,219 | [not-applicable.md](not-applicable.md) |
 
-Of the 383 tested now: 193 tested and passing, 26 where NodeFileSync has the same bug (test disabled), and
-164 duplicates of another issue's lesson. In all: **349 new test methods in 42 classes** named `SyncthingLessons*Test`,
-1 to 3 per lesson; 317 pass and 32 are `@Disabled` until the bugs below are fixed.
+Of the 455 tested now: 259 tested and passing, 32 where NodeFileSync has the same bug (test disabled), and
+164 duplicates of another issue's lesson. In all: **395 new test methods in 48 classes** named `SyncthingLessons*Test`,
+1 to 3 per lesson; 360 pass and 35 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
+`SyncthingLessonsTwoWay*Test`, `SyncthingLessonsJoinTest` and `SyncthingLessonsHashReuseTest`.
 
 Tracking: [by-test.md](by-test.md) lists the Syncthing issues each test covers (check it before changing or removing a test);
 [issues.csv](issues.csv) has one row per issue (where it went, status, tests) so the next sync can skip the issues already handled
@@ -40,6 +41,8 @@ Each has a disabled test with the reason in `@Disabled("Bug: ...")`. Fix the cod
 | NFILESYNC-57 | Names and excludes | escaped `\[` `\]` broken by the normalizer; exclude patterns not NFC-normalised; sharp s folds to SS; no name length limit |
 | NFILESYNC-58 | File writes | rebuilt files lose their mode (0600 temp file); every move failure reported as "file still open", cause dropped; symlinked state file replaced by a regular file; temp files of an interrupted write never removed; folder registry rewritten in place; chunk store prune ignores partial uploads |
 | NFILESYNC-59 | Server share safety | missing share folder throws; plain file in place of the share folder throws; missing marker not checked; index cache trusted over the files (may be intended); unreadable index not rebuilt |
+| NFILESYNC-61 | Two-way sync (D3) | a file received into a folder whose path is a local file fails the sync with a raw I/O error instead of leaving the entry untaken; a received name that differs from a local name only by Unicode form is written as a second file |
+| NFILESYNC-62 | Scan speed (D3) | every scan rehashes every file (no size and mtime reuse); conflicts with the test that a same-size, same-time change is caught, so it needs a decision first |
 | NFILESYNC-60 | Startup and CLI | port already in use gives a raw error; empty user home gives a relative state folder; `enroll` again overwrites credentials; `--help` only on the top-level command; registry entry missing fields gets wrong defaults or a NullPointerException |
 
 ## How it was done

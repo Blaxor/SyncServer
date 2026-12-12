@@ -427,4 +427,21 @@ class SyncServiceFilesTest {
         assertEquals(420_000, r.getClockOffsetMillis());
         assertEquals(Duration.ofMinutes(5).toMillis(), r.getClockWarningMillis());
     }
+
+    @Test
+    void listTellsEachShareSizeAndTheClockOffset() throws Exception {
+        createFolder("project/a");
+        Files.write(device.resolve("a.dat"), random(1_000, 20));
+        Files.write(device.resolve("b.dat"), random(2_000, 21));
+        pushAll();
+        header = header.toBuilder().setDeviceTimeMillis(clock.millis() - 90_000).build();
+
+        var r = stub.listFolders(TListFoldersRequest.newBuilder().setHeader(header).build());
+
+        assertEquals(1, r.getFoldersCount());
+        assertEquals("project/a", r.getFolders(0).getName());
+        assertEquals(3_000, r.getFolders(0).getSizeBytes());
+        assertEquals(-90_000, r.getClockOffsetMillis());
+        assertEquals(Duration.ofMinutes(5).toMillis(), r.getClockWarningMillis());
+    }
 }

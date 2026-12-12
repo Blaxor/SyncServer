@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 
 /**
  * Joins a folder the server shares: the local folder must be missing or empty, hidden files included,
- * and it is filled by a normal sync. Joining again with the same id and path resumes the first download.
+ * and it is filled by a normal sync that leaves out the given excludes. Joining again with the same id and path resumes the first download.
  */
 public final class FolderJoin {
 
@@ -35,7 +35,8 @@ public final class FolderJoin {
         this.disk = disk;
     }
 
-    public FolderSync.Outcome join(String folderId, String name, Path target, FolderSync.Progress progress)
+    public FolderSync.Outcome join(String folderId, String name, Path target, List<String> excludes,
+                                   FolderSync.Progress progress)
             throws FolderSync.SyncException, IOException {
         Path path = target.toAbsolutePath().normalize();
         Optional<FolderRecord> known = registry.findById(folderId);
@@ -64,7 +65,7 @@ public final class FolderJoin {
         }
         FolderRecord folder;
         try {
-            folder = registry.add(new FolderRecord(folderId, name, path, List.of(), true,
+            folder = registry.add(new FolderRecord(folderId, name, path, excludes, true,
                     FolderRecord.DEFAULT_SEND_DELAY));
         } catch (FolderPathConflictException e) {
             throw new FolderSync.SyncException(e.getMessage());

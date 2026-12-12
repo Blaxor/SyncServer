@@ -4,7 +4,6 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
-import ro.deiutzentertainment.nodefilesync.core.folder.ExcludePatternNormalizer;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderNameRules;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderPathConflictException;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
@@ -13,7 +12,6 @@ import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,21 +78,12 @@ public final class FolderAddCommand implements Callable<Integer> {
         }
         String folderName = FolderNameRules.normalize(name);
 
-        List<String> normalizedExcludes = new ArrayList<>();
-        for (String raw : excludes) {
-            normalizedExcludes.add(ExcludePatternNormalizer.normalize(raw));
-        }
-        if (excludeFile != null) {
-            try {
-                for (String line : Files.readAllLines(excludeFile)) {
-                    if (!line.isBlank()) {
-                        normalizedExcludes.add(ExcludePatternNormalizer.normalize(line));
-                    }
-                }
-            } catch (IOException e) {
-                System.err.println("folder add: could not read --exclude-file " + excludeFile + ": " + e.getMessage());
-                return 1;
-            }
+        List<String> normalizedExcludes;
+        try {
+            normalizedExcludes = FolderExcludeSupport.collect(excludes, excludeFile);
+        } catch (IOException e) {
+            System.err.println("folder add: could not read --exclude-file " + excludeFile + ": " + e.getMessage());
+            return 1;
         }
 
         FolderRecord record = new FolderRecord(

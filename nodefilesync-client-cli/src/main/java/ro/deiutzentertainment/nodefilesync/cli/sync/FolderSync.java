@@ -5,6 +5,7 @@ import io.grpc.Channel;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
+import ro.deiutzentertainment.nodefilesync.cli.ClientClock;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.core.apply.AssembledFileHashMismatchException;
 import ro.deiutzentertainment.nodefilesync.core.apply.ChunkHashMismatchException;
@@ -109,9 +110,9 @@ public final class FolderSync {
     private static final long CALL_SECONDS = 60;
     private static final int MAX_PUSH_ATTEMPTS = 5;
 
-    /** Told how many bytes of the chunks to upload have been sent so far. */
+    /** Told how many bytes of the chunks to download, then of those to upload, have been transferred so far. */
     public interface Progress {
-        void sent(long doneBytes, long totalBytes);
+        void transferred(long doneBytes, long totalBytes);
     }
 
     /** The usable bytes on the disk holding a path. */
@@ -171,7 +172,7 @@ public final class FolderSync {
     private final ChangeDetector detector = new ChangeDetector();
 
     public FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot) {
-        this(channel, credentials, stateRoot, Clock.systemUTC(), p -> Files.getFileStore(p).getUsableSpace());
+        this(channel, credentials, stateRoot, ClientClock.get(), p -> Files.getFileStore(p).getUsableSpace());
     }
 
     FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot, Clock clock, DiskSpace disk) {
@@ -307,7 +308,7 @@ public final class FolderSync {
             }
         }
 
-        receive(folder, temp, toReceive, onDisk, offset, server.getVersion(), waiting, tally, agreed);
+        receive(folder, temp, toReceive, onDisk, offset, server.getVersion(), waiting, tally, agreed, progress);
         writeWaiting(waitingFile, waiting);
         cleanTemp(temp, waiting.keySet());
 
@@ -389,7 +390,7 @@ public final class FolderSync {
     /** Creates the received folders and links, then downloads the received files if the disk has room. */
     private void receive(FolderRecord folder, Path temp, List<TFileMetadata> entries, Map<String, TFileMetadata> onDisk,
                          long offset, long version, Map<String, TWaitingReplace> waiting, Tally tally,
-                         Map<String, TFileMetadata> agreed) throws IOException {
+                         Map<String, TFileMetadata> agreed, Progress progress) throws IOException {
         Path root = folder.localPath().toAbsolutePath().normalize();
         List<TFileMetadata> files = new ArrayList<>();
         for (TFileMetadata s : entries) {
@@ -429,12 +430,16 @@ public final class FolderSync {
             tally.pausedForSpace = true;
             return;
         }
+        long downloaded = 0;
+        progress.transferred(0, need);
         for (TFileMetadata s : files) {
             String path = relativePath(s);
             TFileMetadata here = onDisk.get(path);
             PreviousFileState previous = here == null ? PreviousFileState.none()
                     : new PreviousFileState(true, here.getSize(), here.getModifiedTimeMillis());
             Placed placed = place(folder, temp, s, previous, offset, tally);
+            downloaded += s.getSize();
+            progress.transferred(downloaded, need);
             if (placed == Placed.DONE) {
                 agreed.put(path, s);
                 tally.received++;
@@ -666,7 +671,7 @@ public final class FolderSync {
             total += s.length();
         }
         long done = 0;
-        progress.sent(0, total);
+        progress.transferred(0, total);
         for (String id : ids) {
             ChunkSource s = sources.get(id);
             byte[] bytes = read(s);
@@ -676,7 +681,7 @@ public final class FolderSync {
             }
             send(folder.id(), id, TransitCodec.compress(bytes));
             done += s.length();
-            progress.sent(done, total);
+            progress.transferred(done, total);
         }
         return done;
     }

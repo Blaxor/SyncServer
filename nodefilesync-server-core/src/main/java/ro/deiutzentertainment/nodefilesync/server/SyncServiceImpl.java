@@ -9,6 +9,7 @@ import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceExcep
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
+import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderResponse;
@@ -16,6 +17,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderSummary;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
@@ -102,9 +104,16 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         if (refuseVersion(request.getHeader(), response)) {
             return;
         }
-        TListFoldersResponse.Builder b = TListFoldersResponse.newBuilder();
+        long offset = registry.device(request.getHeader().getDeviceId())
+                .map(d -> d.getClockOffsetMillis()).orElse(0L);
+        TListFoldersResponse.Builder b = TListFoldersResponse.newBuilder()
+                .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis());
         for (TServerFolder f : state.folders()) {
-            b.addFolders(TFolderSummary.newBuilder().setFolderId(f.getFolderId()).setName(f.getName()));
+            long size = state.manifest(f.getFolderId()).getFilesList().stream()
+                    .filter(e -> e.getEntryType() == EEntryType.E_ENTRY_TYPE_FILE)
+                    .mapToLong(TFileMetadata::getSize).sum();
+            b.addFolders(TFolderSummary.newBuilder().setFolderId(f.getFolderId()).setName(f.getName())
+                    .setSizeBytes(size));
         }
         response.onNext(b.build());
         response.onCompleted();

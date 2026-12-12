@@ -32,7 +32,7 @@ public final class SyncRunner {
     /** Syncs each folder in turn; returns 0 when all of them finished, 1 otherwise. */
     public static int run(TDeviceCredentials credentials, List<FolderRecord> folders, PrintStream out, PrintStream err) {
         Path stateRoot = ClientStateRoot.get();
-        ManagedChannel channel = NettyChannelBuilder.forTarget(credentials.getServerAddress()).usePlaintext().build();
+        ManagedChannel channel = open(credentials);
         int exit = 0;
         try {
             FolderSync sync = new FolderSync(channel, credentials, stateRoot);
@@ -42,14 +42,23 @@ public final class SyncRunner {
                 }
             }
         } finally {
-            channel.shutdownNow();
-            try {
-                channel.awaitTermination(5, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            close(channel);
         }
         return exit;
+    }
+
+    /** A plain connection to the server this device is enrolled with. */
+    public static ManagedChannel open(TDeviceCredentials credentials) {
+        return NettyChannelBuilder.forTarget(credentials.getServerAddress()).usePlaintext().build();
+    }
+
+    public static void close(ManagedChannel channel) {
+        channel.shutdownNow();
+        try {
+            channel.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static boolean syncOne(FolderSync sync, FolderRecord folder, String address, PrintStream out,
@@ -108,7 +117,8 @@ public final class SyncRunner {
         return false;
     }
 
-    private static String describe(StatusRuntimeException e, String address) {
+    /** A server error in plain words. */
+    public static String describe(StatusRuntimeException e, String address) {
         String detail = e.getStatus().getDescription() == null ? "" : e.getStatus().getDescription();
         return switch (e.getStatus().getCode()) {
             case UNAVAILABLE, DEADLINE_EXCEEDED -> "cannot reach the server at " + address

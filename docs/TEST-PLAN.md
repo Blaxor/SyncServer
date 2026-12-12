@@ -28,8 +28,8 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 
 ## Syncthing lesson tests (2026-12-04)
 
-Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 349 methods in 42 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
-32 of them found the same bug in NodeFileSync. These are `@Disabled("Bug: ...")`, each covered by a Jira bug (NFILESYNC-56 to -60), and the fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
+Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 395 methods in 48 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
+35 of them found the same bug in NodeFileSync. These are `@Disabled("Bug: ...")`, each covered by a Jira bug (NFILESYNC-56 to -60), and the fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
 Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md`.
 
 ## Layers
@@ -656,3 +656,68 @@ Run on the user's own machines; does not count toward the totals.
 | D3-061 | Joining again resumes an interrupted first download | Integration | FolderJoinTest |
 | D3-062 | Join of an unknown folder says the server has none | Unit | FolderJoinTest |
 | D3-063 | `sync` reports entries received from another device | Unit | SyncCommandTest |
+
+### Join, sync and status commands (NFILESYNC-14)
+
+24 automated cases: `D3-064` to `D3-082` run with `mvn test` (19 Unit/Integration: the real command line against a local server on a free port) and `D3-301` to `D3-305` are System cases run by `system-test/run.sh`. `folder list --available` now asks the server, `folder join` and `status` are wired, and downloads report percent and bytes like uploads. `mvn test`: 843 runs, 0 failures, 32 skipped; `system-test/run.sh` 30 passed, 0 failed.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D3-064 | The share list tells each share's size and the device's clock offset and limit | Integration | SyncServiceFilesTest |
+| D3-065 | `folder list --available` groups shares under their upper parts with sizes | Integration | ShareCommandsTest |
+| D3-066 | `folder list --available` on a server with no shares says so | Integration | ShareCommandsTest |
+| D3-067 | `folder list --available` needs enrollment | Unit | ShareCommandsTest |
+| D3-068 | `folder list --available` says when the server cannot be reached | Integration | ShareCommandsTest |
+| D3-069 | `folder join` fills an empty folder, registers it and shows percent and bytes | Integration | ShareCommandsTest |
+| D3-070 | A joined folder syncs back to the server | Integration | ShareCommandsTest |
+| D3-071 | `folder join` leaves out `--exclude` and `--exclude-file` patterns and stores them | Integration | ShareCommandsTest |
+| D3-072 | `folder join` of a name the server does not share is refused | Integration | ShareCommandsTest |
+| D3-073 | `folder join` into a folder with files is refused and registers nothing | Integration | ShareCommandsTest |
+| D3-074 | `folder join` needs enrollment | Unit | ShareCommandsTest |
+| D3-075 | Joining a second folder under the same name is refused | Integration | ShareCommandsTest |
+| D3-076 | A device joined to one share gets no data of another share, in its folders or its state | Integration | ShareCommandsTest |
+| D3-077 | `status` shows the server and a clock in step | Integration | ShareCommandsTest |
+| D3-078 | `status` shows a clock offset and warns beyond the limit | Integration | ShareCommandsTest |
+| D3-079 | `sync` warns about a clock beyond the limit | Integration | ShareCommandsTest |
+| D3-080 | `status` says when the server cannot be reached and exits non-zero | Integration | ShareCommandsTest |
+| D3-081 | `status <name>` shows the folder scan and the clock | Integration | ShareCommandsTest |
+| D3-082 | `status` without enrollment says so | Unit | ShareCommandsTest |
+| D3-301 | Second client sees shares grouped under their upper name | System | run.sh |
+| D3-302 | Join into an empty folder; files flow both ways with `sync`, copies match by hash | System | run.sh |
+| D3-303 | Join into a folder with files is refused and nothing is written | System | run.sh |
+| D3-304 | A device joined only to `project/a` receives no data of `project/b` | System | run.sh |
+| D3-305 | `status` shows the server and the clock offset | System | run.sh |
+
+### Test cases and regression run (NFILESYNC-32)
+
+9 automated cases `D3-083` to `D3-091` (Unit and Integration) and 2 System cases `D3-306` and `D3-307`. D3 now has 98 cases (91 + 7 System); with D1 (145) and D2 (279) the plan holds 522, above the 150 the deliverable needs. The test-mode clock setting `NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS` (seconds, negative for behind) shifts the clock a device reports; the system cases use it. Behaviours the plan names for D3 and where they are tested: empty join D3-056/057 and D3-069, non-empty join refused D3-058/059/073, both edit and newest wins D3-045/047, offline edit D3-045 and the offline lesson tests, interrupted join D3-061, stale push D3-048, deletes not sent D3-052 and D3-088, clock ahead and behind D3-046/047/D3-307, warning beyond 5 minutes D3-036/078/079/306, append during hashing D3-089 (and the D1 scan case), blocked replace then local edit D3-054/055. The 46 Syncthing lesson tests for D3 (`SyncthingLessons*Test`, no case ids) are listed in `docs/syncthing-lessons/by-test.md`; 3 of them are disabled for bugs. `mvn test`: 898 runs, 0 failures, 35 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D3-083 | An unset or empty clock setting is the real clock | Unit | ClientClockTest |
+| D3-084 | A positive number of seconds runs the clock ahead | Unit | ClientClockTest |
+| D3-085 | A negative number of seconds runs the clock behind | Unit | ClientClockTest |
+| D3-086 | A setting that is not a number leaves the real clock | Unit | ClientClockTest |
+| D3-087 | A file copied in with an old timestamp is still sent and received | Integration | TwoWaySyncScenariosTest |
+| D3-088 | Deletes are never sent to the server or other devices | Integration | TwoWaySyncScenariosTest |
+| D3-089 | A file appended to while it is hashed is never sent half recorded and the rest syncs | Integration | TwoWaySyncScenariosTest |
+| D3-090 | An old dated file copied over a synced one is sent when only this side changed | Integration | TwoWaySyncScenariosTest |
+| D3-091 | An old dated file copied over a synced one loses to a newer edit made elsewhere | Integration | TwoWaySyncScenariosTest |
+| D3-306 | `status` warns when the device clock is 15 minutes ahead | System | run.sh |
+| D3-307 | `sync` warns about a clock 15 minutes behind and still completes | System | run.sh |
+
+### D3 manual checklist
+
+Run on the user's own machines (Windows PC and laptop over Tailscale); does not count toward the totals.
+
+| Id | Command | Expected result |
+|---|---|---|
+| D3-M1 | On the PC create a share with files; on the laptop run `nodefilesync folder list --available`, then `nodefilesync folder join <name> <empty folder>` | The list groups shares under their upper name with sizes; the join shows percent and bytes and the laptop folder matches the PC by hash |
+| D3-M2 | On the laptop run `folder join` into a folder that already holds files | Refused with "not empty"; nothing is written or registered |
+| D3-M3 | Edit the same file on both devices while one is offline, then run `sync` on both | The newer edit wins on both; no conflict copy appears |
+| D3-M4 | Set the laptop clock 10 minutes ahead, run `status` and `sync` | A clock warning is shown, the sync completes and file times stay in step |
+| D3-M5 | Open a synced file in an app that locks it (Word, Excel) on the laptop, edit and sync it on the PC, run `sync` on the laptop, close the file, run `sync` again | The first sync lists the file as waiting and keeps the laptop copy; the second replaces it |
+| D3-M6 | Delete a synced file on the laptop and run `sync` on both | The PC and the server keep the file; the laptop does not get it back until the server copy changes |
+| D3-M7 | Disconnect Tailscale during `folder join` of a large share, reconnect, run `folder join` again | The second run resumes and ends with the folder matching the server |
+| D3-M8 | Copy a file with an old modified date into a synced folder with Explorer, run `sync` | The file reaches the other device with its date |
+| D3-M9 | On the PC create `Readme.txt`, on the laptop `README.txt`, run `sync` on both | The clash is reported as an entry not taken; both files stay as they are |

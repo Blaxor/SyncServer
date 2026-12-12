@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the D2 system cases: builds both command-line tools, starts system-test/compose.yaml on a private
+# Runs the D2 and D3 system cases: builds both command-line tools, starts system-test/compose.yaml on a private
 # network, drives the devices through their command line and compares folders by hash.
 # Usage: system-test/run.sh            (KEEP=1 keeps the run folder and containers for inspection)
 # Prints one PASS/FAIL line per case and exits non-zero when any case fails.
@@ -17,6 +17,8 @@ FAILED_IDS=()
 
 dc() { docker compose -p "$PROJECT" -f "$HERE/compose.yaml" "$@"; }
 ex() { local svc=$1; shift; dc exec -T "$svc" "$@" </dev/null; }
+# Runs a command as a device whose clock is shifted by the given seconds (test mode).
+nfs_clock() { local dev=$1 secs=$2; shift 2; dc exec -T -e NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS="$secs" "$dev" /opt/nfs/bin/nodefilesync "$@" </dev/null; }
 nfs() { local dev=$1; shift; ex "$dev" /opt/nfs/bin/nodefilesync "$@"; }
 admin() { local srv=$1; shift; ex "$srv" /opt/nfs/bin/nodefilesync-server admin "$@"; }
 sh_in() { local svc=$1; shift; ex "$svc" sh -c "$*"; }
@@ -309,6 +311,77 @@ c_no_partial_files_in_shares() {
     fi
 }
 
+c_grouped_shares_listed() {
+    local out
+    sh_in pc "mkdir -p /home/dev/proj-a /home/dev/proj-b && echo alpha > /home/dev/proj-a/a.txt \
+        && echo SECRET-OF-B > /home/dev/proj-b/b.txt"
+    nfs pc folder add /home/dev/proj-a --name project/a
+    nfs pc folder add /home/dev/proj-b --name project/b
+    out=$(nfs agent-2 folder list --available)
+    contains "$out" "project/  "
+    contains "$out" "  a  "
+    contains "$out" "  b  "
+    contains "$out" "Saves  "
+}
+
+c_join_empty_folder_and_sync_both_ways() {
+    local out
+    out=$(nfs agent-2 folder join project/a /home/dev/joined-a)
+    contains "$out" "Joined folder 'project/a'"
+    contains "$out" "100%"
+    same_tree agent-2 /home/dev/joined-a pc /home/dev/proj-a
+    sh_in agent-2 "echo from-agent > /home/dev/joined-a/agent.txt"
+    out=$(nfs agent-2 sync project/a)
+    contains "$out" "project/a: sent 1 entries"
+    out=$(nfs pc sync project/a)
+    contains "$out" "project/a: received 1 entries"
+    sh_in pc "echo from-pc >> /home/dev/proj-a/a.txt"
+    nfs pc sync project/a
+    out=$(nfs agent-2 sync project/a)
+    contains "$out" "project/a: received 1 entries"
+    same_tree agent-2 /home/dev/joined-a pc /home/dev/proj-a
+    same_tree agent-2 /home/dev/joined-a server /files/project/a
+}
+
+c_join_into_folder_with_files_refused() {
+    local out
+    sh_in agent-2 "mkdir -p /home/dev/full && echo x > /home/dev/full/x.txt"
+    if out=$(nfs agent-2 folder join Saves /home/dev/full 2>&1); then echo "$out"; return 1; fi
+    contains "$out" "not empty"
+    sh_in agent-2 "test ! -e /home/dev/full/notes.txt"
+}
+
+c_joined_device_gets_no_other_share() {
+    nfs agent-2 sync
+    sh_in agent-2 "test ! -e /home/dev/joined-a/b.txt"
+    if sh_in agent-2 "grep -rl SECRET-OF-B /home/dev"; then return 1; fi
+    contains "$(nfs agent-2 folder list)" "project/a"
+    if contains "$(nfs agent-2 folder list)" "project/b"; then return 1; fi
+}
+
+c_status_shows_clock() {
+    local out
+    out=$(nfs agent-2 status)
+    contains "$out" "server: server:7443"
+    contains "$out" "clock: "
+}
+
+c_status_warns_for_a_clock_ahead() {
+    local out
+    out=$(nfs_clock agent-2 900 status)
+    contains "$out" "warning"
+    contains "$out" "ahead"
+}
+
+c_sync_completes_with_a_clock_behind() {
+    sh_in pc "echo clock-test > /home/dev/proj-a/clock.txt"
+    nfs pc sync project/a >/dev/null
+    local out
+    out=$(nfs_clock agent-2 -900 sync project/a)
+    contains "$out" "warning"
+    sh_in agent-2 "test -f /home/dev/joined-a/clock.txt"
+}
+
 # ---- run ----------------------------------------------------------------------------------------
 
 echo "run folder: $RUN"
@@ -340,6 +413,13 @@ check D2-322 "removed device is refused and told why" c_removed_device_refused
 check D2-323 "admin command from another user is refused" c_admin_other_user_refused
 check D2-324 "admin token commands go through the running server" c_admin_through_running_server
 check D2-325 "no partial or temporary file in any share" c_no_partial_files_in_shares
+check D3-301 "second client sees shares grouped under their upper name" c_grouped_shares_listed
+check D3-302 "join into an empty folder; files flow both ways with sync" c_join_empty_folder_and_sync_both_ways
+check D3-303 "join into a folder with files is refused and nothing is written" c_join_into_folder_with_files_refused
+check D3-304 "a device joined only to project/a receives no data of project/b" c_joined_device_gets_no_other_share
+check D3-305 "status shows the server and the clock offset" c_status_shows_clock
+check D3-306 "status warns when the device clock is 15 minutes ahead" c_status_warns_for_a_clock_ahead
+check D3-307 "sync warns about a clock 15 minutes behind and still completes" c_sync_completes_with_a_clock_behind
 
 echo
 echo "system cases: $PASSED passed, $FAILED failed${FAILED_IDS[*]:+ (${FAILED_IDS[*]})}"

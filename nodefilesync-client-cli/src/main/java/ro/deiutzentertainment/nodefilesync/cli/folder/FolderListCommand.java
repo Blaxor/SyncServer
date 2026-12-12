@@ -1,30 +1,66 @@
 package ro.deiutzentertainment.nodefilesync.cli.folder;
 
+import io.grpc.ManagedChannel;
+import io.grpc.StatusRuntimeException;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
+import ro.deiutzentertainment.nodefilesync.cli.sync.ServerShares;
+import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
+import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 
+import java.io.IOException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 
 /**
  * {@code folder list} / {@code folder list --available}: folders on this device, or folders
- * visible on the server (CLI manual, "folder" table). {@code --available} needs the network/
- * enrollment layer (D2+), not built yet, so it is refused here rather than silently ignored.
+ * visible on the server (CLI manual, "folder" table).
  */
 @Command(name = "list", description = "Folders here, or folders you can see on the server.")
 public final class FolderListCommand implements Callable<Integer> {
 
-    @Option(names = "--available", description = "Folders you can see on the server (not yet available in this build).")
+    @Option(names = "--available", description = "Folders you can see on the server (grouped, with size).")
     boolean available;
+
+    /** Prints the server's shares grouped by their upper name parts, with sizes. */
+    private static int listAvailable() {
+        Optional<TDeviceCredentials> credentials;
+        try {
+            credentials = SyncRunner.credentials();
+        } catch (IOException e) {
+            System.err.println("folder list: could not read this device's enrollment: " + e.getMessage());
+            return 1;
+        }
+        if (credentials.isEmpty()) {
+            System.err.println("folder list: this device is not enrolled; run 'nodefilesync enroll' first");
+            return 1;
+        }
+        ManagedChannel channel = SyncRunner.open(credentials.get());
+        try {
+            List<AvailableShares.Share> shares = ServerShares.list(channel, credentials.get()).shares().stream()
+                    .map(s -> new AvailableShares.Share(s.name(), s.size())).toList();
+            if (shares.isEmpty()) {
+                System.out.println("The server shares no folders yet.");
+                return 0;
+            }
+            AvailableShares.format(shares).forEach(System.out::println);
+            return 0;
+        } catch (StatusRuntimeException e) {
+            System.err.println("folder list: " + SyncRunner.describe(e, credentials.get().getServerAddress()));
+            return 1;
+        } finally {
+            SyncRunner.close(channel);
+        }
+    }
 
     @Override
     public Integer call() {
         if (available) {
-            System.err.println("folder list --available: needs enrollment with a server, not built yet (D2)");
-            return 1;
+            return listAvailable();
         }
 
         FolderRegistry registry = FolderRegistryLocator.open();

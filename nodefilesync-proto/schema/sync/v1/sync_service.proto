@@ -36,10 +36,15 @@ message TFolderSummary {
   string folder_id = 1;
   string name = 2;
   bool read_only = 3;
+  // Total size of the files in the share, as of its current version.
+  int64 size_bytes = 4;
 }
 
 message TListFoldersResponse {
   repeated TFolderSummary folders = 1;
+  // The calling device's clock minus the server's, and the limit beyond which it is a warning.
+  int64 clock_offset_millis = 2;
+  int64 clock_warning_millis = 3;
 }
 
 // Creates a share on the server under the id the device chose, so the marker file in every

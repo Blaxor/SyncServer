@@ -60,7 +60,7 @@ class FolderJoinTest {
     void joinCreatesAMissingFolderAndFillsIt() throws Exception {
         Path target = tmp.resolve("joiner/new/Photos");
 
-        FolderSync.Outcome o = join.join(FOLDER_ID, "Photos", target, QUIET);
+        FolderSync.Outcome o = join.join(FOLDER_ID, "Photos", target, List.of(), QUIET);
 
         assertEquals("photo", Files.readString(target.resolve("a.jpg")));
         assertEquals("h", Files.readString(target.resolve(".hidden")));
@@ -73,7 +73,7 @@ class FolderJoinTest {
     void joinIntoAnEmptyFolderWorks() throws Exception {
         Path target = Files.createDirectories(tmp.resolve("joiner/Photos"));
 
-        join.join(FOLDER_ID, "Photos", target, QUIET);
+        join.join(FOLDER_ID, "Photos", target, List.of(), QUIET);
 
         assertEquals("photo", Files.readString(target.resolve("a.jpg")));
     }
@@ -84,7 +84,7 @@ class FolderJoinTest {
         Files.writeString(target.resolve("mine.txt"), "x");
 
         FolderSync.SyncException e = assertThrows(FolderSync.SyncException.class,
-                () -> join.join(FOLDER_ID, "Photos", target, QUIET));
+                () -> join.join(FOLDER_ID, "Photos", target, List.of(), QUIET));
 
         assertTrue(e.getMessage().contains("not empty"), e.getMessage());
         assertTrue(registry.findById(FOLDER_ID).isEmpty());
@@ -95,7 +95,7 @@ class FolderJoinTest {
         Path target = Files.createDirectories(tmp.resolve("joiner/Photos"));
         Files.writeString(target.resolve(".DS_Store"), "x");
 
-        assertThrows(FolderSync.SyncException.class, () -> join.join(FOLDER_ID, "Photos", target, QUIET));
+        assertThrows(FolderSync.SyncException.class, () -> join.join(FOLDER_ID, "Photos", target, List.of(), QUIET));
         assertTrue(registry.findById(FOLDER_ID).isEmpty());
     }
 
@@ -104,7 +104,7 @@ class FolderJoinTest {
         freeBytes.set(3);
 
         FolderSync.SyncException e = assertThrows(FolderSync.SyncException.class,
-                () -> join.join(FOLDER_ID, "Photos", tmp.resolve("joiner/Photos"), QUIET));
+                () -> join.join(FOLDER_ID, "Photos", tmp.resolve("joiner/Photos"), List.of(), QUIET));
 
         assertTrue(e.getMessage().contains("free space"), e.getMessage());
         assertTrue(registry.findById(FOLDER_ID).isEmpty());
@@ -118,11 +118,11 @@ class FolderJoinTest {
                 Clock.systemUTC(), p -> calls.incrementAndGet() == 1 ? 0 : Long.MAX_VALUE);
         FolderJoin first = new FolderJoin(sync, registry, p -> Long.MAX_VALUE);
 
-        FolderSync.Outcome paused = first.join(FOLDER_ID, "Photos", target, QUIET);
+        FolderSync.Outcome paused = first.join(FOLDER_ID, "Photos", target, List.of(), QUIET);
         assertTrue(paused.pausedForSpace());
         assertFalse(Files.exists(target.resolve("a.jpg")));
 
-        FolderSync.Outcome o = first.join(FOLDER_ID, "Photos", target, QUIET);
+        FolderSync.Outcome o = first.join(FOLDER_ID, "Photos", target, List.of(), QUIET);
         assertEquals("photo", Files.readString(target.resolve("a.jpg")));
         assertEquals(2, o.entriesReceived());
     }
@@ -130,7 +130,7 @@ class FolderJoinTest {
     @Test
     void joinOfAnUnknownFolderSaysTheServerHasNone() {
         FolderSync.SyncException e = assertThrows(FolderSync.SyncException.class,
-                () -> join.join("00000000-0000-4000-8000-000000000000", "X", tmp.resolve("joiner/X"), QUIET));
+                () -> join.join("00000000-0000-4000-8000-000000000000", "X", tmp.resolve("joiner/X"), List.of(), QUIET));
 
         assertTrue(e.getMessage().contains("no shared folder"), e.getMessage());
     }

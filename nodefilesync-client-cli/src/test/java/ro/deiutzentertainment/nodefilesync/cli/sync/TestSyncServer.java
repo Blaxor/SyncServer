@@ -40,9 +40,14 @@ public final class TestSyncServer implements AutoCloseable {
     private final Server server;
 
     public TestSyncServer(Path dir) throws IOException {
+        this(dir, Clock.systemUTC());
+    }
+
+    /** A server whose own clock is the given one, so a device can be made to look off. */
+    public TestSyncServer(Path dir, Clock serverClock) throws IOException {
         files = Files.createDirectories(dir.resolve("files"));
         Path stateDir = dir.resolve("state");
-        registry = new DeviceRegistry(dir.resolve("registry"), Clock.systemUTC());
+        registry = new DeviceRegistry(dir.resolve("registry"), serverClock);
         ServerState state = new ServerState(stateDir);
         ServerFolderPathRules rules = new ServerFolderPathRules(files, stateDir, Set.of());
         AlertLog alerts = new AlertLog();
