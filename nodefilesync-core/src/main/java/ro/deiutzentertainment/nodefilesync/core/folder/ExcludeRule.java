@@ -22,7 +22,7 @@ final class ExcludeRule {
     }
 
     static ExcludeRule compile(String storedPattern, CaseSensitivity caseSensitivity) {
-        String pattern = storedPattern;
+        String pattern = java.text.Normalizer.normalize(storedPattern, java.text.Normalizer.Form.NFC);
         boolean negate = false;
         if (pattern.startsWith("!")) {
             negate = true;

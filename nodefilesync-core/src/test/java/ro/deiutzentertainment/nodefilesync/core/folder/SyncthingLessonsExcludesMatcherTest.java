@@ -43,7 +43,6 @@ class SyncthingLessonsExcludesMatcherTest {
         assertFalse(m.isExcluded("m", true, false));
     }
 
-    @Disabled("Bug: pattern normalizer turns a backslash before [ or ] into a path separator, so escaped brackets no longer match the literal bracket name")
     @Test
     void escapedBracketsSurviveNormalizationAndStillMatchLiterally() {
         String stored = ExcludePatternNormalizer.normalize("\\[myfolder\\]/");
@@ -305,14 +304,12 @@ class SyncthingLessonsExcludesMatcherTest {
         assertFalse(m.isExcluded("cafe menu.txt", false, false));
     }
 
-    @Disabled("Bug: a pattern typed in decomposed Unicode form never matches the composed form of the same name")
     @Test
     void decomposedPatternMatchesComposedName() {
         ExcludeMatcher m = linux("cafe\u0301*.txt");
         assertTrue(m.isExcluded("caf\u00e9 menu.txt", false, false));
     }
 
-    @Disabled("Bug: a pattern typed in composed Unicode form never matches a decomposed file name")
     @Test
     void composedPatternMatchesDecomposedName() {
         ExcludeMatcher m = linux("caf\u00e9*.txt");

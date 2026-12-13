@@ -22,7 +22,6 @@ class SyncthingLessonsNamesExcludeTest {
     }
 
     @Test
-    @Disabled("Bug: exclude matching compares raw characters, so a decomposed name does not match a composed pattern")
     void decomposedNameMatchesComposedPattern() {
         ExcludeMatcher m = matcher(CaseSensitivity.CASE_SENSITIVE, "bäd");
         assertTrue(m.isExcluded("bäd", false, false));

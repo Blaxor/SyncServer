@@ -54,7 +54,7 @@ public final class ExcludeMatcher {
      * excluded it).
      */
     public Decision decide(String relativePath, boolean isDirectory, boolean isSymlink) {
-        String[] parts = relativePath.split("/");
+        String[] parts = java.text.Normalizer.normalize(relativePath, java.text.Normalizer.Form.NFC).split("/");
         StringBuilder cur = new StringBuilder();
         for (int i = 0; i < parts.length; i++) {
             if (i > 0) {

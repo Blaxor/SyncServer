@@ -65,7 +65,6 @@ class SyncthingLessonsNamesWindowsRulesTest {
     }
 
     @Test
-    @Disabled("Bug: the name rule has no length limit, so a name over 255 UTF-8 bytes is not refused")
     void nameOver255Utf8BytesIsRefused() {
         assertNull(WindowsNameValidator.validate("a".repeat(255)));
         assertNotNull(WindowsNameValidator.validate("a".repeat(256)));
@@ -87,7 +86,6 @@ class SyncthingLessonsNamesWindowsRulesTest {
     }
 
     @Test
-    @Disabled("Bug: case folding uses full upper-casing, so the sharp s folds to SS instead of a 1:1 mapping")
     void sharpSDoesNotFoldToTwoLetters() {
         assertFalse(WindowsNameValidator.caseFold("ß").equals(WindowsNameValidator.caseFold("SS")));
         assertEquals(1, WindowsNameValidator.caseFold("ß").length());
