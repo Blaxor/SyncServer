@@ -1,4 +1,4 @@
-package ro.deiutzentertainment.nodefilesync.cli.agent;
+package ro.deiutzentertainment.nodefilesync.core.watch;
 
 import java.time.Instant;
 import java.util.List;

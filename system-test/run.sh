@@ -469,6 +469,45 @@ c_game_continues_on_the_other_device() {
     same_tree pc /home/dev/game server /files/Game/Saves
 }
 
+c_server_edits_reach_the_devices() {
+    local i
+    dc exec -d -T -e NODEFILESYNC_VERSION_CHECK_SECONDS=10 pc /opt/nfs/bin/nodefilesync run
+    dc exec -d -T -e NODEFILESYNC_VERSION_CHECK_SECONDS=10 agent-2 /opt/nfs/bin/nodefilesync run
+    for i in $(seq 1 30); do
+        contains "$(nfs pc status 2>&1 || true)" "agent: running" >/dev/null 2>&1 \
+            && contains "$(nfs agent-2 status 2>&1 || true)" "agent: running" >/dev/null 2>&1 && break
+        sleep 1
+    done
+    # A file made directly in the share folder on the server reaches both devices with no command.
+    sh_in server "echo made-on-the-server > /files/project/a/server-made.txt"
+    for i in $(seq 1 40); do
+        sh_in agent-2 "test -f /home/dev/joined-a/server-made.txt" 2>/dev/null \
+            && sh_in pc "test -f /home/dev/proj-a/server-made.txt" 2>/dev/null && break
+        sleep 5
+    done
+    contains "$(sh_in agent-2 "cat /home/dev/joined-a/server-made.txt")" "made-on-the-server"
+    contains "$(sh_in pc "cat /home/dev/proj-a/server-made.txt")" "made-on-the-server"
+    # An edit made there follows.
+    sh_in server "echo edited-on-the-server > /files/project/a/server-made.txt"
+    for i in $(seq 1 40); do
+        contains "$(sh_in agent-2 "cat /home/dev/joined-a/server-made.txt" 2>/dev/null)" "edited-on-the-server" >/dev/null 2>&1 && break
+        sleep 5
+    done
+    contains "$(sh_in agent-2 "cat /home/dev/joined-a/server-made.txt")" "edited-on-the-server"
+    # A delete made there waits out the hold on the server, then removes the file on both devices.
+    sh_in server "rm /files/project/a/server-made.txt"
+    for i in $(seq 1 60); do
+        sh_in agent-2 "test ! -e /home/dev/joined-a/server-made.txt" 2>/dev/null \
+            && sh_in pc "test ! -e /home/dev/proj-a/server-made.txt" 2>/dev/null && break
+        sleep 5
+    done
+    sh_in agent-2 "test ! -e /home/dev/joined-a/server-made.txt"
+    sh_in pc "test ! -e /home/dev/proj-a/server-made.txt"
+    nfs pc stop
+    nfs agent-2 stop
+    same_tree agent-2 /home/dev/joined-a server /files/project/a
+}
+
 # ---- run ----------------------------------------------------------------------------------------
 
 echo "run folder: $RUN"
@@ -511,6 +550,7 @@ check D4-301 "a deleted file waits out the hold, then disappears on the server a
 check D5-301 "a file changed while the agent runs reaches the other device without a manual sync" c_agent_syncs_without_a_command
 check D5-302 "a game saved on one device continues on the other and comes back, with no command typed" c_game_continues_on_the_other_device
 check D5-303 "the release jars run alone, without a lib folder" c_release_jars_run_alone
+check D5-304 "a file made, edited and deleted in the share folder on the server reaches the devices with no command" c_server_edits_reach_the_devices
 
 echo
 echo "system cases: $PASSED passed, $FAILED failed${FAILED_IDS[*]:+ (${FAILED_IDS[*]})}"

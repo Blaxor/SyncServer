@@ -1,5 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderWatcher;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

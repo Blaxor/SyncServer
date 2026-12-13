@@ -6,7 +6,7 @@ import picocli.CommandLine.Parameters;
 import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
 import ro.deiutzentertainment.nodefilesync.cli.agent.ActivityLog;
-import ro.deiutzentertainment.nodefilesync.cli.agent.FolderStatus;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 import ro.deiutzentertainment.nodefilesync.cli.agent.RunningAgent;
 import ro.deiutzentertainment.nodefilesync.cli.agent.SyncAgent;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderLookup;

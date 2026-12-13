@@ -1,5 +1,9 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
+import ro.deiutzentertainment.nodefilesync.core.watch.NotReadyFiles;
+
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

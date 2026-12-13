@@ -1,6 +1,5 @@
-package ro.deiutzentertainment.nodefilesync.cli.agent;
+package ro.deiutzentertainment.nodefilesync.core.watch;
 
-import ro.deiutzentertainment.nodefilesync.cli.sync.FolderSync;
 
 import java.time.Duration;
 import java.util.function.UnaryOperator;
@@ -21,10 +20,13 @@ public record AgentSettings(Duration versionCheck, Duration rescan, Duration cha
     public static final String RESCAN_VARIABLE = "NODEFILESYNC_RESCAN_SECONDS";
 
     /** The longest interval accepted for a check or a rescan. */
+    /** How long local deletions are held back before they are sent, unless set otherwise. */
+    public static final Duration DEFAULT_DELETION_HOLD = Duration.ofSeconds(60);
+
     public static final Duration LONGEST_INTERVAL = Duration.ofDays(7);
 
     public static final AgentSettings DEFAULT = new AgentSettings(Duration.ofMinutes(1), Duration.ofHours(1),
-            Duration.ofMinutes(5), FolderSync.DELETION_HOLD, Duration.ofSeconds(1));
+            Duration.ofMinutes(5), DEFAULT_DELETION_HOLD, Duration.ofSeconds(1));
 
     /** The defaults, with the check and rescan intervals taken from the environment when set. */
     public static AgentSettings fromEnvironment(UnaryOperator<String> environment) {

@@ -1,4 +1,4 @@
-package ro.deiutzentertainment.nodefilesync.cli.agent;
+package ro.deiutzentertainment.nodefilesync.core.watch;
 
 import java.io.IOException;
 import java.nio.file.ClosedWatchServiceException;
@@ -16,7 +16,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import ro.deiutzentertainment.nodefilesync.cli.sync.FolderSync;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 
 /**
@@ -24,7 +23,7 @@ import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
  * of each entry that was created, changed or removed. A path of "" means events were lost or the root went away
  * and the whole folder must be looked at again. The folder's marker file and temporary space are never reported.
  */
-final class FolderWatcher implements AutoCloseable {
+public final class FolderWatcher implements AutoCloseable {
 
     private final Path root;
     private final WatchService service;
@@ -42,7 +41,7 @@ final class FolderWatcher implements AutoCloseable {
     }
 
     /** Starts watching; fails when the folder is missing or the system cannot watch it. */
-    static FolderWatcher start(Path root, Consumer<String> listener) throws IOException {
+    public static FolderWatcher start(Path root, Consumer<String> listener) throws IOException {
         Path absolute = root.toAbsolutePath().normalize();
         WatchService service = absolute.getFileSystem().newWatchService();
         FolderWatcher watcher = new FolderWatcher(absolute, service, listener);
@@ -57,7 +56,7 @@ final class FolderWatcher implements AutoCloseable {
     }
 
     /** True when the watcher stopped on its own, for example because the folder was removed. */
-    boolean broken() {
+    public boolean broken() {
         return broken;
     }
 
@@ -159,7 +158,7 @@ final class FolderWatcher implements AutoCloseable {
     }
 
     private static boolean ignored(String relative) {
-        return FolderMarkerFile.isMarkerPath(relative) || relative.equals(FolderSync.IN_FOLDER_TEMP)
-                || relative.startsWith(FolderSync.IN_FOLDER_TEMP + "/");
+        return FolderMarkerFile.isMarkerPath(relative) || relative.equals(FolderMarkerFile.IN_FOLDER_TEMP)
+                || relative.startsWith(FolderMarkerFile.IN_FOLDER_TEMP + "/");
     }
 }

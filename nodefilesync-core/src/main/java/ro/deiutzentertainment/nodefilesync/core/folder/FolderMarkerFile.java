@@ -20,6 +20,9 @@ public final class FolderMarkerFile {
 
     public static final String FILE_NAME = ".nodefilesync-folder-id";
 
+    /** The temporary space a sync keeps inside a synced folder; it is never synced. */
+    public static final String IN_FOLDER_TEMP = ".nodefilesync-tmp";
+
     private FolderMarkerFile() {
     }
 

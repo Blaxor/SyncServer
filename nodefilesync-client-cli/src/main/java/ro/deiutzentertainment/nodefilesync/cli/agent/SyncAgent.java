@@ -1,5 +1,8 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
+
 import io.grpc.Channel;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemovalState;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;

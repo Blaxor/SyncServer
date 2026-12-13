@@ -38,7 +38,7 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
   Windows client uses a Unix-domain socket, not a named pipe; `folder remove` needs `--yes` while the agent runs;
   Linux autostart without login needs `loginctl enable-linger` (printed only).
 - Open questions for the user: cap the retry wait at 5 min?; show "changing" during the send delay?;
-  device names in logs/status (ids only now); the server rescan timer of its own shares (gap 4) needs its own task.
+  device names in logs/status (ids only now); the server watching its own shares (gap 4) is done.
   `folder list --available` shows every share to every enrolled device until D7 adds per-device access;
   a device still receives only the shares it joined.
 - Test-mode setting `NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS` fakes a client clock offset (CLI manual).
@@ -47,7 +47,7 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
   1. D9: `admin recover` needs empty volumes, but the running service already writes to the state volume. [empty = no devices, no folders, empty files volume; recover goes through the control channel]
   2. D4/D7: deletion notes ignore read-only members, so a lagging read-only device keeps a deleted file for good. [read-only members count too; retention bounds the wait]
   3. D4: the 60 s deletion hold is undefined for manual `sync` before the agent exists (D5). [`sync` waits out the hold and shows it]
-  4. D3-D7: the server does not notice edits made directly in its own share files (not built in D3). [server rescans on admin start and on a timer; watcher in D5] — asked the user 2026-12-04.
+  4. ~~D3-D7: the server does not notice edits made directly in its own share files.~~ RESOLVED 2026-12-13: the server watches its shares like a device (design doc section 4, "The server is also a device").
   5. D2/D7: server `status`, `access`, `sync` are not covered by the D2 admin-only channel. [channel carries every server command]
   6. D6: peer address and port, and containers or firewalls that block direct connections, are not specified. [configurable port; fall back to server; D6 open question]
   7. Small: no `folder remove` before D4; `recover accept` missing from the command table; `-13` lacks a blocker link on `-12`.

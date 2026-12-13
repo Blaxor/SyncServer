@@ -5,6 +5,7 @@ import io.grpc.Channel;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
+import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.cli.ClientClock;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
@@ -115,14 +116,14 @@ public final class FolderSync {
     public static final String WAITING_FILE = "waiting.pb";
 
     /** The hidden temporary folder inside a synced folder, used when the state folder is on another disk. */
-    public static final String IN_FOLDER_TEMP = ".nodefilesync-tmp";
+    public static final String IN_FOLDER_TEMP = FolderMarkerFile.IN_FOLDER_TEMP;
 
     private static final long CALL_SECONDS = 60;
     private static final int MAX_PUSH_ATTEMPTS = 5;
     private static final String KEPT_EXCLUDED = "kept, excluded content";
 
     /** How long deletions are held, with no further deletion, before they are sent. */
-    public static final Duration DELETION_HOLD = Duration.ofSeconds(60);
+    public static final Duration DELETION_HOLD = AgentSettings.DEFAULT_DELETION_HOLD;
 
     /** Told how many bytes of the chunks to download, then of those to upload, have been transferred so far. */
     public interface Progress {

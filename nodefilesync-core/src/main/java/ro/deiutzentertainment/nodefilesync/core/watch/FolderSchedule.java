@@ -1,4 +1,4 @@
-package ro.deiutzentertainment.nodefilesync.cli.agent;
+package ro.deiutzentertainment.nodefilesync.core.watch;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -10,11 +10,11 @@ import java.time.Instant;
  * time, up to five minutes (or the rescan interval when that is shorter). While the server cannot be reached nothing but those retries runs.
  * Holds no clock: every call is given the time.
  */
-final class FolderSchedule {
+public final class FolderSchedule {
 
     static final Duration LONGEST_RETRY = Duration.ofMinutes(5);
 
-    enum Due { NONE, CHECK, SYNC }
+    public enum Due { NONE, CHECK, SYNC }
 
     private final Duration checkEvery;
     private final Duration rescanEvery;
@@ -28,7 +28,7 @@ final class FolderSchedule {
     private boolean syncWanted;
 
     /** A folder whose first sync is due at once. */
-    FolderSchedule(Duration sendDelay, Duration checkEvery, Duration rescanEvery, Instant now) {
+    public FolderSchedule(Duration sendDelay, Duration checkEvery, Duration rescanEvery, Instant now) {
         this.sendDelay = sendDelay;
         this.checkEvery = checkEvery;
         this.rescanEvery = rescanEvery;
@@ -37,7 +37,7 @@ final class FolderSchedule {
         this.nextRescan = now;
     }
 
-    void sendDelay(Duration delay) {
+    public void sendDelay(Duration delay) {
         if (delay.equals(sendDelay)) {
             return;
         }
@@ -46,20 +46,20 @@ final class FolderSchedule {
     }
 
     /** A change in the folder was seen at this time. */
-    void changed(Instant at) {
+    public void changed(Instant at) {
         lastChange = at;
     }
 
     /** A sync is wanted as soon as possible. */
-    void syncNow() {
+    public void syncNow() {
         syncWanted = true;
     }
 
-    boolean hasChange() {
+    public boolean hasChange() {
         return lastChange != null;
     }
 
-    Due due(Instant now) {
+    public Due due(Instant now) {
         if (failing) {
             return reached(retryAt, now) ? Due.SYNC : Due.NONE;
         }
@@ -71,7 +71,7 @@ final class FolderSchedule {
     }
 
     /** The earliest time something is due; never before the epoch. */
-    Instant nextWake() {
+    public Instant nextWake() {
         if (failing) {
             return retryAt;
         }
@@ -86,7 +86,7 @@ final class FolderSchedule {
     }
 
     /** A sync begins: changes seen from now on count towards the next one. */
-    void syncStarted() {
+    public void syncStarted() {
         lastChange = null;
         syncWanted = false;
     }
@@ -96,7 +96,7 @@ final class FolderSchedule {
      *
      * @param unfinished files were not ready or are waiting, so the sync is tried again after a growing wait
      */
-    void syncFinished(Instant now, boolean unfinished) {
+    public void syncFinished(Instant now, boolean unfinished) {
         failing = false;
         nextRescan = now.plus(rescanEvery);
         nextCheck = now.plus(checkEvery);
@@ -109,14 +109,14 @@ final class FolderSchedule {
     }
 
     /** A sync or check could not finish (server unreachable or refusing); try again after a growing wait. */
-    void failed(Instant now) {
+    public void failed(Instant now) {
         failing = true;
         syncWanted = false;
         retryAt = now.plus(backoff.next());
     }
 
     /** A version check finished; a sync follows when the server's version differs from the synced one. */
-    void checked(Instant now, boolean differs) {
+    public void checked(Instant now, boolean differs) {
         failing = false;
         nextCheck = now.plus(checkEvery);
         if (differs) {

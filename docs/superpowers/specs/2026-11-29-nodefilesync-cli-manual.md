@@ -24,6 +24,8 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `admin device quota <device> <size\|none>` | changes the limit |
 | `admin device allow-create <device> <on\|off>` | changes the create privilege |
 | `admin folder location <name> [path]` | shows, or sets and moves, where the server stores a folder; destination empty, with enough free space, under the files mount or a mountpoint, and not inside or containing the current path |
+| `admin folder pause <name>` / `resume <name>` | stops, or restarts, looking for edits made directly in a share's folder on the server (kept across restarts); resume starts with a scan; every share is watched from `admin start` on, with the 5 s send delay, a 60 s hold on deletes, and `NODEFILESYNC_VERSION_CHECK_SECONDS` / `NODEFILESYNC_RESCAN_SECONDS` as on a device |
+| `admin status` | per share: `watching` state (`idle`, `changing`, `syncing`, `retrying`, `paused`), last look, files not ready, files changing for 5 minutes or more and the last problem; says `watcher: not running` when no server runs |
 | `admin folder unshare <name>` | ends sharing on all devices; **all files stay**; asks first |
 | `admin webhook set <url>` / `off` / `test` | where alerts are posted (nice to have, built last) |
 | `admin recover` | on a new server with empty volumes: prints a recovery code and the node name |

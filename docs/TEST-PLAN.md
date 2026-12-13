@@ -1169,6 +1169,44 @@ System case:
 | D5-161 | The server's answer names the devices that deleted entries | Integration | AgentSyncTest |
 | D5-162 | The log shows the device id when the server gave no name | Integration | AgentSyncTest |
 
+### The server watches its own shares like a device (NFILESYNC-68)
+
+30 automated cases `D5-163` to `D5-192` (`ServerDeviceTest`, `ShareWatchersTest`) and 1 System case (`D5-304`, `system-test/run.sh`: 37 passed, 0 failed; not counted in the totals). The server compares each share's folder with the share index and sends the difference as a push by the device id `server`; `FolderWatcher`, `FolderSchedule`, `NotReadyFiles`, `Backoff`, `AgentSettings` and `FolderStatus` moved from the client module to `core` (package `core.watch`) so the server runs the same code; no earlier case changed. D5 in all: 192 cases; the plan holds 883. `mvn test`: 1369 runs, 0 failures, 40 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-163 | A file edited in the share folder on the server is sent to the devices, and its chunks can be downloaded | Integration | ServerDeviceTest |
+| D5-164 | A new file made in the share folder is sent | Integration | ServerDeviceTest |
+| D5-165 | A new folder with a file in it is sent with both entries | Integration | ServerDeviceTest |
+| D5-166 | A file deleted in the share folder is held back, then sent as a deletion by `server` | Integration | ServerDeviceTest |
+| D5-167 | The server's deletion note waits for every device that has not applied it | Integration | ServerDeviceTest |
+| D5-168 | A deletion that appears during the hold restarts the hold | Integration | ServerDeviceTest |
+| D5-169 | A file that is back after the hold is not deleted | Integration | ServerDeviceTest |
+| D5-170 | What the server wrote for a device push is not taken for a server edit | Integration | ServerDeviceTest |
+| D5-171 | A device deletion the server applied is not sent back as a new file | Integration | ServerDeviceTest |
+| D5-172 | A device edit is not reverted by the server looking | Integration | ServerDeviceTest |
+| D5-173 | A file edited on the server after a device deleted it is kept as an edit | Integration | ServerDeviceTest |
+| D5-174 | A file edited on both sides goes to the server's copy when it is newer | Integration | ServerDeviceTest |
+| D5-175 | A file edited on both sides goes to the device's copy when it is newer | Integration | ServerDeviceTest |
+| D5-176 | A file a device edited is not deleted by the server's deletion of its older copy | Integration | ServerDeviceTest |
+| D5-177 | A missing share folder changes nothing and is reported | Integration | ServerDeviceTest |
+| D5-178 | Without the folder marker nothing is deleted but new files are sent | Integration | ServerDeviceTest |
+| D5-179 | A marker holding another share id stops deletions too | Integration | ServerDeviceTest |
+| D5-180 | An emptied share folder without its marker deletes nothing | Integration | ServerDeviceTest |
+| D5-181 | A folder that cannot be read is not taken for deleted | Integration | ServerDeviceTest |
+| D5-182 | A name the share does not take is reported and not sent | Integration | ServerDeviceTest |
+| D5-183 | A second look with nothing changed sends nothing | Integration | ServerDeviceTest |
+| D5-184 | A share that is being moved is left alone | Integration | ServerDeviceTest |
+| D5-185 | Pausing a share is kept across restarts | Integration | ServerDeviceTest |
+| D5-186 | A new file made in the share folder is sent with no command | Integration | ShareWatchersTest |
+| D5-187 | An edit made in the share folder is sent with no command | Integration | ShareWatchersTest |
+| D5-188 | A delete made in the share folder is sent after the hold with no command | Integration | ShareWatchersTest |
+| D5-189 | An edit made while the server was not watching is found when it starts | Integration | ShareWatchersTest |
+| D5-190 | A paused share is not watched until it is resumed, then it is scanned | Integration | ShareWatchersTest |
+| D5-191 | Pausing an unknown share is refused | Integration | ShareWatchersTest |
+| D5-192 | `admin status` shows each share and its watcher, running or not | Integration | ShareWatchersTest |
+| D5-304 | A file made, edited and deleted in the share folder on the server reaches the devices with no command typed | System | run.sh |
+
 ### Manual checks (autostart, status and logs)
 
 Run on the user's own machines; does not count toward the totals.

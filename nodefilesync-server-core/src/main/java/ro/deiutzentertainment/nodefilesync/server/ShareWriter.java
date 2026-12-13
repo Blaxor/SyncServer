@@ -38,6 +38,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -102,6 +103,13 @@ public final class ShareWriter {
         }
         Path root = Path.of(folder.get().getPath()).toAbsolutePath().normalize();
         return find(folderId, root, chunkIndexOf(index.loadOrRebuild(folderId)), chunkId);
+    }
+
+    /** Runs the action while no write to the share's folder runs, and keeps writes from starting meanwhile. */
+    <T> T exclusive(String folderId, Supplier<T> action) {
+        synchronized (locks.computeIfAbsent(folderId, k -> new Object())) {
+            return action.get();
+        }
     }
 
     /** Writes whatever the share's folder is missing compared with its manifest. */

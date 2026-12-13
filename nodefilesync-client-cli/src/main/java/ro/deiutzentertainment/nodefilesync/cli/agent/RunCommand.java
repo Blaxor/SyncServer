@@ -1,5 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
+
 import io.grpc.ManagedChannel;
 import picocli.CommandLine.Command;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;

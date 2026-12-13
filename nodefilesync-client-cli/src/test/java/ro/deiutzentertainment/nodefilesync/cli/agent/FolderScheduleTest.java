@@ -1,5 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
+
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;

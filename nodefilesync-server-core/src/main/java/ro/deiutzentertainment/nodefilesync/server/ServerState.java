@@ -13,12 +13,15 @@ import ro.deiutzentertainment.nodefilesync.proto.TServerFolders;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * The server's state folder: {@code folders.pb}, {@code move-journal.pb} and, per share,
@@ -104,6 +107,30 @@ public final class ServerState {
 
     public synchronized void putDevices(String folderId, TFolderDevices devices) {
         write(folderDir(folderId).resolve("devices.pb"), devices.toByteArray());
+    }
+
+    /** True while the server does not look for edits made directly in the share's folder. */
+    public synchronized boolean watchPaused(String folderId) {
+        return pausedIds().contains(folderId);
+    }
+
+    /** Pauses or resumes looking for edits made directly in the share's folder; kept across restarts. */
+    public synchronized void setWatchPaused(String folderId, boolean paused) {
+        Set<String> ids = pausedIds();
+        if (paused ? !ids.add(folderId) : !ids.remove(folderId)) {
+            return;
+        }
+        write(root.resolve("watch-paused.txt"), String.join("\n", ids).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private Set<String> pausedIds() {
+        Set<String> ids = new TreeSet<>();
+        for (String line : new String(read(root.resolve("watch-paused.txt")), StandardCharsets.UTF_8).split("\n")) {
+            if (!line.isBlank()) {
+                ids.add(line.trim());
+            }
+        }
+        return ids;
     }
 
     /** Where the folder's index cache lives; see {@link ServerIndex}. */

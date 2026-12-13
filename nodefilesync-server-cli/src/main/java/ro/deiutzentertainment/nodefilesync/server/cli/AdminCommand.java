@@ -7,6 +7,7 @@ import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrolledDevice;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollmentToken;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
@@ -26,7 +27,7 @@ import java.util.Optional;
 /** The server's administration commands. */
 @Command(name = "admin", description = "Run and manage the server",
         subcommands = {AdminCommand.Start.class, AdminCommand.Token.class, AdminCommand.Device.class,
-                AdminCommand.Folder.class})
+                AdminCommand.Folder.class, AdminCommand.Status.class})
 final class AdminCommand implements Runnable {
 
     @Spec
@@ -204,7 +205,8 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "folder", description = "Shares on the server", subcommands = {FolderLocation.class, FolderUnshare.class})
+    @Command(name = "folder", description = "Shares on the server", subcommands = {FolderLocation.class, FolderUnshare.class, FolderPause.class,
+        FolderResume.class})
     static final class Folder implements Runnable {
         @Spec
         CommandSpec spec;
@@ -252,6 +254,74 @@ final class AdminCommand implements Runnable {
                     + " Sharing it again creates a new share from one copy, after the folder above is emptied or moved.");
             return 0;
         }
+    }
+
+    @Command(name = "status", description = "Whether the server watches each share's folder, and what it found")
+    static final class Status extends AdminOperation {
+        @Override
+        int run(ServerServices services, PrintWriter out, PrintWriter err) {
+            ShareWatchers watchers = services.watchers();
+            out.println(watchers == null ? "watcher: not running (no server is running)" : "watcher: running");
+            for (TServerFolder share : services.state().folders()) {
+                String id = share.getFolderId();
+                FolderStatus s = watchers == null ? null : watchers.status().stream()
+                        .filter(f -> f.name().equals(share.getName())).findFirst().orElse(null);
+                String state = services.state().watchPaused(id) ? "paused" : s == null ? "not watched" : s.state();
+                String last = s == null || s.lastSync() == null ? "never" : s.lastSync().toString();
+                out.println(share.getName() + "  " + state + "  last look " + last
+                        + (s != null && !s.watching() && !services.state().watchPaused(id)
+                        ? "  (not watched; found by the rescan)" : ""));
+                if (s != null) {
+                    s.notReady().forEach(p -> out.println("  not ready: " + p));
+                    s.changing().forEach(p -> out.println("  changing for 5 minutes or more: " + p));
+                    if (!s.problem().isEmpty()) {
+                        out.println("  problem: " + s.problem());
+                    }
+                }
+            }
+            return 0;
+        }
+    }
+
+    @Command(name = "pause", description = "Stop looking for edits made directly in a share's folder on the server")
+    static final class FolderPause extends AdminOperation {
+        @Parameters(index = "0", paramLabel = "<name>", description = "share name")
+        String name;
+
+        @Override
+        int run(ServerServices services, PrintWriter out, PrintWriter err) {
+            return setPaused(services, name, true, out, err);
+        }
+    }
+
+    @Command(name = "resume", description = "Look for edits made directly in a share's folder again, starting with a scan")
+    static final class FolderResume extends AdminOperation {
+        @Parameters(index = "0", paramLabel = "<name>", description = "share name")
+        String name;
+
+        @Override
+        int run(ServerServices services, PrintWriter out, PrintWriter err) {
+            return setPaused(services, name, false, out, err);
+        }
+    }
+
+    private static int setPaused(ServerServices services, String name, boolean paused, PrintWriter out,
+                                 PrintWriter err) {
+        String folded = name.toLowerCase(Locale.ROOT);
+        Optional<TServerFolder> share = services.state().folders().stream()
+                .filter(f -> f.getName().toLowerCase(Locale.ROOT).equals(folded)).findFirst();
+        if (share.isEmpty()) {
+            err.println("error: no share named " + name);
+            return 1;
+        }
+        services.state().setWatchPaused(share.get().getFolderId(), paused);
+        if (services.watchers() != null) {
+            services.watchers().refresh();
+        }
+        out.println((paused ? "paused " : "resumed ") + share.get().getName()
+                + (paused ? ": edits made in its folder on the server are not sent until it is resumed"
+                : ": its folder is scanned now and edits made in it are sent"));
+        return 0;
     }
 
     @Command(name = "location", description = "Show where a share is stored, or move it to a new path")

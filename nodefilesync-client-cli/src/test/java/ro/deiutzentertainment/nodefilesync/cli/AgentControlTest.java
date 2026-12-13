@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.cli.agent.ActivityLog;
 import ro.deiutzentertainment.nodefilesync.cli.agent.AgentControl;
-import ro.deiutzentertainment.nodefilesync.cli.agent.AgentSettings;
+import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.cli.agent.RunningAgent;
 import ro.deiutzentertainment.nodefilesync.cli.agent.SyncAgent;
 import ro.deiutzentertainment.nodefilesync.cli.folder.CliTestSupport;

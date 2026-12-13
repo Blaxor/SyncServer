@@ -1,5 +1,11 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
+import ro.deiutzentertainment.nodefilesync.core.watch.NotReadyFiles;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderWatcher;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
+
 import io.grpc.Channel;
 import io.grpc.StatusRuntimeException;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderLeave;
