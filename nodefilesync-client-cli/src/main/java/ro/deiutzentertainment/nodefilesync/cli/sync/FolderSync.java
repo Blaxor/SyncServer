@@ -424,6 +424,7 @@ public final class FolderSync {
         }
         List<TFileMetadata> toDelete = new ArrayList<>();
         List<TFileMetadata> toApply = new ArrayList<>();
+        Set<String> pendingDeletes = new LinkedHashSet<>();
         Map<String, String> localByFold = new HashMap<>();
         local.keySet().forEach(p -> localByFold.put(WindowsNameValidator.caseFold(p), p));
         List<TFileMetadata> toSend = new ArrayList<>();
@@ -450,6 +451,7 @@ public final class FolderSync {
             } else if (s == null) {
                 TFileMetadata note = notes.get(path);
                 if (note != null && DeletedVersion.matches(l, note)) {
+                    pendingDeletes.add(path);
                     if (mayDelete) {
                         toApply.add(l);
                         tally.deletedBy.put(path, note.getDeletedBy());
@@ -485,6 +487,9 @@ public final class FolderSync {
             toApply.clear();
         }
         List<TFileMetadata> removed = applyDeletions(folder, toApply, onDisk, excludes, tally, toSend);
+        removed.forEach(r -> pendingDeletes.remove(relativePath(r)));
+        toSend.forEach(r -> pendingDeletes.remove(relativePath(r)));
+        tally.notReady.addAll(pendingDeletes);
         Set<String> deletePaths = new HashSet<>();
         toDelete.forEach(d -> deletePaths.add(relativePath(d)));
         boolean holding = !toDelete.isEmpty() && !deletionHold.isZero() && !tally.held.containsAll(deletePaths);
@@ -518,8 +523,9 @@ public final class FolderSync {
             toDelete.forEach(d -> progress.deleted(relativePath(d), ""));
         }
         removed.addAll(toDelete);
+        long reported = pendingDeletes.isEmpty() ? version : lastSentManifest.getVersion();
         saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, removed, refusedPaths, local, onServer, excludes,
-                version);
+                reported);
         if (holding) {
             try {
                 pause.sleep(deletionHold);

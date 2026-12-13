@@ -12,11 +12,11 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
     `66b3e07` `folder remove` and `admin folder unshare` (-35), `00a6be9` D4 tests and lessons (-36).
   - D5 commits: `cde705a` `run` agent with watcher and checks (-15), `87cf493` control channel, stop, install,
     status, logs (-37), `fd3b403` D5 tests and lessons (-38), `17aac2f` release jars, README setup guide, game-save run (-17).
-- Full suite: 1319 runs, 0 failures, 47 skipped (all skips are `@Disabled("Bug: ...")` Syncthing-lesson tests).
+- Full suite: 1321 runs, 0 failures, 45 skipped (all skips are `@Disabled("Bug: ...")` Syncthing-lesson tests).
   System test `system-test/run.sh`: 36 passed.
 - Release jars: `mvn -B -DskipTests package` → `nodefilesync-client-cli/target/release/nodefilesync-client.jar`,
   `nodefilesync-server-cli/target/release/nodefilesync-server.jar`.
-- Test plan: `docs/TEST-PLAN.md`, total 822 cases; manual checklists D1-M*, D2-M1..M8, D3-M1..M9, D4-M1..M14, D5-M1..M25 (not run;
+- Test plan: `docs/TEST-PLAN.md`, total 826 cases; manual checklists D1-M*, D2-M1..M8, D3-M1..M9, D4-M1..M14, D5-M1..M25 (not run;
   D5-M20..M25 is the real Windows/Linux game-save check).
 - Modules: proto, core, server-core, client-cli, server-cli. Java 25, image `maven:3.9.11-eclipse-temurin-25`.
 - Documents (read in this order):
@@ -37,8 +37,7 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
   lost state checked against what the device last reported; no journal, deletion notes stay until the device reports the applied version;
   Windows client uses a Unix-domain socket, not a named pipe; `folder remove` needs `--yes` while the agent runs;
   Linux autostart without login needs `loginctl enable-linger` (printed only).
-- Open questions for the user: a failed delete is reported as applied, so the file comes back (suggest: keep the note until applied);
-  type changes, case-only renames and folder renames sync badly; cap the retry wait at 5 min?; show "changing" during the send delay?;
+- Open questions for the user: type changes, case-only renames and folder renames sync badly; cap the retry wait at 5 min?; show "changing" during the send delay?;
   device names in logs/status (ids only now); the server rescan timer of its own shares (gap 4) needs its own task.
   `folder list --available` shows every share to every enrolled device until D7 adds per-device access;
   a device still receives only the shares it joined.

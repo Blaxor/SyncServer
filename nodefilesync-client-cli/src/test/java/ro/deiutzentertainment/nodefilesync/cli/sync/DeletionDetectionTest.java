@@ -278,6 +278,7 @@ class DeletionDetectionTest extends SyncDevicesTestBase {
         laptop.sync();
         Files.delete(laptop.file("a.txt"));
         laptop.sync();
+        laptop.sync();
         pc.sync();
 
         assertTrue(entry("a.txt").isEmpty());

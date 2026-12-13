@@ -899,6 +899,17 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 | D4-141 | The same seed gives the same plan and another seed another plan | Unit | DeletionRandomRunTest |
 | D4-142 | Devices converge after random edits, deletes and restarts | Integration | DeletionRandomRunTest |
 | D4-143 | Devices converge after random edits, deletes, restarts and network cuts | Integration | DeletionRandomRunTest |
+
+### Failed deletes stay pending (NFILESYNC-65)
+
+4 automated cases `D4-144` to `D4-147` (Integration). A delete that cannot be applied stays pending: the file is listed as not ready, the device keeps reporting the older version so the server keeps the note, and the delete is applied on a later sync. The two lesson tests that covered this (missing marker, unwritable folder) are no longer `@Disabled` and are cases D4-144 and D4-145. D4 in all: 147 cases; the plan holds 826. `mvn test`: 1321 runs, 0 failures, 45 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-144 | A delete stopped by a missing marker is applied once the marker is back | Integration | SyncthingLessonsDeletionsApplyTest |
+| D4-145 | A delete stopped by an unwritable folder is applied on the next sync and the file does not return | Integration | SyncthingLessonsDeletionsApplyTest |
+| D4-146 | A failed delete shows as not ready on every sync and the server keeps the note until it is applied | Integration | DeletionSafeguardsTest |
+| D4-147 | A file edited while its delete is pending wins as an edit | Integration | DeletionSafeguardsTest |
 | D4-301 | A deleted file waits out the 60 second hold, then disappears on the server and the other device | System | run.sh |
 
 ### D4 manual checklist
