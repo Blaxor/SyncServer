@@ -988,7 +988,7 @@ System case:
 | D5-013 | The whole folder is synced every rescan interval | Unit | FolderScheduleTest |
 | D5-014 | A sync delays the next check and rescan | Unit | FolderScheduleTest |
 | D5-015 | An unfinished sync is retried after the send delay then after twice as long each time | Unit | FolderScheduleTest |
-| D5-016 | Retry waits never grow beyond the rescan interval | Unit | FolderScheduleTest |
+| D5-016 | Retry waits never grow beyond the rescan interval when that is shorter than five minutes | Unit | FolderScheduleTest |
 | D5-017 | A sync that finishes clean stops the retries and starts over | Unit | FolderScheduleTest |
 | D5-018 | While the server cannot be reached only retries run and they back off | Unit | FolderScheduleTest |
 | D5-019 | Changes and checks do not wake a failing folder before its retry | Unit | FolderScheduleTest |
@@ -1140,7 +1140,7 @@ System case:
 | D5-146 | Another thread keeps printing to the real stream | Unit | ThreadOutputTest |
 | D5-147 | Uninstall puts the original streams back | Unit | ThreadOutputTest |
 | D5-148 | Closing the control channel waits for a reply still being made | Integration | ControlChannelTest |
-| D5-149 | The log names what was deleted and by which device | Integration | AgentSyncTest |
+| D5-149 | The log names what was deleted and by which device, by the device's name and not its id | Integration | AgentSyncTest |
 
 ### Hung server, game-save runs and Syncthing lessons (NFILESYNC-38)
 
@@ -1156,6 +1156,18 @@ System case:
 | D5-155 | A save slot deleted on the PC is removed from the laptop after the hold | Integration | AgentGameSavesTest |
 | D5-156 | A laptop that was off gets the latest save when its agent starts, and nothing else | Integration | AgentGameSavesTest |
 | D5-157 | A save written while the agent was stopped is sent when it starts again | Integration | AgentGameSavesTest |
+
+### Retry cap, "changing" status and device names (NFILESYNC-67)
+
+5 automated cases `D5-158` to `D5-162`. The wait after a failed or unfinished sync is capped at 5 minutes (or the rescan interval when that is shorter) instead of the rescan interval; `status` shows `changing` while a change waits out the send delay; the server's manifest answer carries the names of the devices that deleted entries, and the log shows the name, or the id when the server gave none. D5-016 and D5-149 were rewritten for these rules and keep their ids. D5 in all: 162 cases; the plan holds 853. `mvn test`: 1339 runs, 0 failures, 40 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D5-158 | Retry waits after failures never grow beyond five minutes | Unit | FolderScheduleTest |
+| D5-159 | A send delay longer than five minutes still retries after five | Unit | FolderScheduleTest |
+| D5-160 | A change waiting out the send delay shows as `changing`, then `idle` | Integration | AgentSyncTest |
+| D5-161 | The server's answer names the devices that deleted entries | Integration | AgentSyncTest |
+| D5-162 | The log shows the device id when the server gave no name | Integration | AgentSyncTest |
 
 ### Manual checks (autostart, status and logs)
 

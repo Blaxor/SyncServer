@@ -118,7 +118,7 @@ final class FolderWorker implements Runnable {
     FolderStatus status() {
         synchronized (lock) {
             Instant now = Instant.now(clock);
-            String state = syncing ? "syncing" : retrying ? "retrying" : "idle";
+            String state = syncing ? "syncing" : schedule.hasChange() ? "changing" : retrying ? "retrying" : "idle";
             return new FolderStatus(name, state, notReady.all(), notReady.changing(now, settings.changingAfter()),
                     waiting, problem, watcher != null, lastSync);
         }

@@ -110,6 +110,29 @@ class AgentSyncTest extends SyncDevicesTestBase {
         write(file, text, now() - 5_000);
     }
 
+    /** Removes the device names from every manifest answer, as a server that does not send them would. */
+    private static final class WithoutDeviceNames implements ClientInterceptor {
+        @Override
+        public <Q, R> ClientCall<Q, R> interceptCall(MethodDescriptor<Q, R> method, CallOptions options,
+                                                     Channel next) {
+            return new ForwardingClientCall.SimpleForwardingClientCall<>(next.newCall(method, options)) {
+                @Override
+                public void start(Listener<R> listener, Metadata headers) {
+                    super.start(new io.grpc.ForwardingClientCallListener.SimpleForwardingClientCallListener<>(listener) {
+                        @Override
+                        @SuppressWarnings("unchecked")
+                        public void onMessage(R message) {
+                            if (message instanceof ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse m) {
+                                message = (R) m.toBuilder().clearDeviceNames().build();
+                            }
+                            super.onMessage(message);
+                        }
+                    }, headers);
+                }
+            };
+        }
+    }
+
     /** Counts the full manifest requests, one for each sync. */
     private static final class Syncs implements ClientInterceptor {
         final AtomicInteger count = new AtomicInteger();
@@ -331,7 +354,47 @@ class AgentSyncTest extends SyncDevicesTestBase {
         await(() -> !Files.exists(laptop.file("old.sav")), "file gone from the laptop");
 
         assertTrue(log().contains("Docs: deleted old.sav (by this device)"), log());
+        assertTrue(log().contains("Docs: deleted old.sav (by device pc)"), log());
+        assertFalse(log().contains(pc.credentials.getDeviceId()), log());
+    }
+
+    @Test
+    void theServerAnswerNamesTheDevicesThatDeleted() throws Exception {
+        run(pc, QUICK);
+        SyncAgent laptopAgent = run(laptop, QUICK);
+        writeNow(pc.file("old.sav"), "x");
+        await(() -> Files.exists(laptop.file("old.sav")), "file on the laptop");
+        laptopAgent.close();
+        Files.delete(pc.file("old.sav"));
+        await(() -> !Files.exists(onServer("old.sav")), "file gone from the server");
+
+        assertEquals(java.util.Map.of(pc.credentials.getDeviceId(), "pc"),
+                laptop.sync.manifest(FOLDER_ID).getDeviceNamesMap());
+    }
+
+    @Test
+    void theLogShowsTheIdWhenTheServerGaveNoName() throws Exception {
+        run(pc, QUICK);
+        run(laptop, registryFor(laptop, QUICK), settings(), ClientInterceptors.intercept(laptop.channel,
+                new WithoutDeviceNames()));
+        writeNow(pc.file("old.sav"), "x");
+        await(() -> Files.exists(laptop.file("old.sav")), "file on the laptop");
+
+        Files.delete(pc.file("old.sav"));
+        await(() -> !Files.exists(laptop.file("old.sav")), "file gone from the laptop");
+
         assertTrue(log().contains("Docs: deleted old.sav (by device " + pc.credentials.getDeviceId() + ")"), log());
+    }
+
+    @Test
+    void aChangeWaitingOutTheSendDelayShowsAsChanging() throws Exception {
+        SyncAgent agent = run(pc, Duration.ofSeconds(3));
+
+        writeNow(pc.file("a.sav"), "x");
+
+        await(() -> status(agent).orElseThrow().state().equals("changing"), "state changing");
+        await(() -> Files.exists(onServer("a.sav")), "a.sav on the server");
+        await(() -> status(agent).orElseThrow().state().equals("idle"), "state idle again");
     }
 
     @Test

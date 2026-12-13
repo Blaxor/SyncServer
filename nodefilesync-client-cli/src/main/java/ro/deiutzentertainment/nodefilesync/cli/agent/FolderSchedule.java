@@ -7,10 +7,12 @@ import java.time.Instant;
  * When one folder next needs a sync or a version check. A change is sent once no further change has come for
  * the send delay; the server version is compared every check interval; the whole folder is synced every rescan
  * interval. A sync that left files not ready is retried after the send delay, then after twice as long each
- * time, up to the rescan interval. While the server cannot be reached nothing but those retries runs.
+ * time, up to five minutes (or the rescan interval when that is shorter). While the server cannot be reached nothing but those retries runs.
  * Holds no clock: every call is given the time.
  */
 final class FolderSchedule {
+
+    static final Duration LONGEST_RETRY = Duration.ofMinutes(5);
 
     enum Due { NONE, CHECK, SYNC }
 
@@ -30,7 +32,7 @@ final class FolderSchedule {
         this.sendDelay = sendDelay;
         this.checkEvery = checkEvery;
         this.rescanEvery = rescanEvery;
-        this.backoff = new Backoff(sendDelay, rescanEvery);
+        this.backoff = new Backoff(sendDelay, retryCap(rescanEvery));
         this.nextCheck = now.plus(checkEvery);
         this.nextRescan = now;
     }
@@ -40,7 +42,7 @@ final class FolderSchedule {
             return;
         }
         this.sendDelay = delay;
-        this.backoff = new Backoff(delay, rescanEvery);
+        this.backoff = new Backoff(delay, retryCap(rescanEvery));
     }
 
     /** A change in the folder was seen at this time. */
@@ -120,6 +122,10 @@ final class FolderSchedule {
         if (differs) {
             syncWanted = true;
         }
+    }
+
+    private static Duration retryCap(Duration rescanEvery) {
+        return rescanEvery.compareTo(LONGEST_RETRY) < 0 ? rescanEvery : LONGEST_RETRY;
     }
 
     private static boolean reached(Instant time, Instant now) {

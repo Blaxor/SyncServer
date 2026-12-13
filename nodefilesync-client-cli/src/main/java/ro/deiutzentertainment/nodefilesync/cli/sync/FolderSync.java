@@ -138,7 +138,7 @@ public final class FolderSync {
 
         /**
          * Told that the entry at this path is deleted: removed here because another device deleted it
-         * ({@code byDevice} is that device's id), or sent as deleted by this device ({@code byDevice} is empty).
+         * ({@code byDevice} is that device's name), or sent as deleted by this device ({@code byDevice} is empty).
          */
         default void deleted(String relativePath, String byDevice) {
         }
@@ -211,6 +211,13 @@ public final class FolderSync {
         final Map<String, RefusedEntry> kept = new LinkedHashMap<>();
         /** The device that deleted each entry this sync is removing, by path. */
         final Map<String, String> deletedBy = new HashMap<>();
+        /** The server's names of the devices that deleted entries, by device id. */
+        final Map<String, String> deviceNames = new HashMap<>();
+
+        /** The device's name, or its id when the server gave none; empty stays empty. */
+        String deviceName(String deviceId) {
+            return deviceNames.getOrDefault(deviceId, deviceId);
+        }
         String deletionsStopped = "";
         boolean pausedForSpace;
         boolean serverCopyIncomplete;
@@ -367,6 +374,8 @@ public final class FolderSync {
         Map<String, TWaitingReplace> waiting = readWaiting(waitingFile);
         tally.notTaken.clear();
         tally.notReady.clear();
+        tally.deviceNames.clear();
+        tally.deviceNames.putAll(answer.getDeviceNamesMap());
         tally.kept.clear();
         tally.deletionsStopped = "";
 
@@ -463,7 +472,7 @@ public final class FolderSync {
                     pendingDeletes.add(path);
                     if (mayDelete) {
                         toApply.add(l);
-                        tally.deletedBy.put(path, note.getDeletedBy());
+                        tally.deletedBy.put(path, tally.deviceName(note.getDeletedBy()));
                     }
                 } else if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY && excludedParents.contains(path)
                         && !localParents.contains(path)) {
@@ -636,7 +645,7 @@ public final class FolderSync {
             localByFold.remove(WindowsNameValidator.caseFold(old));
             tally.applied++;
             tally.wrote(old);
-            tally.progress.deleted(old, notes.get(old).getDeletedBy());
+            tally.progress.deleted(old, tally.deviceName(notes.get(old).getDeletedBy()));
         }
     }
 

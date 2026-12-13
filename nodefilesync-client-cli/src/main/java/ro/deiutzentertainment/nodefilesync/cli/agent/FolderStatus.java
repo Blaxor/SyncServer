@@ -7,7 +7,8 @@ import java.util.List;
  * What the agent knows about one folder it keeps in sync.
  *
  * @param name     the folder's name
- * @param state    {@code syncing} while a sync runs, {@code retrying} while the server cannot be reached or files
+ * @param state    {@code syncing} while a sync runs, {@code changing} while a change waits out the send delay,
+ *                 {@code retrying} while the server cannot be reached or files
  *                 are not ready, otherwise {@code idle}
  * @param notReady files that were locked or still changing at the last sync, sorted
  * @param changing the not ready files that have stayed so for the changing time or longer

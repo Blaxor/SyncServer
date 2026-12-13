@@ -167,9 +167,9 @@ public final class SyncRunner {
         }
     }
 
-    /** Who deleted an entry, in words: this device when no id is given. */
-    public static String deletedBy(String deviceId) {
-        return deviceId == null || deviceId.isEmpty() ? "by this device" : "by device " + deviceId;
+    /** Who deleted an entry, in words: this device when no name is given. */
+    public static String deletedBy(String deviceName) {
+        return deviceName == null || deviceName.isEmpty() ? "by this device" : "by device " + deviceName;
     }
 
     /** A server error in plain words. */

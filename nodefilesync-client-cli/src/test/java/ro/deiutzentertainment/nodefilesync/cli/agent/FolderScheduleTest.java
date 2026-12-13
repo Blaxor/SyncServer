@@ -126,7 +126,7 @@ class FolderScheduleTest {
 
     @Test
     void retryWaitsNeverGrowBeyondTheRescanInterval() {
-        FolderSchedule s = new FolderSchedule(Duration.ofMinutes(20), Duration.ofHours(2), Duration.ofHours(1), T0);
+        FolderSchedule s = new FolderSchedule(Duration.ofSeconds(5), Duration.ofHours(2), Duration.ofMinutes(2), T0);
         Instant now = T0;
         for (int i = 0; i < 6; i++) {
             s.syncStarted();
@@ -137,7 +137,31 @@ class FolderScheduleTest {
         s.syncStarted();
         s.syncFinished(now, true);
 
-        assertEquals(now.plus(Duration.ofHours(1)), s.nextWake());
+        assertEquals(now.plus(Duration.ofMinutes(2)), s.nextWake());
+    }
+
+    @Test
+    void retryWaitsAfterFailuresNeverGrowBeyondFiveMinutes() {
+        FolderSchedule s = schedule();
+        Instant now = T0;
+        for (int i = 0; i < 12; i++) {
+            s.failed(now);
+            assertFalse(s.nextWake().isAfter(now.plus(Duration.ofMinutes(5))), "wait " + i);
+            now = s.nextWake();
+        }
+
+        s.failed(now);
+
+        assertEquals(now.plus(Duration.ofMinutes(5)), s.nextWake());
+    }
+
+    @Test
+    void aSendDelayLongerThanFiveMinutesStillRetriesAfterFive() {
+        FolderSchedule s = new FolderSchedule(Duration.ofMinutes(20), Duration.ofMinutes(1), Duration.ofHours(1), T0);
+
+        s.failed(T0);
+
+        assertEquals(T0.plus(Duration.ofMinutes(5)), s.nextWake());
     }
 
     @Test

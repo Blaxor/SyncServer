@@ -78,6 +78,8 @@ message TGetManifestResponse {
   int64 clock_offset_millis = 2;
   // An offset larger than this, either way, is shown as a warning.
   int64 clock_warning_millis = 3;
+  // The names of the devices that deleted entries in the manifest, by device id.
+  map<string, string> device_names = 4;
 }
 
 // A push names the version it was built from (`base_version`); the coordinator rejects it if
