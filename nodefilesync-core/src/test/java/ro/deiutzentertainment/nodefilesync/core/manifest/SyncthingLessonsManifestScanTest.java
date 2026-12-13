@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.manifest;
 
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
@@ -144,7 +143,6 @@ class SyncthingLessonsManifestScanTest {
     }
 
     @Test
-    @Disabled("Bug: ManifestBuilder walks folders recursively and overflows the stack on a 1200-level deep tree")
     void deepFolderTreeScansWithoutStackOverflow() throws IOException {
         StringBuilder rel = new StringBuilder();
         for (int i = 0; i < 1200; i++) {
@@ -216,7 +214,6 @@ class SyncthingLessonsManifestScanTest {
     }
 
     @Test
-    @Disabled("Bug: a file deleted during the scan is reported as a refused entry instead of being skipped")
     void filesDeletedWhileScanningAreNotReportedAsRefused() throws Exception {
         int count = 4000;
         for (int i = 0; i < count; i++) {

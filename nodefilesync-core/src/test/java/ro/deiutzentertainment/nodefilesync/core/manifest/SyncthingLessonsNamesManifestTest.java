@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.manifest;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
@@ -135,7 +134,6 @@ class SyncthingLessonsNamesManifestTest {
     }
 
     @Test
-    @Disabled("Bug: when the winning folder is walked before its case-clash sibling, the clash list is reset and the losing folder and its files are included")
     void caseOnlyClashBetweenFoldersRefusesTheLosingFolderWithItsContent() throws IOException {
         write("blah/one.txt", "1");
         write("Blah/two.txt", "2");
@@ -200,7 +198,6 @@ class SyncthingLessonsNamesManifestTest {
     }
 
     @Test
-    @Disabled("Bug: the scan keeps names as found on disk and does not convert them to NFC")
     void decomposedNameIsStoredInComposedForm() throws IOException {
         write("café.txt", "x");
         TMetadata m = new ManifestBuilder(root).build();
@@ -209,7 +206,6 @@ class SyncthingLessonsNamesManifestTest {
     }
 
     @Test
-    @Disabled("Bug: names that differ only by Unicode normalisation both enter the manifest")
     void composedAndDecomposedSpellingsOfOneNameGiveOneEntry() throws IOException {
         write("café.txt", "composed");
         write("café.txt", "decomposed");

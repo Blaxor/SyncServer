@@ -20,9 +20,9 @@ Source: all GitHub issues labelled `bug` at https://github.com/syncthing/syncthi
 | D9 server rebuild | 0 | |
 | Not applicable (no equivalent feature) | 1,249 | [not-applicable.md](not-applicable.md) |
 
-Of the 686 tested now: 479 tested and passing, 38 where NodeFileSync has the same bug (test disabled), and
+Of the 686 tested now: 485 tested and passing, 32 where NodeFileSync has the same bug (test disabled), and
 169 duplicates of another issue's lesson. In all: **506 new test methods in 57 classes** named `SyncthingLessons*Test`,
-1 to 3 per lesson; 466 pass and 40 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
+1 to 3 per lesson; 472 pass and 34 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
 `SyncthingLessonsTwoWay*Test`, `SyncthingLessonsJoinTest` and `SyncthingLessonsHashReuseTest`. The D4 lessons (120 issues) live in `SyncthingLessonsDeletionsRootTest`, `SyncthingLessonsDeletionsApplyTest`, `SyncthingLessonsDeletionsRenameTest`, `SyncthingLessonsDeletionsRemoveTest` (client-cli) and `SyncthingLessonsDeletionsChunksTest` (server-core); some are also covered by the D4 test cases in TEST-PLAN. The D5 lessons (121 issues) live in `SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest` and `SyncthingLessonsAutostartTest` (client-cli).
 
 Tracking: [by-test.md](by-test.md) lists the Syncthing issues each test covers (check it before changing or removing a test);
@@ -37,7 +37,6 @@ Each has a disabled test with the reason in `@Disabled("Bug: ...")`. Fix the cod
 
 | Jira | Area | Bugs |
 |---|---|---|
-| NFILESYNC-56 | Folder scan | stack overflow on very deep trees; file deleted mid-scan reported as refused; excluded folders still walked; names not converted to NFC; case-clash sibling folder included |
 | NFILESYNC-57 | Names and excludes | escaped `\[` `\]` broken by the normalizer; exclude patterns not NFC-normalised; sharp s folds to SS; no name length limit |
 | NFILESYNC-58 | File writes | rebuilt files lose their mode (0600 temp file); every move failure reported as "file still open", cause dropped; symlinked state file replaced by a regular file; temp files of an interrupted write never removed; folder registry rewritten in place; chunk store prune ignores partial uploads |
 | NFILESYNC-59 | Server share safety | missing share folder throws; plain file in place of the share folder throws; missing marker not checked; index cache trusted over the files (may be intended); unreadable index not rebuilt |
@@ -45,6 +44,8 @@ Each has a disabled test with the reason in `@Disabled("Bug: ...")`. Fix the cod
 | NFILESYNC-62 | Scan speed (D3) | every scan rehashes every file (no size and mtime reuse); conflicts with the test that a same-size, same-time change is caught, so it needs a decision first |
 | NFILESYNC-64 | Agent (D5) | the retry wait can grow to an hour (may be intended); the own-writes list is never pruned; status says idle while a change waits for the send delay; an excluded file that cannot be read is listed as not ready; the watcher thread ends silently when its listener throws once |
 | NFILESYNC-60 | Startup and CLI | port already in use gives a raw error; empty user home gives a relative state folder; `enroll` again overwrites credentials; `--help` only on the top-level command; registry entry missing fields gets wrong defaults or a NullPointerException |
+
+Fixed: the five folder scan bugs listed under NFILESYNC-56 (stack overflow on a very deep tree; a file deleted mid-scan reported as refused; excluded folders still walked; names not converted to NFC; case-clash sibling folder included) were fixed by NFILESYNC-56.
 
 Fixed: the four deletion bugs listed under NFILESYNC-63 (a delete that could not be applied came back; a path that changes between file, folder and link never synced; a case-only rename never synced; renaming a folder uploaded every file again) were fixed by NFILESYNC-65 and NFILESYNC-66.
 
