@@ -130,35 +130,44 @@ public final class ShareWriter {
         boolean diskFull = false;
         boolean failed = false;
 
-        removeDeleted(root, entries, written);
-
-        for (TFileMetadata e : entries) {
-            String path = Coordinator.relativePath(e);
-            if (e.getDeleted() || FolderMarkerFile.isMarkerPath(path) || upToDate(e, written.get(path))) {
-                continue;
-            }
-            Path target = insideShare(root, path);
-            if (target == null) {
-                continue;
-            }
-            try {
-                boolean done = switch (e.getEntryType()) {
-                    case E_ENTRY_TYPE_DIRECTORY -> writeDirectory(target);
-                    case E_ENTRY_TYPE_SYMLINK -> writeSymlink(root, target, e.getSymlinkTarget());
-                    case E_ENTRY_TYPE_FILE -> writeFile(folderId, root, target, path, e, written.get(path),
-                            serverChunks, assembleDir, missing);
-                    default -> true;
-                };
-                if (done) {
-                    written.put(path, e);
-                } else {
+        // Deleted entries are removed after the new ones are written, so a renamed file is copied from
+        // the old one. A second round writes what had to wait for the removal of what stood in its way.
+        for (int round = 0; round < 2; round++) {
+            failed = false;
+            missing.clear();
+            for (TFileMetadata e : entries) {
+                String path = Coordinator.relativePath(e);
+                if (e.getDeleted() || FolderMarkerFile.isMarkerPath(path) || upToDate(e, written.get(path))) {
+                    continue;
+                }
+                Path target = insideShare(root, path);
+                if (target == null) {
+                    continue;
+                }
+                try {
+                    removeOtherKind(target, written.get(path), e.getEntryType());
+                    boolean done = switch (e.getEntryType()) {
+                        case E_ENTRY_TYPE_DIRECTORY -> writeDirectory(target);
+                        case E_ENTRY_TYPE_SYMLINK -> writeSymlink(root, target, e.getSymlinkTarget());
+                        case E_ENTRY_TYPE_FILE -> writeFile(folderId, root, target, path, e, written.get(path),
+                                serverChunks, assembleDir, missing);
+                        default -> true;
+                    };
+                    if (done) {
+                        written.put(path, e);
+                    } else {
+                        failed = true;
+                    }
+                } catch (InsufficientDiskSpaceException ex) {
+                    diskFull = true;
+                    break;
+                } catch (IOException | RuntimeException ex) {
                     failed = true;
                 }
-            } catch (InsufficientDiskSpaceException ex) {
-                diskFull = true;
+            }
+            removeDeleted(root, entries, written);
+            if (!failed || diskFull) {
                 break;
-            } catch (IOException | RuntimeException ex) {
-                failed = true;
             }
         }
 
@@ -203,6 +212,13 @@ public final class ShareWriter {
             } catch (IOException e) {
                 // A folder that is not empty, or a file that cannot be removed now, stays; the next write tries again.
             }
+        }
+    }
+
+    /** Removes the entry the share holds at the path when it is of another kind than the one to be written. */
+    private static void removeOtherKind(Path target, TFileMetadata have, EEntryType wanted) throws IOException {
+        if (have != null && have.getEntryType() != wanted && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            Files.delete(target);
         }
     }
 

@@ -910,6 +910,40 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 | D4-145 | A delete stopped by an unwritable folder is applied on the next sync and the file does not return | Integration | SyncthingLessonsDeletionsApplyTest |
 | D4-146 | A failed delete shows as not ready on every sync and the server keeps the note until it is applied | Integration | DeletionSafeguardsTest |
 | D4-147 | A file edited while its delete is pending wins as an edit | Integration | DeletionSafeguardsTest |
+
+### Type changes, case-only renames and folder renames (NFILESYNC-66)
+
+22 automated cases `D4-148` to `D4-169` (Integration, and Unit for the four server cases). A path that changes between file, folder and link is sent as a delete and a create in one push and applied on the other devices; a case-only rename makes the new name win on every device; a renamed folder uploads no data the server already holds (the server now removes deleted paths only after writing the new ones). The five lesson tests that covered this are no longer `@Disabled` and are cases D4-148 to D4-152; four lesson tests that asserted the old refusal were replaced by them. D4 in all: 169 cases; the plan holds 848. `mvn test`: 1334 runs, 0 failures, 40 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-148 | A case-only rename reaches every device as one file | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-149 | A file replaced by a folder of the same name reaches every device | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-150 | A folder replaced by a file of the same name reaches every device | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-151 | A file replaced by a link reaches every device | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-152 | Renaming a folder does not upload its files again | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-153 | An entry deleted and created again at the same path in one push ends as the new entry | Unit | CoordinatorDeletionTest |
+| D4-154 | The new entry is kept when it is listed before the delete of the same path | Unit | CoordinatorDeletionTest |
+| D4-155 | A name that differs only in case is accepted when the old name is deleted in the same push | Unit | CoordinatorDeletionTest |
+| D4-156 | A name that differs only in case is still refused while the old name is live | Unit | CoordinatorDeletionTest |
+| D4-157 | A link replaced by a folder reaches every device | Integration | TypeChangeAndRenameSyncTest |
+| D4-158 | A folder with several files replaced by a file leaves nothing behind on any device | Integration | TypeChangeAndRenameSyncTest |
+| D4-159 | A type change is kept on the sending device when another device edited the file first | Integration | TypeChangeAndRenameSyncTest |
+| D4-160 | A file edited here is kept when another device replaced it with a link | Integration | TypeChangeAndRenameSyncTest |
+| D4-161 | A type change is held back with its deletes and sent once the hold is over | Integration | TypeChangeAndRenameSyncTest |
+| D4-162 | A case-only rename of a folder moves every file under it | Integration | TypeChangeAndRenameSyncTest |
+| D4-163 | A case-only rename removes the old name before the new name is written (case-insensitive target) | Integration | TypeChangeAndRenameSyncTest |
+| D4-164 | Devices that renamed a file in different letter case end with one name each | Integration | TypeChangeAndRenameSyncTest |
+| D4-165 | A case-only rename is not applied over a local edit of the old name | Integration | TypeChangeAndRenameSyncTest |
+| D4-166 | A case-only rename stays a rename while the deletion is held back | Integration | TypeChangeAndRenameSyncTest |
+| D4-167 | Renaming a folder of 40 files uploads no file data | Integration | TypeChangeAndRenameSyncTest |
+| D4-168 | Renaming a folder with one edited file uploads only that file | Integration | TypeChangeAndRenameSyncTest |
+| D4-169 | A file moved to another folder uploads no file data | Integration | TypeChangeAndRenameSyncTest |
+
+System case:
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
 | D4-301 | A deleted file waits out the 60 second hold, then disappears on the server and the other device | System | run.sh |
 
 ### D4 manual checklist

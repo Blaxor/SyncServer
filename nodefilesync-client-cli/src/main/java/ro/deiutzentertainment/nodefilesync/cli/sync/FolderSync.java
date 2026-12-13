@@ -102,7 +102,9 @@ import java.util.stream.Stream;
  * pushed in between, the sync starts over from the new server manifest. A file or folder that was synced and
  * is now gone from this device is sent as a deletion once no further deletion has appeared for the hold time;
  * it removes only the version this device had synced. A deletion recorded by another device removes the local
- * file only when it is still that version.
+ * file only when it is still that version. A path that changed between file, folder and link is sent as a
+ * delete and a create, or replaced here, when only one side changed it; a name changed only in letter case
+ * replaces the old name on both sides.
  */
 public final class FolderSync {
 
@@ -427,6 +429,12 @@ public final class FolderSync {
         Set<String> pendingDeletes = new LinkedHashSet<>();
         Map<String, String> localByFold = new HashMap<>();
         local.keySet().forEach(p -> localByFold.put(WindowsNameValidator.caseFold(p), p));
+        List<TFileMetadata> removedEarly = new ArrayList<>();
+        if (mayDelete) {
+            removeCaseRenamed(folder, onServer, notes, local, onDisk, localByFold, blocked, removedEarly, tally);
+        }
+        List<TFileMetadata> typeDeletes = new ArrayList<>();
+        List<TFileMetadata> typeReceive = new ArrayList<>();
         List<TFileMetadata> toSend = new ArrayList<>();
         List<TFileMetadata> toReceive = new ArrayList<>();
         Map<String, TFileMetadata> agreed = new HashMap<>();
@@ -441,7 +449,8 @@ public final class FolderSync {
             }
             if (l == null) {
                 String clash = localByFold.get(WindowsNameValidator.caseFold(path));
-                if (clash != null) {
+                boolean renamedHere = clash != null && b != null && sameContent(b, s) && !onServer.containsKey(clash);
+                if (clash != null && !renamedHere) {
                     tally.notTaken.put(path, new RefusedEntry(path, "its name differs only in case from " + clash));
                 } else if (b == null || !sameContent(b, s)) {
                     toReceive.add(s);
@@ -465,8 +474,15 @@ public final class FolderSync {
             } else if (sameContent(l, s)) {
                 agreed.put(path, s);
             } else if (l.getEntryType() != s.getEntryType()) {
-                tally.notTaken.put(path, new RefusedEntry(path, "it is a " + kind(s) + " on the server and a "
-                        + kind(l) + " here"));
+                if (b != null && sameContent(l, b)) {
+                    typeReceive.add(s);
+                } else if (b != null && sameContent(b, s) && mayDelete) {
+                    typeDeletes.add(b.toBuilder().clearChunks().setDeleted(true).build());
+                    toSend.add(l);
+                } else {
+                    tally.notTaken.put(path, new RefusedEntry(path, "it is a " + kind(s) + " on the server and a "
+                            + kind(l) + " here"));
+                }
             } else {
                 SyncAction action = detector.decide(snapshot(l), snapshot(s),
                         Optional.ofNullable(b).map(FolderSync::snapshot));
@@ -478,6 +494,21 @@ public final class FolderSync {
             }
         }
 
+        List<TFileMetadata> typeAfter = new ArrayList<>();
+        for (TFileMetadata s : typeReceive) {
+            String path = relativePath(s);
+            TFileMetadata l = local.get(path);
+            Path target = folder.localPath().toAbsolutePath().normalize().resolve(path).normalize();
+            if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
+                typeAfter.add(s);
+            } else if (isUnchanged(target, l, onDisk.get(path))) {
+                Files.delete(target);
+                onDisk.remove(path);
+                toReceive.add(s);
+            } else {
+                tally.notReady.add(path);
+            }
+        }
         receive(folder, temp, toReceive, onDisk, offset, server.getVersion(), waiting, tally, agreed, progress);
         writeWaiting(waitingFile, waiting);
         cleanTemp(temp, waiting.keySet());
@@ -487,6 +518,10 @@ public final class FolderSync {
             toApply.clear();
         }
         List<TFileMetadata> removed = applyDeletions(folder, toApply, onDisk, excludes, tally, toSend);
+        removed.addAll(removedEarly);
+        replaceFolders(folder, typeAfter, onDisk, offset, server.getVersion(), waiting, tally, agreed, progress,
+                temp);
+        writeWaiting(waitingFile, waiting);
         removed.forEach(r -> pendingDeletes.remove(relativePath(r)));
         toSend.forEach(r -> pendingDeletes.remove(relativePath(r)));
         tally.notReady.addAll(pendingDeletes);
@@ -496,6 +531,14 @@ public final class FolderSync {
         if (holding) {
             tally.held = deletePaths;
             progress.holding(toDelete.size(), deletionHold);
+            Set<String> deleteFolds = new HashSet<>();
+            deletePaths.forEach(p -> deleteFolds.add(WindowsNameValidator.caseFold(p)));
+            Set<String> typePaths = new HashSet<>();
+            typeDeletes.forEach(d -> typePaths.add(relativePath(d)));
+            toSend.removeIf(f -> typePaths.contains(relativePath(f))
+                    || deleteFolds.contains(WindowsNameValidator.caseFold(relativePath(f)))
+                    && !onServer.containsKey(relativePath(f)));
+            typeDeletes.clear();
             toDelete.clear();
         }
 
@@ -503,7 +546,8 @@ public final class FolderSync {
         List<RefusedEntry> refusedByServer = new ArrayList<>();
         boolean incomplete = false;
         Set<String> refusedPaths = new HashSet<>();
-        List<TFileMetadata> pushEntries = new ArrayList<>(toSend);
+        List<TFileMetadata> pushEntries = new ArrayList<>(typeDeletes);
+        pushEntries.addAll(toSend);
         pushEntries.addAll(toDelete);
         if (!pushEntries.isEmpty()) {
             TPushResponse response = send(folder, pushEntries, server.getVersion(), progress, tally);
@@ -542,6 +586,82 @@ public final class FolderSync {
                 List.copyOf(tally.notReady), List.copyOf(new TreeSet<>(waiting.keySet())), tally.pausedForSpace,
                 offset, answer.getClockWarningMillis(), tally.deleted, tally.deletionsStopped, tally.applied,
                 List.copyOf(tally.kept.values()));
+    }
+
+    /**
+     * Removes each local entry that another device renamed only in letter case: the server holds the new
+     * name and a deletion note for the old one, which is still here unchanged. The old name goes before the
+     * new one is written, so a case-insensitive disk never holds both as one file. Deeper entries go first;
+     * a folder that is not empty stays and its new name is reported as not taken.
+     */
+    private void removeCaseRenamed(FolderRecord folder, Map<String, TFileMetadata> onServer,
+                                   Map<String, TFileMetadata> notes, Map<String, TFileMetadata> local,
+                                   Map<String, TFileMetadata> onDisk, Map<String, String> localByFold,
+                                   Set<String> blocked, List<TFileMetadata> removed, Tally tally) {
+        Path root = folder.localPath().toAbsolutePath().normalize();
+        Map<String, String> renamed = new HashMap<>();
+        for (String path : onServer.keySet()) {
+            String old = local.containsKey(path) ? null : localByFold.get(WindowsNameValidator.caseFold(path));
+            TFileMetadata note = old == null ? null : notes.get(old);
+            if (note != null && !onServer.containsKey(old) && DeletedVersion.matches(local.get(old), note)
+                    && !isUnder(path, blocked) && !isUnder(old, blocked)) {
+                renamed.put(old, path);
+            }
+        }
+        List<String> olds = new ArrayList<>(renamed.keySet());
+        olds.sort(Comparator.comparingInt((String p) -> p.split("/").length).reversed().thenComparing(p -> p));
+        for (String old : olds) {
+            TFileMetadata l = local.get(old);
+            Path target = root.resolve(old).normalize();
+            try {
+                if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
+                    if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
+                        continue;
+                    }
+                    Files.delete(target);
+                } else if (isUnchanged(target, l, onDisk.get(old))) {
+                    Files.delete(target);
+                } else {
+                    continue;
+                }
+            } catch (DirectoryNotEmptyException e) {
+                continue;
+            } catch (IOException e) {
+                tally.notTaken.put(old, new RefusedEntry(old, "it could not be removed: " + e.getMessage()));
+                continue;
+            }
+            removed.add(l);
+            local.remove(old);
+            onDisk.remove(old);
+            localByFold.remove(WindowsNameValidator.caseFold(old));
+            tally.applied++;
+            tally.wrote(old);
+            tally.progress.deleted(old, notes.get(old).getDeletedBy());
+        }
+    }
+
+    /**
+     * Replaces each local folder by the server's entry of another kind, once the files deleted from it have
+     * been removed. A folder that still holds files is left and tried again next time.
+     */
+    private void replaceFolders(FolderRecord folder, List<TFileMetadata> entries, Map<String, TFileMetadata> onDisk,
+                                long offset, long version, Map<String, TWaitingReplace> waiting, Tally tally,
+                                Map<String, TFileMetadata> agreed, Progress progress, Path temp) throws IOException {
+        Path root = folder.localPath().toAbsolutePath().normalize();
+        List<TFileMetadata> ready = new ArrayList<>();
+        for (TFileMetadata s : entries) {
+            String path = relativePath(s);
+            try {
+                Files.deleteIfExists(root.resolve(path).normalize());
+                onDisk.remove(path);
+                ready.add(s);
+            } catch (DirectoryNotEmptyException e) {
+                tally.notReady.add(path);
+            }
+        }
+        if (!ready.isEmpty()) {
+            receive(folder, temp, ready, onDisk, offset, version, waiting, tally, agreed, progress);
+        }
     }
 
     /**

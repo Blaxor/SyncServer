@@ -81,7 +81,8 @@ public final class Coordinator {
     }
 
     /**
-     * Applies a device's manifest on top of the share's current one.
+     * Applies a device's manifest on top of the share's current one. Deletions apply before additions, so
+     * an entry can be deleted and created again at the same path, or under a name that differs only in case.
      *
      * @param baseVersion the version the device's manifest was built from
      * @param hasChunk    whether the server already holds a chunk, by id
@@ -127,8 +128,14 @@ public final class Coordinator {
                     TFileMetadata note = deletionNote(merged.get(p), e, deviceId, current.getVersion() + 1);
                     if (note != null) {
                         merged.put(p, note);
+                        currentByFold.remove(fold(p), p);
                         changed = true;
                     }
+                }
+            }
+            for (TFileMetadata e : entries) {
+                String p = relativePath(e);
+                if (e.getDeleted()) {
                     continue;
                 }
                 String reason = refusal(p, refusedPaths, currentByFold, acceptedByFold);
