@@ -134,7 +134,6 @@ class SyncthingLessonsAtomicWriteTest {
         assertEquals("fresh", Files.readString(target));
     }
 
-    @Disabled("Bug: leftover temp files from an interrupted write are never removed, despite the class documentation")
     @Test
     void leftoverTempFileFromEarlierRunIsRemovedByTheNextWrite() throws IOException {
         Path leftover = tmp.resolve("state.pb-123456.tmp");
@@ -145,7 +144,6 @@ class SyncthingLessonsAtomicWriteTest {
         assertFalse(Files.exists(leftover));
     }
 
-    @Disabled("Bug: atomic write replaces a symlinked state file with a regular file instead of updating the link target")
     @Test
     void writeThroughSymlinkedTargetKeepsTheLink() throws IOException {
         Path real = tmp.resolve("real-state.pb");

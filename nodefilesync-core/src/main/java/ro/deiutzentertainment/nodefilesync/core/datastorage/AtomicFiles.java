@@ -4,6 +4,11 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.NoSuchFileException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -21,15 +26,20 @@ import java.nio.file.StandardOpenOption;
  */
 public final class AtomicFiles {
 
+    /** Temp files of writes running in this process; cleanup of leftovers must not touch them. */
+    private static final Set<Path> IN_PROGRESS = ConcurrentHashMap.newKeySet();
+
     private AtomicFiles() {
     }
 
     public static void writeAtomic(Path target, byte[] content) throws IOException {
-        Path targetAbs = target.toAbsolutePath();
+        Path targetAbs = resolveLink(target.toAbsolutePath());
         Path dir = targetAbs.getParent();
         Files.createDirectories(dir);
+        removeLeftoverTempFiles(dir, targetAbs.getFileName().toString());
         Path tmp = Files.createTempFile(dir, targetAbs.getFileName().toString() + "-", ".tmp");
         boolean moved = false;
+        IN_PROGRESS.add(tmp);
         try {
             try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
                 channel.write(ByteBuffer.wrap(content));
@@ -44,9 +54,39 @@ public final class AtomicFiles {
             }
             moved = true;
         } finally {
+            IN_PROGRESS.remove(tmp);
             if (!moved) {
                 Files.deleteIfExists(tmp);
             }
+        }
+    }
+
+    /** Follows a symbolic link so the write updates the file it points to and the link stays. */
+    private static Path resolveLink(Path path) throws IOException {
+        if (!Files.isSymbolicLink(path)) {
+            return path;
+        }
+        try {
+            return path.toRealPath();
+        } catch (NoSuchFileException e) {
+            return path.getParent().resolve(Files.readSymbolicLink(path)).normalize();
+        }
+    }
+
+    /** Deletes temp files that an interrupted earlier write of the same target left in the directory. */
+    private static void removeLeftoverTempFiles(Path dir, String targetName) {
+        Pattern leftover = Pattern.compile(Pattern.quote(targetName) + "-\\d+\\.tmp");
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir,
+                p -> leftover.matcher(p.getFileName().toString()).matches() && !IN_PROGRESS.contains(p))) {
+            for (Path p : stream) {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {
+                    // a leftover that cannot be removed does not stop the write
+                }
+            }
+        } catch (IOException ignored) {
+            // listing failed: skip the cleanup
         }
     }
 

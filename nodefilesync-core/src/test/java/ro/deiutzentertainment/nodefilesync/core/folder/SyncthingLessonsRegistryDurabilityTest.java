@@ -89,7 +89,6 @@ class SyncthingLessonsRegistryDurabilityTest {
         }
     }
 
-    @Disabled("Bug: the registry file is rewritten in place (truncate then write) instead of temp file plus atomic rename")
     @Test
     void saveReplacesTheStoreFileInsteadOfRewritingItInPlace() throws Exception {
         Path store = tmp.resolve("folders.json");

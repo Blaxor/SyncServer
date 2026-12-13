@@ -329,7 +329,6 @@ class SyncthingLessonsShareWriteTest {
         assertTrue(store.get(FOLDER_ID, id).isPresent());
     }
 
-    @Disabled("Bug: pruning the chunk store ignores partial upload files left behind by an interrupted upload")
     @Test
     void pruneRemovesPartialUploadFilesLeftByAnInterruptedUpload() throws IOException {
         byte[] bytes = "x".getBytes(StandardCharsets.UTF_8);

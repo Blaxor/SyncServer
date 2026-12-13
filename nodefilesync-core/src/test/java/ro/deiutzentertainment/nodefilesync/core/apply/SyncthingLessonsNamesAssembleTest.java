@@ -90,7 +90,6 @@ class SyncthingLessonsNamesAssembleTest {
     }
 
     @Test
-    @Disabled("Bug: any move failure, including a too-long name, is reported as the file being held open after retries")
     void nameLongerThanTheFilesystemLimitIsNotReportedAsOpenFile() throws IOException {
         Path root = root();
         String tooLong = "a".repeat(300) + ".txt";

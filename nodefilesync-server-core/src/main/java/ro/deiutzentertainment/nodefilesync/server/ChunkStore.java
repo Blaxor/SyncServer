@@ -126,7 +126,8 @@ public final class ChunkStore {
         try (Stream<Path> files = Files.list(dir)) {
             for (Path f : files.toList()) {
                 String name = f.getFileName().toString();
-                if (isChunkId(name) && !keep.contains(name)
+                boolean partialUpload = name.startsWith("incoming-") && name.endsWith(".part");
+                if ((partialUpload || isChunkId(name) && !keep.contains(name))
                         && Files.getLastModifiedTime(f).toMillis() <= cutoff) {
                     Files.deleteIfExists(f);
                 }
