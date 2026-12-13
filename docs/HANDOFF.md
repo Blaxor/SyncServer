@@ -37,8 +37,10 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
   lost state checked against what the device last reported; no journal, deletion notes stay until the device reports the applied version;
   Windows client uses a Unix-domain socket, not a named pipe; `folder remove` needs `--yes` while the agent runs;
   Linux autostart without login needs `loginctl enable-linger` (printed only).
-- Open questions for the user: cap the retry wait at 5 min?; show "changing" during the send delay?;
-  device names in logs/status (ids only now); the server watching its own shares (gap 4) is done.
+- User decisions of 2026-12-13, built as follow-ups (all In Review By Human): failed delete stays pending (-65); type changes,
+  case-only and folder renames (-66); retry cap 5 min, "changing" status, device names (-67); server watches its own shares (-68).
+- Open points: a server-side rename to a refused name still deletes the old name after the hold (documented);
+  a lost index.pb with a populated manifest makes earlier server edits count as written (not in the design doc yet).
   `folder list --available` shows every share to every enrolled device until D7 adds per-device access;
   a device still receives only the shares it joined.
 - Test-mode setting `NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS` fakes a client clock offset (CLI manual).
