@@ -45,7 +45,8 @@ class SyncthingLessonsTwoWayNamesTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: a received name that differs from a local name only by Unicode form is written next to it as a second file instead of being reported as a clash")
+    @Disabled("Bug: expects a clash to be reported, but the two names are the same file under the newest-wins rule; "
+            + "the received-newer case is covered by receivingAFileWhoseLocalNameDiffersOnlyByUnicodeFormReplacesThatFile")
     void namesThatDifferOnlyByUnicodeFormAreReportedAsAClashAndNothingIsOverwritten() throws Exception {
         String composed = Normalizer.normalize("café.txt", Normalizer.Form.NFC);
         String decomposed = Normalizer.normalize("café.txt", Normalizer.Form.NFD);
@@ -58,5 +59,19 @@ class SyncthingLessonsTwoWayNamesTest extends SyncDevicesTestBase {
         assertEquals("laptop", laptop.read(decomposed));
         assertEquals(1, laptop.names().size(), laptop.names().toString());
         assertEquals(1, o.notTaken().size(), o.toString());
+    }
+
+    @Test
+    void receivingAFileWhoseLocalNameDiffersOnlyByUnicodeFormReplacesThatFile() throws Exception {
+        String composed = Normalizer.normalize("café.txt", Normalizer.Form.NFC);
+        String decomposed = Normalizer.normalize("café.txt", Normalizer.Form.NFD);
+        write(laptop.file(decomposed), "laptop", now() - 120_000);
+        write(pc.file(composed), "pc", now() - 60_000);
+        pc.sync();
+
+        laptop.sync();
+
+        assertEquals(1, laptop.names().size(), laptop.names().toString());
+        assertEquals("pc", laptop.read(decomposed));
     }
 }

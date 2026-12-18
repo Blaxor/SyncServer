@@ -262,7 +262,6 @@ class SyncthingLessonsTwoWayConflictsTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: a file received into a folder whose path is a local file makes the sync fail with a raw I/O error instead of leaving the entry untaken")
     void aFolderWithFilesOnTheServerNeverReplacesALocallyEditedFile() throws Exception {
         write(pc.file("x/inner.txt"), "inside", now() - 60_000);
         pc.sync();

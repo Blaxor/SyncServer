@@ -61,6 +61,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TWaitingReplaces;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
@@ -495,6 +496,7 @@ public final class FolderSync {
                 } else {
                     tally.notTaken.put(path, new RefusedEntry(path, "it is a " + kind(s) + " on the server and a "
                             + kind(l) + " here"));
+                    blocked.add(path);
                 }
             } else {
                 SyncAction action = detector.decide(snapshot(l), snapshot(s),
@@ -844,7 +846,7 @@ public final class FolderSync {
             if (!target.startsWith(root) || target.equals(root)) {
                 tally.notTaken.put(path, new RefusedEntry(path, "it would land outside the folder"));
             } else if (s.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
-                Files.createDirectories(target);
+                Files.createDirectories(onDisk(root, path));
                 agreed.put(path, s);
                 tally.received++;
                 tally.wrote(path);
@@ -934,13 +936,15 @@ public final class FolderSync {
                          Tally tally) throws IOException {
         String path = relativePath(s);
         Path dir = fileTemp(temp, path);
+        String diskPath = folder.localPath().relativize(onDisk(folder.localPath(), path)).toString()
+                .replace(File.separatorChar, '/');
         List<IncomingChunk> chunks = new ArrayList<>();
         for (TFileChunkMetadata c : s.getChunksList()) {
             chunks.add(new IncomingChunk(c.getId(),
                     () -> new ByteArrayInputStream(download(folder.id(), c.getId(), c.getLength()))));
         }
         try {
-            assembler.apply(folder.localPath(), dir, path, chunks, previous);
+            assembler.apply(folder.localPath(), dir, diskPath, chunks, previous);
         } catch (FileStillOpenException e) {
             return Placed.WAITING;
         } catch (TargetChangedSinceScanException e) {
@@ -966,7 +970,7 @@ public final class FolderSync {
             return Placed.SKIPPED;
         }
         deleteTree(dir);
-        Path target = folder.localPath().resolve(path);
+        Path target = folder.localPath().resolve(diskPath);
         Files.setLastModifiedTime(target, FileTime.fromMillis(s.getModifiedTimeMillis() + offset));
         setExecutable(target, s.getExecutable());
         return Placed.DONE;
