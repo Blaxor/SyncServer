@@ -54,6 +54,10 @@ public final class ShareJoiner {
         }
         String n = ShareNameRules.normalize(name);
         Path folder = rules.filesMount().resolve(n);
+        if (Files.exists(folder, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+            return refuse(n, deviceId, folder + " already exists and is not a folder;"
+                    + " remove it, then share again");
+        }
         if (!ServerFolderPathRules.isEmptyIgnoringLostFound(folder)) {
             return refuse(n, deviceId, folder + " already exists and is not empty;"
                     + " empty or remove it, then share again");

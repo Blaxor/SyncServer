@@ -425,7 +425,6 @@ class SyncthingLessonsServerShareWriterTest {
     }
 
     @Test
-    @Disabled("Bug: a share folder that is gone makes the writer throw an unhandled exception instead of stopping the share with a clear result")
     void missingShareFolderStopsTheShareInsteadOfBeingRecreated() throws IOException {
         Files.write(device.resolve("save.dat"), random(50_000, 18));
         publish();
@@ -438,7 +437,6 @@ class SyncthingLessonsServerShareWriterTest {
     }
 
     @Test
-    @Disabled("Bug: the writer does not check the folder marker, so a share root whose marker was removed is written to")
     void missingMarkerStopsTheShareInsteadOfWritingFiles() throws IOException {
         Files.write(device.resolve("save.dat"), random(50_000, 19));
         publish();

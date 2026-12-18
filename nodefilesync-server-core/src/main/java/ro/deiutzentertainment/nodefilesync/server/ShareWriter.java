@@ -125,6 +125,11 @@ public final class ShareWriter {
 
     private Result write(String folderId, TServerFolder folder) {
         Path root = Path.of(folder.getPath()).toAbsolutePath().normalize();
+        if (!rootIntact(folderId, root)) {
+            alerts.add("Share '" + folder.getName() + "' is stopped: its folder or folder marker is missing at "
+                    + root + ". Nothing was written.");
+            return new Result(false, false, List.of());
+        }
         TMetadata manifest = state.manifest(folderId);
         TMetadata current = index.loadOrRebuild(folderId);
         ChunkIndex serverChunks = chunkIndexOf(current);
@@ -196,6 +201,18 @@ public final class ShareWriter {
             store.prune(folderId, Set.of(), ORPHAN_CHUNK_AGE);
         }
         return new Result(complete, false, List.copyOf(missing));
+    }
+
+    /** Whether the share's folder exists and its marker file holds the share's id. */
+    private static boolean rootIntact(String folderId, Path root) {
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        try {
+            return FolderMarkerFile.read(root).filter(folderId::equals).isPresent();
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**

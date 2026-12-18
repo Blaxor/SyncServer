@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
@@ -95,7 +94,6 @@ class SyncthingLessonsServerStateTest {
     }
 
     @Test
-    @Disabled("Bug: an index file that cannot be read stops loading with an unchecked I/O error instead of being rebuilt from the files")
     void anUnreadableIndexFileIsRebuilt() throws Exception {
         index.loadOrRebuild(folderId);
         Path file = state.indexFile(folderId);

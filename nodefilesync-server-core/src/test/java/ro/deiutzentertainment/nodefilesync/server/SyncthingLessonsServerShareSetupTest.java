@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
@@ -156,7 +155,6 @@ class SyncthingLessonsServerShareSetupTest {
         assertNotNull(rules.validate(share, List.of(inner)));
     }
 
-    @Disabled("Bug: a plain file where the share folder should be makes share creation throw instead of refusing with a reason")
     @Test
     void shareRootThatIsAPlainFileIsRefusedWithoutRegisteringAnything() throws IOException {
         Files.writeString(files.resolve("Saves"), "not a folder");
