@@ -417,6 +417,9 @@ public final class FolderSync {
         List<RefusedEntry> refusedHere = new ArrayList<>();
         Set<String> blocked = new HashSet<>(waiting.keySet());
         for (RefusedEntry r : builder.refusedEntries()) {
+            if (excludes.isExcluded(r.relativePath(), false, false)) {
+                continue;
+            }
             blocked.add(r.relativePath());
             if (r.reason().startsWith("could not be read")) {
                 tally.notReady.add(r.relativePath());
@@ -424,8 +427,12 @@ public final class FolderSync {
                 refusedHere.add(r);
             }
         }
-        blocked.addAll(builder.changingFiles());
-        tally.notReady.addAll(builder.changingFiles());
+        for (String changing : builder.changingFiles()) {
+            if (!excludes.isExcluded(changing, false, false)) {
+                blocked.add(changing);
+                tally.notReady.add(changing);
+            }
+        }
         blocked.addAll(builder.skippedLinks());
 
         Map<String, TFileMetadata> onServer = new HashMap<>();

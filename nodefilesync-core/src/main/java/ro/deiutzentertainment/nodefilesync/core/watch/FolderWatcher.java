@@ -78,7 +78,11 @@ public final class FolderWatcher implements AutoCloseable {
                     dir = directories.get(key);
                 }
                 for (WatchEvent<?> event : key.pollEvents()) {
-                    handle(dir, event);
+                    try {
+                        handle(dir, event);
+                    } catch (RuntimeException e) {
+                        reportFullRescan();
+                    }
                 }
                 if (!key.reset()) {
                     synchronized (directories) {
@@ -92,6 +96,14 @@ public final class FolderWatcher implements AutoCloseable {
             }
         } catch (ClosedWatchServiceException | InterruptedException e) {
             // stopped on purpose
+        }
+    }
+
+    private void reportFullRescan() {
+        try {
+            listener.accept("");
+        } catch (RuntimeException e) {
+            // the listener keeps failing; the next event or the periodic rescan covers it
         }
     }
 

@@ -35,7 +35,14 @@ final class OwnWrites {
     /** True when the path still looks as the sync left it. */
     boolean isOwn(String relativePath) {
         Look then = written.get(relativePath);
-        return then != null && then.equals(look(relativePath));
+        if (then == null) {
+            return false;
+        }
+        if (then.equals(look(relativePath))) {
+            return true;
+        }
+        written.remove(relativePath, then);
+        return false;
     }
 
     private Look look(String relativePath) {

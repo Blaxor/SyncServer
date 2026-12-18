@@ -415,7 +415,6 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: an excluded file that cannot be read is still listed as not ready and keeps the folder retrying")
     void anExcludedFileThatCannotBeReadIsNeverListedOrRetried() throws Exception {
         FolderRegistry registry = registryFor(pc, QUICK, "*.tmp");
         SyncAgent agent = run(pc, registry, settings(), pc.channel);
