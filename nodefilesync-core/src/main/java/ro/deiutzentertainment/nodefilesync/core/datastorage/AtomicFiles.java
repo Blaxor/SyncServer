@@ -36,10 +36,13 @@ public final class AtomicFiles {
         Path targetAbs = resolveLink(target.toAbsolutePath());
         Path dir = targetAbs.getParent();
         Files.createDirectories(dir);
-        removeLeftoverTempFiles(dir, targetAbs.getFileName().toString());
-        Path tmp = Files.createTempFile(dir, targetAbs.getFileName().toString() + "-", ".tmp");
+        Path tmp;
+        synchronized (IN_PROGRESS) {
+            removeLeftoverTempFiles(dir, targetAbs.getFileName().toString());
+            tmp = Files.createTempFile(dir, targetAbs.getFileName().toString() + "-", ".tmp");
+            IN_PROGRESS.add(tmp);
+        }
         boolean moved = false;
-        IN_PROGRESS.add(tmp);
         try {
             try (FileChannel channel = FileChannel.open(tmp, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
                 channel.write(ByteBuffer.wrap(content));

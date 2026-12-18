@@ -85,7 +85,7 @@ final class ServerRuntime implements AutoCloseable {
                 services.close();
             }
             lock.close();
-            if (e instanceof IOException io && io.getMessage() != null && io.getMessage().contains("Address")) {
+            if (e instanceof IOException io && io.getMessage() != null && io.getMessage().toLowerCase(java.util.Locale.ROOT).contains("address")) {
                 throw new StartException("cannot listen on " + listen + ": " + io.getMessage());
             }
             throw e;

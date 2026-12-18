@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -44,7 +43,6 @@ class SyncthingLessonsServerAddressesTest {
     }
 
     @Test
-    @Disabled("Bug: a listen port that is already taken fails the start with a raw IO error instead of the clear start message")
     void portAlreadyInUseFailsTheStartWithAClearMessage() throws Exception {
         Path state = Files.createDirectories(tmp.resolve("state"));
         Path files = Files.createDirectories(tmp.resolve("files"));

@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.folder;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -55,7 +54,6 @@ class SyncthingLessonsFolderRegistryStateTest {
     }
 
     @Test
-    @Disabled("Bug: a stored folder entry without a path is read with a null pointer error instead of a clear error naming the file")
     void aStoredEntryMissingItsPathIsReportedClearly() throws Exception {
         Files.createDirectories(store().getParent());
         Files.writeString(store(), "[{\"id\":\"x\",\"name\":\"Saves\"}]");

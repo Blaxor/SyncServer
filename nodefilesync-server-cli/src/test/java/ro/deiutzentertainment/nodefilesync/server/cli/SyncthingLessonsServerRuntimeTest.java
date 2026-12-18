@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.control.OneWriter;
@@ -88,7 +87,6 @@ class SyncthingLessonsServerRuntimeTest {
     }
 
     @Test
-    @Disabled("Bug: an address that is already in use makes start fail with a raw I/O error instead of the clear start error that names the address")
     void anAddressAlreadyInUseIsReportedAsAStartError() throws Exception {
         Path state = dir("state");
         Path files = dir("files");

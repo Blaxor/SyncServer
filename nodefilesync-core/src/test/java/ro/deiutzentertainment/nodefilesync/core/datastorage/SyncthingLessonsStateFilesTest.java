@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.datastorage;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,7 +26,6 @@ class SyncthingLessonsStateFilesTest {
     Path dir;
 
     @Test
-    @Disabled("Bug: an empty user home resolves the state directory to a relative path in the current directory instead of failing with a clear error")
     void anEmptyHomeIsNotResolvedToARelativePath() {
         assumeFalse(System.getenv("XDG_DATA_HOME") != null && !System.getenv("XDG_DATA_HOME").isBlank());
         assumeFalse(System.getProperty("os.name", "").toLowerCase().contains("win"));

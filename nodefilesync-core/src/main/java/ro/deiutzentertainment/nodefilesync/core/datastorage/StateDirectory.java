@@ -41,7 +41,7 @@ public final class StateDirectory {
             if (localAppData == null || localAppData.isBlank()) {
                 // LOCALAPPDATA is reliably set by Windows for an interactive user session; this
                 // only covers the unusual case where it is missing.
-                localAppData = Paths.get(System.getProperty("user.home"), "AppData", "Local").toString();
+                localAppData = Paths.get(userHome(), "AppData", "Local").toString();
             }
             return Paths.get(localAppData, "NodeFileSync");
         }
@@ -49,7 +49,16 @@ public final class StateDirectory {
         if (xdgDataHome != null && !xdgDataHome.isBlank()) {
             return Paths.get(xdgDataHome, "nodefilesync");
         }
-        return Paths.get(System.getProperty("user.home"), ".local", "share", "nodefilesync");
+        return Paths.get(userHome(), ".local", "share", "nodefilesync");
+    }
+
+    private static String userHome() {
+        String home = System.getProperty("user.home");
+        if (home == null || home.isBlank()) {
+            throw new IllegalStateException("Cannot find the user home folder, so the state folder cannot be placed;"
+                   );
+        }
+        return home;
     }
 
     public Path root() {
