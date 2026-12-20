@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.manifest;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
@@ -26,7 +25,6 @@ class SyncthingLessonsHashReuseTest {
     }
 
     @Test
-    @Disabled("Bug: every scan reads and hashes every file again; a file whose size and modification time did not change is not matched to its earlier hash")
     void aRescanOfAFileWithUnchangedSizeAndTimeReusesItsEarlierHashWithoutReadingIt() throws IOException {
         Path f = root.resolve("big.dat");
         Files.write(f, "content".getBytes());

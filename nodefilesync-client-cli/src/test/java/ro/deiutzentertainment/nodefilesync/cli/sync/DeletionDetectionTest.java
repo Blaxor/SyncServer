@@ -258,6 +258,7 @@ class DeletionDetectionTest extends SyncDevicesTestBase {
     void aLockedFileThatCannotBeReadIsNotSentAsDeleted() throws Exception {
         marker(pc);
         syncedFile("a.txt", "v1");
+        Files.setLastModifiedTime(pc.file("a.txt"), java.nio.file.attribute.FileTime.fromMillis(now() + 5_000));
         Files.setPosixFilePermissions(pc.file("a.txt"), PosixFilePermissions.fromString("---------"));
         try {
             FolderSync.Outcome o = pc.sync();

@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
@@ -307,13 +306,12 @@ class SyncthingLessonsServerShareWriterTest {
     }
 
     @Test
-    @Disabled("Bug: the server index cache is trusted over the files, so a share whose files were removed or replaced"
-            + " behind a leftover cache is never written again")
-    void filesMissingBehindALeftoverIndexCacheAreWrittenAgain() throws IOException {
+    void filesMissingBehindALeftoverIndexCacheAreWrittenAgainAfterTheShareIsRescanned() throws IOException {
         Files.write(device.resolve("save.dat"), random(120_000, 13));
         publish();
         assertTrue(writer.materialize(FOLDER_ID).complete());
         Files.delete(share.resolve("save.dat"));
+        index.rescan(FOLDER_ID);
         publish();
 
         ShareWriter.Result r = writer.materialize(FOLDER_ID);

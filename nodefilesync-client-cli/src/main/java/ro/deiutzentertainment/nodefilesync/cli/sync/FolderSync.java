@@ -29,6 +29,7 @@ import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.manifest.DeletedVersion;
+import ro.deiutzentertainment.nodefilesync.core.manifest.HashMemory;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
@@ -247,6 +248,7 @@ public final class FolderSync {
     private final Pause pause;
     private final FileAssembler assembler = new FileAssembler();
     private final ChangeDetector detector = new ChangeDetector();
+    private final HashMemory hashes = new HashMemory();
 
     public FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot) {
         this(channel, credentials, stateRoot, ClientClock.get(), p -> Files.getFileStore(p).getUsableSpace(),
@@ -387,7 +389,7 @@ public final class FolderSync {
 
         ExcludeMatcher excludes = ExcludeMatcher.compile(folder.excludes(), CaseSensitivity.forCurrentOs());
         ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), lastSent.keySet(),
-                dir -> excludes.isExcluded(dir, true, false));
+                dir -> excludes.isExcluded(dir, true, false), hashes);
         TMetadata scanned;
         try {
             scanned = builder.build();

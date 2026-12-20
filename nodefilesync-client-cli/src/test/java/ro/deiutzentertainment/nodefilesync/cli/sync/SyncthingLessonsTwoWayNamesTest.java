@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 
@@ -45,12 +44,10 @@ class SyncthingLessonsTwoWayNamesTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: expects a clash to be reported, but the two names are the same file under the newest-wins rule; "
-            + "the received-newer case is covered by receivingAFileWhoseLocalNameDiffersOnlyByUnicodeFormReplacesThatFile")
-    void namesThatDifferOnlyByUnicodeFormAreReportedAsAClashAndNothingIsOverwritten() throws Exception {
+    void aNewerLocalFileWhoseNameDiffersOnlyByUnicodeFormIsKeptAndNothingIsReportedAsAClash() throws Exception {
         String composed = Normalizer.normalize("café.txt", Normalizer.Form.NFC);
         String decomposed = Normalizer.normalize("café.txt", Normalizer.Form.NFD);
-        write(pc.file(composed), "pc", now() - 60_000);
+        write(pc.file(composed), "pc", now() - 120_000);
         pc.sync();
         write(laptop.file(decomposed), "laptop", now() - 60_000);
 
@@ -58,7 +55,7 @@ class SyncthingLessonsTwoWayNamesTest extends SyncDevicesTestBase {
 
         assertEquals("laptop", laptop.read(decomposed));
         assertEquals(1, laptop.names().size(), laptop.names().toString());
-        assertEquals(1, o.notTaken().size(), o.toString());
+        assertEquals(0, o.notTaken().size(), o.toString());
     }
 
     @Test

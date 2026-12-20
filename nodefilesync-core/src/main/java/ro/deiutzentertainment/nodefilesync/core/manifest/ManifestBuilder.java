@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -46,6 +47,7 @@ public final class ManifestBuilder {
     private final List<String> retriedAndGaveUp = new ArrayList<>();
     private final List<String> skippedLinks = new ArrayList<>();
     private final Predicate<String> skipContentsOf;
+    private final HashMemory hashes;
     private static final int CHANGING_FILE_MAX_ATTEMPTS = 3;
 
     public ManifestBuilder(Path root) {
@@ -68,6 +70,16 @@ public final class ManifestBuilder {
      */
     public ManifestBuilder(Path root, ChunkerVersion chunkerVersion, Set<String> alreadySyncedRelativePaths,
                            Predicate<String> skipContentsOf) {
+        this(root, chunkerVersion, alreadySyncedRelativePaths, skipContentsOf, new HashMemory());
+    }
+
+    /**
+     * @param hashes remembers file hashes between scans: a file whose size and modification time
+     *               are unchanged since a scan that used the same memory is not read again
+     */
+    public ManifestBuilder(Path root, ChunkerVersion chunkerVersion, Set<String> alreadySyncedRelativePaths,
+                           Predicate<String> skipContentsOf, HashMemory hashes) {
+        this.hashes = hashes;
         this.skipContentsOf = skipContentsOf;
         this.root = root;
         this.chunkerVersion = chunkerVersion;
@@ -293,7 +305,14 @@ public final class ManifestBuilder {
     }
 
     private TFileMetadata buildFileEntry(Path file, String relativeDir, String name) throws IOException {
+        long knownSize = Files.size(file);
+        FileTime knownTime = Files.getLastModifiedTime(file);
+        TFileMetadata known = hashes.find(file, knownSize, knownTime);
+        if (known != null) {
+            return known.toBuilder().setId(UUID.randomUUID().toString()).setExecutable(isExecutable(file)).build();
+        }
         List<Chunk> chunks;
+        FileTime modifiedTime;
         long size;
         long modifiedMillis;
         boolean executable;
@@ -301,16 +320,17 @@ public final class ManifestBuilder {
         while (true) {
             attempts++;
             long sizeBefore = Files.size(file);
-            long mtimeBefore = Files.getLastModifiedTime(file).toMillis();
+            FileTime mtimeBefore = Files.getLastModifiedTime(file);
             try (InputStream in = Files.newInputStream(file)) {
                 chunks = chunker.chunk(in);
             }
             long bytesRead = chunks.stream().mapToLong(Chunk::length).sum();
             long sizeAfter = Files.size(file);
-            long mtimeAfter = Files.getLastModifiedTime(file).toMillis();
-            if (sizeBefore == sizeAfter && mtimeBefore == mtimeAfter && bytesRead == sizeAfter) {
+            FileTime mtimeAfter = Files.getLastModifiedTime(file);
+            if (sizeBefore == sizeAfter && mtimeBefore.equals(mtimeAfter) && bytesRead == sizeAfter) {
                 size = sizeAfter;
-                modifiedMillis = mtimeAfter;
+                modifiedTime = mtimeAfter;
+                modifiedMillis = mtimeAfter.toMillis();
                 executable = isExecutable(file);
                 break;
             }
@@ -339,7 +359,9 @@ public final class ManifestBuilder {
                     .build());
         }
         entry.setCheckSum(ByteString.copyFrom(fileDigest.digest()));
-        return entry.build();
+        TFileMetadata built = entry.build();
+        hashes.remember(file, size, modifiedTime, built);
+        return built;
     }
 
     private static boolean isExecutable(Path path) {

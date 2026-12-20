@@ -1,4 +1,4 @@
-# NodeFileSync v1: design — last updated 2026-11-30
+# NodeFileSync v1: design — last updated 2026-12-20
 
 Status: **design approved; delivery plan in Jira; nothing built**. Builds on `docs/ARCHITECTURE.md` §4; where they differ, this document wins.
 Jira: one epic per deliverable, `NFILESYNC-1` (D1) and `NFILESYNC-18` to `-25` (D2 to D9); see section 10.
@@ -228,6 +228,10 @@ Other devices enroll again, are granted access again and join into empty folders
 | `enroll`, `admin start`, `run` | refused | `run` / `admin start` become the agent; `enroll` runs direct |
 | `stop` | via channel | prints "not running" |
 | `install`, `uninstall`, `check`, `logs`, `--help`, `version` | direct | direct |
+
+- **Hash reuse (decided 2026-12-20):** a scan reuses the stored hash of a file when its size and modification time, to the full precision the file system gives, are unchanged, and then does not read the file; Syncthing does the same. A change that keeps both size and time is therefore not seen; it is caught as soon as either differs. The memory is kept while the agent or the server runs; the first scan after a start reads every file.
+- **Names that differ only by Unicode form (decided 2026-12-20):** they are one file; the newest wins and nothing is reported as a clash or not taken.
+- **Server index cache (decided 2026-12-20):** kept. The server's timer rescan of its own shares refreshes it; the writer does not scan the share folder on every write.
 
 ## 6. Deletion
 

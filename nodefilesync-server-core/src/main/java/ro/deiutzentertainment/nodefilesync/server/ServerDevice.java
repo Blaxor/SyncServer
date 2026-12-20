@@ -2,6 +2,7 @@ package ro.deiutzentertainment.nodefilesync.server;
 
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
+import ro.deiutzentertainment.nodefilesync.core.manifest.HashMemory;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
@@ -68,6 +69,7 @@ public final class ServerDevice {
     private final ShareWriter writer;
     private final Coordinator coordinator;
     private final ChangeDetector detector = new ChangeDetector();
+    private final HashMemory hashes = new HashMemory();
     private final Map<String, Set<String>> held = new ConcurrentHashMap<>();
 
     public ServerDevice(ServerState state, ServerIndex index, ShareWriter writer, Coordinator coordinator) {
@@ -110,7 +112,8 @@ public final class ServerDevice {
         TMetadata manifest = state.manifest(folderId);
         Map<String, TFileMetadata> indexed = Files.exists(state.indexFile(folderId)) || manifest.getFilesCount() > 0
                 ? byPath(index.loadOrRebuild(folderId)) : new TreeMap<>(Coordinator.BYTE_ORDER);
-        ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), new HashSet<>(indexed.keySet()));
+        ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), new HashSet<>(indexed.keySet()),
+                path -> false, hashes);
         TMetadata scanned;
         try {
             scanned = builder.build();
