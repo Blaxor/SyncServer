@@ -1,7 +1,7 @@
 # NodeFileSync — Handoff note — 2026-12-12
 
 Remote: `Blaxor/SyncServer`. Long-lived branches: `develop` (PRs target it) and `master`.
-Current work: `feature/epic/NFILESYNC-21-automatic-sync-for-game-saves` (D5), local, not pushed.
+Current work: `feature/epic/NFILESYNC-21-automatic-sync-for-game-saves` (D5), pushed up to `2d40de5`; bug-fix commits after it are local.
 Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #5 open) ← D4
 `feature/epic/NFILESYNC-20-deletions-and-leaving-folders` (local) ← D5 (local).
 
@@ -29,9 +29,13 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
 - `docs/reviews/` stays uncommitted.
 
 ## Open
-- Bugs To Do, each with disabled tests: NFILESYNC-56 folder scan, -57 names and excludes, -58 file writes,
-  -59 server share safety, -60 startup and CLI, -61 two-way sync name/type clashes, -62 scan rehashes every file
-  (needs a decision: speed vs catching same-size, same-time changes), -63 D4 deletion lessons, -64 D5 lessons.
+- Bug fixes 2026-12-18..20 on the D5 branch, local, NOT pushed (all In Review By Human): -56 `e6fea56`, -57 `6b29598`,
+  -58 `bb6ab6d`, -59 `9f5ecf6`, -60 `7ac2d95`, -61 `4dcdbb3`, -64 `f673ffd`, -62 `ce7c067`; -63 was already fixed by -65/-66.
+  Suite 1371 runs, 0 failures, 0 skipped; system test 37 passed. No `@Disabled` tests left.
+  User decisions 2026-12-20 (design doc): scan reuses the hash when size and mtime are unchanged; server index cache kept,
+  refreshed by its rescan; names differing only by Unicode form are one file, newest wins.
+  Side effect: a permission-only change (same size and mtime) is not noticed until the file changes.
+  NFILESYNC-52 (server holds a whole file in memory) is in Internal Testing: humans own it.
 - D3 "drift" rule ended in D4: a local delete is now sent (after a 60 s hold).
 - D4/D5 choices made by default (recorded in design doc sections 6, 7 and the agent section): lagging member alerted after 5 min;
   lost state checked against what the device last reported; no journal, deletion notes stay until the device reports the applied version;
