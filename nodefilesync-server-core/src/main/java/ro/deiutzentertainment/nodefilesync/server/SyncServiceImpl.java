@@ -5,6 +5,7 @@ import io.grpc.ServerServiceDefinition;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
 import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
@@ -13,6 +14,10 @@ import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TDeviceNotesWaiting;
+import ro.deiutzentertainment.nodefilesync.proto.TFolderNotesWaiting;
 import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
@@ -21,6 +26,8 @@ import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderSummary;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
@@ -110,12 +117,42 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                 .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis());
         for (TServerFolder f : state.folders()) {
             long size = state.manifest(f.getFolderId()).getFilesList().stream()
-                    .filter(e -> e.getEntryType() == EEntryType.E_ENTRY_TYPE_FILE)
+                    .filter(e -> e.getEntryType() == EEntryType.E_ENTRY_TYPE_FILE && !e.getDeleted())
                     .mapToLong(TFileMetadata::getSize).sum();
             b.addFolders(TFolderSummary.newBuilder().setFolderId(f.getFolderId()).setName(f.getName())
                     .setSizeBytes(size));
         }
         response.onNext(b.build());
+        response.onCompleted();
+    }
+
+    @Override
+    public void listDeletionNotes(TDeletionNotesRequest request, StreamObserver<TDeletionNotesResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        TDeletionNotesResponse.Builder b = TDeletionNotesResponse.newBuilder();
+        for (TServerFolder f : state.folders()) {
+            TFolderNotesWaiting.Builder folder = TFolderNotesWaiting.newBuilder().setFolderId(f.getFolderId())
+                    .setName(f.getName());
+            coordinator.notesWaiting(f.getFolderId()).forEach((deviceId, count) -> folder.addDevices(
+                    TDeviceNotesWaiting.newBuilder().setDeviceId(deviceId).setNotes(count)
+                            .setDeviceName(registry.device(deviceId).map(d -> d.getName()).orElse(deviceId))));
+            if (folder.getDevicesCount() > 0) {
+                b.addFolders(folder);
+            }
+        }
+        response.onNext(b.build());
+        response.onCompleted();
+    }
+
+    @Override
+    public void leaveFolder(TLeaveFolderRequest request, StreamObserver<TLeaveFolderResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        coordinator.leave(request.getFolderId(), request.getHeader().getDeviceId());
+        response.onNext(TLeaveFolderResponse.getDefaultInstance());
         response.onCompleted();
     }
 
@@ -136,6 +173,14 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     @Override
     public void getManifest(TGetManifestRequest request, StreamObserver<TGetManifestResponse> response) {
         if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        if (request.getReportsState() && coordinator.reportState(request.getFolderId(),
+                request.getHeader().getDeviceId(), request.getAppliedVersion(), request.getRejoining())
+                == Coordinator.StateCheck.LOST_STATE) {
+            response.onError(Status.FAILED_PRECONDITION.withDescription("this device lost its state for the share:"
+                    + " the server holds a newer version than the one this device reports. Remove the folder here,"
+                    + " then join it again into an empty folder (copy out unsent work first)").asRuntimeException());
             return;
         }
         long offset = registry.device(request.getHeader().getDeviceId())
@@ -313,7 +358,10 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         return true;
     }
 
-    private static RuntimeException unknown(String folderId) {
+    private RuntimeException unknown(String folderId) {
+        if (state.isRetired(folderId)) {
+            return Status.FAILED_PRECONDITION.withDescription(ShareRetired.DESCRIPTION).asRuntimeException();
+        }
         return Status.NOT_FOUND.withDescription("the server has no share with id " + folderId).asRuntimeException();
     }
 

@@ -51,6 +51,8 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `folder remove <name>` | this device leaves; **deletes its copy**, excluded files included, when folder and marker are present, otherwise only leaves; asks first; changed files are kept and listed, rerun to finish |
 | `... --keep-files` / `--yes` / `--force` | keeps files / no question / works with the server unreachable (skips the "all changes sent" and "server has every file" checks), may lose unsent changes |
 
+`folder remove` marks the folder `removing` and `folder list` shows that state (`partial` when files were kept). `sync <name>` refuses a folder in that state; `status` lists the kept files, and rerunning `folder remove <name>` finishes the work, also after an interruption. A leave that could not reach the server is sent on the next `sync`. `admin folder unshare <name>` asks first; `--yes` skips the question and is required when the admin command is forwarded to a running server.
+
 ## access (trusted devices and server; `request` for others)
 
 | Command | What it does |
@@ -65,9 +67,9 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 
 | Command | What it does |
 |---|---|
-| `sync [name]` | syncs now both ways, with progress; reports entries received and sent, entries not taken (and why), files not ready (locked or changing), files waiting for an open file, a pause for lack of free space, and a warning when the clock is off by more than the server allows |
+| `sync [name]` | syncs now both ways, with progress; reports entries received and sent, deletions sent (a deletion is held for 60 seconds with no further deletion before it is sent; `sync` waits and says so), entries removed because another device deleted them, folders kept because they hold only excluded content, and when deletions are stopped because the folder or its marker is missing or wrong, entries not taken (and why), files not ready (locked or changing), files waiting for an open file, a pause for lack of free space, and a warning when the clock is off by more than the server allows |
 | `status [name]` | this device's clock against the server (offset, with a warning beyond the limit) and, with a name, a local scan of that folder; alerts, waiting and failed files come in later deliverables |
-| `status --deleted` | deletion notes still waiting, and the devices they wait for |
+| `status --deleted [name]` | deletion notes still waiting per share (or only the named folder's share), and for each device how many it has not applied |
 | `check <path>` | whether a file syncs, which rule excludes it, and the case mode used |
 | `logs` | recent activity, including what was deleted and by which device |
 | `--help` / `version` | help and version |

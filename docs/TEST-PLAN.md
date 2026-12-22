@@ -24,13 +24,16 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-02 | D1-009 | Rewritten: `requestResponseDataClassesAreGenerated` became `syncServiceRequestHeaderClassIsGenerated` | The design replaced the request/response DTO messages with the gRPC SyncService; the case now checks the service request header class is generated |
 | 2026-12-02 | D1-010 | Rewritten: `enumerationClassIsGenerated` became `replacedDtoMessagesAreRemoved` | The design replaced the DTO messages (and their enumeration) with the gRPC SyncService; the case now checks the replaced messages are gone |
 | 2026-12-04 | D2-200 | Rewritten: `nameWithSeparatorIsRefused` became `nameWithLeadingTrailingOrDoubledSeparatorIsRefused` | The design now allows `/` inside a share name (`project/in-sky`); the case checks the separator forms that are still refused |
+| 2026-12-12 | D3-052 | Rewritten: `localDeleteIsNotUndoneUntilTheServerCopyChanges` became `localDeleteIsSentAndNotRestoredBySyncingAgain` | From D4 on a local deletion is a real deletion and is sent (design section 6); the case checks it is sent and not restored |
+| 2026-12-12 | D3-088 | Rewritten: `deletesAreNeverSentToTheServerOrOtherDevices` became `aDeleteIsSentToTheServerAndTheServerCopyIsRemoved` | Same decision: the "drift" rule ended with D3; the case checks the delete reaches the server and removes the share copy |
+| 2026-12-12 | D4-026 | Rewritten: `anotherDeviceKeepsItsUnchangedFileAndDoesNotSendItBack` became `anotherDeviceRemovesItsUnchangedFileAndDoesNotSendItBack` | Applying deletions is built: the unchanged file is removed on the other device and still not sent back |
 | 2026-12-04 | Lesson test `shareNamesWithSeparatorsOrDotDotAreRefusedBeforeAnyPathIsBuilt` | Renamed `shareNamesWithDotPartsOrAbsolutePathsAreRefusedBeforeAnyPathIsBuilt`; `a/b` and `a\\b` removed from its list | Same design decision: those are now valid names; the path-escape names stay refused |
 
 ## Syncthing lesson tests (2026-12-04)
 
-Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 395 methods in 48 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
-35 of them found the same bug in NodeFileSync. These are `@Disabled("Bug: ...")`, each covered by a Jira bug (NFILESYNC-56 to -60), and the fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
-Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md`.
+Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 444 methods in 53 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
+42 of them found the same bug in NodeFileSync. These are `@Disabled("Bug: ...")`, each covered by a Jira bug (NFILESYNC-56 to -63), and the fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
+Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md` (D4 is done).
 
 ## Layers
 
@@ -717,7 +720,204 @@ Run on the user's own machines (Windows PC and laptop over Tailscale); does not 
 | D3-M3 | Edit the same file on both devices while one is offline, then run `sync` on both | The newer edit wins on both; no conflict copy appears |
 | D3-M4 | Set the laptop clock 10 minutes ahead, run `status` and `sync` | A clock warning is shown, the sync completes and file times stay in step |
 | D3-M5 | Open a synced file in an app that locks it (Word, Excel) on the laptop, edit and sync it on the PC, run `sync` on the laptop, close the file, run `sync` again | The first sync lists the file as waiting and keeps the laptop copy; the second replaces it |
-| D3-M6 | Delete a synced file on the laptop and run `sync` on both | The PC and the server keep the file; the laptop does not get it back until the server copy changes |
+| D3-M6 | Delete a synced file on the laptop and run `sync` on the laptop | From D4 on the delete is sent: the server copy is removed and the laptop does not get the file back; after the PC syncs the file is removed there too (the sync waits 60 seconds first and says so) |
 | D3-M7 | Disconnect Tailscale during `folder join` of a large share, reconnect, run `folder join` again | The second run resumes and ends with the folder matching the server |
 | D3-M8 | Copy a file with an old modified date into a synced folder with Explorer, run `sync` | The file reaches the other device with its date |
 | D3-M9 | On the PC create `Readme.txt`, on the laptop `README.txt`, run `sync` on both | The clash is reported as an entry not taken; both files stay as they are |
+
+## D4 cases (NFILESYNC-20)
+
+### Deletion detection and deletion notes (NFILESYNC-33)
+
+44 automated cases `D4-001` to `D4-044` (17 Unit server, 5 Unit share writer, 22 Integration: in-process gRPC server, two devices with their own folders). Two D3 cases were rewritten (see the change log): D3-052 and D3-088. D4 so far: 44 cases; with D1 (145), D2 (279) and D3 (98) the plan holds 566. `mvn test`: 942 runs, 0 failures, 35 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-001 | Deleting the current version leaves a note with deleted_by, version and last checksum, no chunks or time | Unit | CoordinatorDeletionTest |
+| D4-002 | A delete of a differing version is ignored and the edit is kept | Unit | CoordinatorDeletionTest |
+| D4-003 | A delete of an unknown path changes nothing | Unit | CoordinatorDeletionTest |
+| D4-004 | A delete of an already deleted path changes nothing | Unit | CoordinatorDeletionTest |
+| D4-005 | A folder delete leaves a note for the folder and its files | Unit | CoordinatorDeletionTest |
+| D4-006 | A link is deleted only while its target is the one deleted | Unit | CoordinatorDeletionTest |
+| D4-007 | A new file at a noted path replaces the note | Unit | CoordinatorDeletionTest |
+| D4-008 | A noted name does not refuse a name that differs only in case | Unit | CoordinatorDeletionTest |
+| D4-009 | A note stays until every member applied its version | Unit | CoordinatorDeletionTest |
+| D4-010 | A device that only reads counts as a member | Unit | CoordinatorDeletionTest |
+| D4-011 | Removing the lagging device releases the note | Unit | CoordinatorDeletionTest |
+| D4-012 | Dropping a note does not change the folder version | Unit | CoordinatorDeletionTest |
+| D4-013 | A device reporting an older version than before has lost its state | Unit | CoordinatorDeletionTest |
+| D4-014 | A device rejoining into an empty folder starts afresh | Unit | CoordinatorDeletionTest |
+| D4-015 | A device that never reported is not refused | Unit | CoordinatorDeletionTest |
+| D4-016 | A lagging member not heard from recently is alerted once | Unit | CoordinatorDeletionTest |
+| D4-017 | A lagging member seen just now is not alerted | Unit | CoordinatorDeletionTest |
+| D4-018 | A deletion note removes the file from the share | Unit | ShareWriterDeletionTest |
+| D4-019 | A file that differs from the noted version stays in the share | Unit | ShareWriterDeletionTest |
+| D4-020 | A folder is removed from the share only once it is empty | Unit | ShareWriterDeletionTest |
+| D4-021 | A deleted file no longer counts as held by the share | Unit | ShareWriterDeletionTest |
+| D4-022 | A note for a file the share never had changes nothing | Unit | ShareWriterDeletionTest |
+| D4-023 | A synced file that is gone is sent as deleted and leaves a note | Integration | DeletionDetectionTest |
+| D4-024 | A file known only from the manifest is never sent as deleted | Integration | DeletionDetectionTest |
+| D4-025 | The deleting device does not get the file back | Integration | DeletionDetectionTest |
+| D4-026 | Another device keeps its unchanged file and does not send it back | Integration | DeletionDetectionTest |
+| D4-027 | A file edited offline before the delete is kept and synced as an edit | Integration | DeletionDetectionTest |
+| D4-028 | A delete of a version already edited elsewhere sends nothing and the edit comes back | Integration | DeletionDetectionTest |
+| D4-029 | A file recreated after the delete is sent and replaces the note | Integration | DeletionDetectionTest |
+| D4-030 | A folder and its files are sent as deleted | Integration | DeletionDetectionTest |
+| D4-031 | An empty folder that is removed is sent as deleted | Integration | DeletionDetectionTest |
+| D4-032 | An excluded file that is missing is never sent as deleted | Integration | DeletionDetectionTest |
+| D4-033 | A folder that cannot be listed sends no deletes from it | Integration | DeletionDetectionTest |
+| D4-034 | A missing marker stops deletions and says so | Integration | DeletionDetectionTest |
+| D4-035 | A marker holding another folder id stops deletions | Integration | DeletionDetectionTest |
+| D4-036 | A missing folder root sends nothing | Integration | DeletionDetectionTest |
+| D4-037 | A file renamed to a refused name is not deleted elsewhere | Integration | DeletionDetectionTest |
+| D4-038 | A delete next to a refused name in another folder is still sent | Integration | DeletionDetectionTest |
+| D4-039 | A locked file that cannot be read is not sent as deleted | Integration | DeletionDetectionTest |
+| D4-040 | A note is gone once every device has synced | Integration | DeletionDetectionTest |
+| D4-041 | A note stays while a device has not synced since the delete | Integration | DeletionDetectionTest |
+| D4-042 | A device that lost its state with files in place is refused before any push | Integration | DeletionDetectionTest |
+| D4-043 | A device that lost its state rejoins into an empty folder | Integration | DeletionDetectionTest |
+| D4-044 | A delete never reaches the server for a file that was never synced | Integration | DeletionDetectionTest |
+
+### Applying deletions safely, with a delay (NFILESYNC-34)
+
+26 automated cases `D4-045` to `D4-070` (26 Integration: in-process gRPC server, devices with their own folders). D4-026 was rewritten (see the change log). D4 so far: 70 cases; with D1 (145), D2 (279) and D3 (98) the plan holds 592. `mvn test`: 968 runs, 0 failures, 35 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-045 | A deletion is held for the hold time, then sent | Integration | DeletionHoldTest |
+| D4-046 | Edits and new files are sent while deletions are held | Integration | DeletionHoldTest |
+| D4-047 | A further deletion during the hold restarts it | Integration | DeletionHoldTest |
+| D4-048 | A file that comes back during the hold is not deleted | Integration | DeletionHoldTest |
+| D4-049 | A folder root that vanishes during the hold deletes nothing | Integration | DeletionHoldTest |
+| D4-050 | A marker that vanishes during the hold discards the held deletions | Integration | DeletionHoldTest |
+| D4-051 | The hold is shown to the person running the sync | Integration | DeletionHoldTest |
+| D4-052 | A sync with nothing deleted does not wait | Integration | DeletionHoldTest |
+| D4-053 | An unchanged file deleted on another device is removed and not sent back | Integration | DeletionApplyTest |
+| D4-054 | A file with other bytes of the same size is kept and synced as an edit | Integration | DeletionApplyTest |
+| D4-055 | A deleted folder with its files is removed, children first | Integration | DeletionApplyTest |
+| D4-056 | A folder that gained a file here is kept and the file is sent | Integration | DeletionApplyTest |
+| D4-057 | A folder holding only excluded content is kept, reported and not pushed as new | Integration | DeletionApplyTest |
+| D4-058 | A link is removed without following it | Integration | DeletionApplyTest |
+| D4-059 | A missing marker stops incoming deletes | Integration | DeletionApplyTest |
+| D4-060 | A folder that cannot be listed gets no incoming deletes | Integration | DeletionApplyTest |
+| D4-061 | An excluded file is not removed by an incoming delete | Integration | DeletionApplyTest |
+| D4-062 | A file already gone here counts as done and the note is released | Integration | DeletionApplyTest |
+| D4-063 | Applied deletions are repeatable and do nothing the second time | Integration | DeletionApplyTest |
+| D4-064 | A rename is created before the old name is deleted | Integration | DeletionApplyTest |
+| D4-065 | A file replaced by a folder of the same name is not removed by the delete | Integration | DeletionApplyTest |
+| D4-066 | status --deleted lists the devices a note is waiting for | Integration | StatusDeletedTest |
+| D4-067 | status --deleted says so when no note is waiting | Integration | StatusDeletedTest |
+| D4-068 | status --deleted with a folder name limits the list to that share | Integration | StatusDeletedTest |
+| D4-069 | status --deleted with an unknown folder name fails | Integration | StatusDeletedTest |
+| D4-070 | status --deleted on a device that is not enrolled says so | Integration | StatusDeletedTest |
+
+### Removing and unsharing folders (NFILESYNC-35)
+
+49 automated cases `D4-071` to `D4-119` (49 Integration: in-process gRPC server and devices, the admin command, the client commands). D4 so far: 119 cases; with D1 (145), D2 (279) and D3 (98) the plan holds 641. `mvn test`: 1017 runs, 0 failures, 35 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-071 | Leaving drops the device from the members | Integration | ShareLeaveAndRetireTest |
+| D4-072 | Leaving releases a note only the leaving device was holding back | Integration | ShareLeaveAndRetireTest |
+| D4-073 | Leaving adds no deletion note and keeps the version | Integration | ShareLeaveAndRetireTest |
+| D4-074 | Leaving an unknown share changes nothing | Integration | ShareLeaveAndRetireTest |
+| D4-075 | Ending a share removes it from the list keeps its files and remembers the id | Integration | ShareLeaveAndRetireTest |
+| D4-076 | A retired id is never used again | Integration | ShareLeaveAndRetireTest |
+| D4-077 | The name is shared again as a new share once the kept files are moved away | Integration | ShareLeaveAndRetireTest |
+| D4-078 | Ending a share is refused while it is being moved | Integration | ShareLeaveAndRetireTest |
+| D4-079 | Ending a share removes its waiting chunks | Integration | ShareLeaveAndRetireTest |
+| D4-080 | Ending an unknown share does nothing | Integration | ShareLeaveAndRetireTest |
+| D4-081 | Unsharing with yes ends the share and keeps the files | Integration | AdminUnshareTest |
+| D4-082 | Unsharing asks first and a yes goes ahead | Integration | AdminUnshareTest |
+| D4-083 | Anything but yes cancels and changes nothing | Integration | AdminUnshareTest |
+| D4-084 | Unsharing an unknown share fails | Integration | AdminUnshareTest |
+| D4-085 | Removing deletes the local copy its state and its registry entry | Integration | FolderRemoveTest |
+| D4-086 | Removing changes nothing on the server or on other devices | Integration | FolderRemoveTest |
+| D4-087 | The question shows the file count and size and the excluded files separately | Integration | FolderRemoveTest |
+| D4-088 | Answering no cancels and deletes nothing | Integration | FolderRemoveTest |
+| D4-089 | An unsent new file refuses the removal | Integration | FolderRemoveTest |
+| D4-090 | An edited synced file counts as unsent | Integration | FolderRemoveTest |
+| D4-091 | A synced file the server no longer holds in that version refuses the removal | Integration | FolderRemoveTest |
+| D4-092 | Force skips the checks shows the unsent count and keeps the unsent file | Integration | FolderRemoveTest |
+| D4-093 | Leaving tells the server and drops the device from the members | Integration | FolderRemoveTest |
+| D4-094 | A device that leaves no longer holds back a deletion note | Integration | FolderRemoveTest |
+| D4-095 | A device that left can join again into an empty folder | Integration | FolderRemoveTest |
+| D4-096 | An unreachable server refuses the removal without force | Integration | FolderRemoveTest |
+| D4-097 | A forced leave with the server unreachable is sent on the next contact | Integration | FolderRemoveTest |
+| D4-098 | Keep files keeps every file and only stops syncing | Integration | FolderRemoveTest |
+| D4-099 | A missing folder only leaves and says so | Integration | FolderRemoveTest |
+| D4-100 | A missing marker only leaves and deletes nothing | Integration | FolderRemoveTest |
+| D4-101 | A marker with another folder id only leaves and deletes nothing | Integration | FolderRemoveTest |
+| D4-102 | An unsynced link is kept and the file it points to is untouched | Integration | FolderRemoveTest |
+| D4-103 | A synced link is removed without following it | Integration | FolderRemoveTest |
+| D4-104 | A folder holding a kept file stays with its parents | Integration | FolderRemoveTest |
+| D4-105 | A file changed just before it is deleted is kept | Integration | FolderRemoveTest |
+| D4-106 | A kept file leaves the share in a partial state that keeps the marker and lists | Integration | FolderRemoveTest |
+| D4-107 | Running it again finishes a partial removal | Integration | FolderRemoveTest |
+| D4-108 | Running it again finishes a removal that was interrupted | Integration | FolderRemoveTest |
+| D4-109 | A folder being removed is not synced | Integration | FolderRemoveTest |
+| D4-110 | The home folder is never deleted | Integration | FolderRemoveTest |
+| D4-111 | A folder holding another share is never deleted | Integration | FolderRemoveTest |
+| D4-112 | A share ended on the server keeps the files whatever was asked | Integration | FolderRemoveTest |
+| D4-113 | Remove with yes deletes the copy and leaves the server alone | Integration | FolderRemoveCommandTest |
+| D4-114 | Remove of an unknown folder fails | Integration | FolderRemoveCommandTest |
+| D4-115 | Keep files keeps the files and says so | Integration | FolderRemoveCommandTest |
+| D4-116 | A partial removal is listed by status and folder list | Integration | FolderRemoveCommandTest |
+| D4-117 | Sync refuses a folder that is being removed | Integration | FolderRemoveCommandTest |
+| D4-118 | Sync after the administrator unshared drops the folder and keeps the files | Integration | FolderRemoveCommandTest |
+| D4-119 | An unshared id cannot be joined again | Integration | FolderRemoveCommandTest |
+
+### Test cases, randomized run and checklist (NFILESYNC-36)
+
+26 automated cases `D4-120` to `D4-145` (Integration: in-process gRPC server and devices; the safeguard rules end to end and the randomized run). `mvn test`: 1098 runs, 0 failures, 42 skipped (the `@Disabled` lesson tests). With these, D4 holds 145 automated cases and 1 System case (D4-301, `system-test/run.sh`); with D1 (145), D2 (279) and D3 (98) the plan holds 667, above the 200 cumulative cases the epic asks for and the 50 new ones the deliverable needs. Every behaviour the plan names for D4 and where it is tested: offline edit against a later delete (kept) D4-027 and D4-002; delete of an unchanged file D4-053; note removal after all members D4-040 and D4-009; lost-state device D4-013 and D4-042/043; 60 second hold D4-045 to D4-052; complete `rm -rf` D4-120; interrupted `rm -rf` (spreads) D4-121 to D4-123; empty mount D4-124/125 and D4-036; missing and wrong-id marker D4-034/035/059/100/101; scan-error subtree D4-033 and D4-060; never-indexed file not sent as deleted D4-024 and D4-044; journal replay with a re-created file D4-048, D4-128 and D4-129; delete from a device with a wrong clock D4-126/127; `folder remove` D4-085 to D4-117 (changed file kept D4-089/090/105, excluded counted D4-087, leave only D4-099 to D4-101, `--force` D4-092/097) and unshare D4-075 to D4-084; randomized run D4-141 to D4-143. The obsolete D3 "deletes not sent" cases D3-052 and D3-088 were rewritten with their reason in the change log above.
+
+The randomized run (`DeletionRandomRunTest`) has three devices make random edits, file and folder deletes, restarts and (in the second case) network cuts, some of them in the middle of a sync, for four fixed seeds; then every device syncs until nothing moves and the three folders and the server share must be identical, with no temporary file left. The seed is printed at the start of each run and named in a failure together with the list of steps. Replay one seed with `mvn test -Dtest=DeletionRandomRunTest -Dnodefilesync.randomSeed=<seed>`. Checked by hand over seeds 1000 to 1060 for both cases: all converge.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-120 | A complete `rm -rf` of the folder deletes nothing on the server or another device | Integration | DeletionSafeguardsTest |
+| D4-121 | An `rm -rf` of all files that leaves the folder and marker spreads | Integration | DeletionSafeguardsTest |
+| D4-122 | An interrupted `rm -rf` spreads what was removed and keeps the rest | Integration | DeletionSafeguardsTest |
+| D4-123 | An interrupted `rm -rf` inside a subfolder spreads and keeps the folder | Integration | DeletionSafeguardsTest |
+| D4-124 | An empty mount without the marker sends nothing and says so | Integration | DeletionSafeguardsTest |
+| D4-125 | A folder mounted empty and filled again loses nothing | Integration | DeletionSafeguardsTest |
+| D4-126 | A delete from a device with a clock an hour ahead syncs normally | Integration | DeletionSafeguardsTest |
+| D4-127 | A delete from a device with a clock an hour behind syncs normally | Integration | DeletionSafeguardsTest |
+| D4-128 | A held deletion whose file is created again with other bytes is kept and synced as an edit | Integration | DeletionSafeguardsTest |
+| D4-129 | A folder created again during the hold keeps its new file | Integration | DeletionSafeguardsTest |
+| D4-130 | A deletion made while the server is unreachable is sent on the next sync | Integration | DeletionSafeguardsTest |
+| D4-131 | A program restart between the delete and the sync still sends the delete | Integration | DeletionSafeguardsTest |
+| D4-132 | A program restart after applying a delete does not bring the file back | Integration | DeletionSafeguardsTest |
+| D4-133 | Two devices deleting the same file leave one note and no error | Integration | DeletionSafeguardsTest |
+| D4-134 | A device that joins after the delete never receives the file | Integration | DeletionSafeguardsTest |
+| D4-135 | A device that was offline applies the delete when it syncs later | Integration | DeletionSafeguardsTest |
+| D4-136 | Deleting the last file leaves the folder and marker on every device | Integration | DeletionSafeguardsTest |
+| D4-137 | A read-only file is removed by an incoming delete | Integration | DeletionSafeguardsTest |
+| D4-138 | A link removed locally is sent as deleted and its target stays | Integration | DeletionSafeguardsTest |
+| D4-139 | A hundred deletes are sent and applied in one sync | Integration | DeletionSafeguardsTest |
+| D4-140 | A file created by another device at the deleted path replaces the note and reaches the deleter | Integration | DeletionSafeguardsTest |
+| D4-141 | The same seed gives the same plan and another seed another plan | Unit | DeletionRandomRunTest |
+| D4-142 | Devices converge after random edits, deletes and restarts | Integration | DeletionRandomRunTest |
+| D4-143 | Devices converge after random edits, deletes, restarts and network cuts | Integration | DeletionRandomRunTest |
+| D4-144 | A deletion not applied for a missing marker is applied after the fix and not sent back | Integration | DeletionApplyTest |
+| D4-145 | A deletion not applied because the folder could not be listed is applied after the fix and not sent back | Integration | DeletionApplyTest |
+| D4-301 | A deleted file waits out the 60 second hold, then disappears on the server and the other device | System | run.sh |
+
+### D4 manual checklist
+
+| Id | Steps | Expected |
+|---|---|---|
+| D4-M1 | On the laptop delete a synced file in Explorer (Recycle Bin), then run `nodefilesync sync <share>` | The sync says it holds the deletion for 60 seconds, then reports `1 deleted`; the server copy is gone |
+| D4-M2 | Run `nodefilesync sync <share>` on the PC | The file is removed on the PC and not sent back; `status --deleted` shows nothing waiting after every device synced |
+| D4-M3 | Delete a synced file on the PC while the laptop edits the same file offline, then sync both | The edit survives on both devices; the file is not deleted |
+| D4-M4 | Delete a whole synced subfolder on the laptop and sync both devices | The files and then the folder disappear on the PC; a new file the PC added in that folder keeps the folder and comes back to the laptop |
+| D4-M5 | While the laptop is switched off, delete a file on the PC and sync; run `nodefilesync status --deleted` | The laptop is listed as the device the note waits for; after it syncs the list is empty |
+| D4-M6 | Rename the share folder, run `sync`; rename it back | The sync says the folder is missing and deletes nothing anywhere; after renaming back the sync is normal |
+| D4-M7 | Delete the marker `.nodefilesync-folder-id` and a file, run `sync` | The sync says the marker is missing and nothing is deleted on the server or other devices; after restoring the marker (same id) the delete goes through |
+| D4-M8 | Set the laptop clock 10 minutes ahead, delete a file, run `sync` on both | A clock warning shows; the delete still spreads normally |
+| D4-M9 | In PowerShell run `Remove-Item -Recurse` on a big synced folder and stop it with Ctrl+C part way, then `sync` | Accepted risk: the files already removed are deleted on the other devices, the rest stays; nothing else is touched |
+| D4-M10 | Run `nodefilesync folder remove <share>` on the laptop after editing a synced file without syncing | The removal is refused with the unsent file listed; after `sync` it asks, then deletes the copy, its state and registry entry; the server and PC are unchanged |
+| D4-M11 | Run `nodefilesync folder remove <share> --keep-files` and then `folder list` | The files stay, the share is no longer listed for this device, and the server drops the laptop from the share's members |
+| D4-M12 | With the server stopped run `folder remove <share>`, then with `--force` | Refused without `--force`; with it the copy is removed (unsent changes are counted and the changed file kept) and the leave is sent on the next `sync` |
+| D4-M13 | On the server run `nodefilesync-server admin folder unshare <share>`, answer `yes`, then run `sync` on a device | The share is gone from the list, the server and device files stay, the device says the share ended and stops syncing it |
+| D4-M14 | On Windows make a file and a folder read-only, delete them on another device, then run `sync` | The read-only file and folder are removed, or the failure is reported by name and applied on the next sync; nothing stays half deleted |

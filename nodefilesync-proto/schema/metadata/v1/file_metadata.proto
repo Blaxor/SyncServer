@@ -39,6 +39,12 @@ message TFileMetadata {
   // as given by the filesystem; links resolving outside the shared folder root are
   // skipped entirely and never appear in the manifest.
   string symlink_target = 10;
+  // A deletion note: the entry is gone. check_sum, size and entry_type keep the deleted version so a
+  // device removes only that version; chunks and times are cleared. deleted_in_version is the folder
+  // version that recorded the deletion.
+  bool deleted = 11;
+  string deleted_by = 12; // id of the device that deleted it
+  int64 deleted_in_version = 13;
 }
 
 message TFileChunkMetadata {

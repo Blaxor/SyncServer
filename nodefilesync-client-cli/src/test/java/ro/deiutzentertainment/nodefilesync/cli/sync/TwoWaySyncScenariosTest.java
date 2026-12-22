@@ -58,7 +58,8 @@ class TwoWaySyncScenariosTest extends SyncDevicesTestBase {
     }
 
     @Test
-    void deletesAreNeverSentToTheServerOrOtherDevices() throws Exception {
+    void aDeleteIsSentToTheServerAndTheServerCopyIsRemoved() throws Exception {
+        Files.writeString(pc.file(".nodefilesync-folder-id"), FOLDER_ID);
         write(pc.file("a.txt"), "a", now() - 60_000);
         write(pc.file("sub/b.txt"), "b", now() - 60_000);
         pc.sync();
@@ -68,13 +69,12 @@ class TwoWaySyncScenariosTest extends SyncDevicesTestBase {
         Files.delete(pc.file("sub"));
 
         FolderSync.Outcome o = pc.sync();
-        laptop.sync();
 
+        assertEquals(3, o.deletionsSent());
         assertEquals(0, o.entriesSent());
-        assertEquals("a", Files.readString(onServer("a.txt")));
-        assertEquals("b", Files.readString(onServer("sub/b.txt")));
+        assertFalse(Files.exists(onServer("a.txt")));
+        assertFalse(Files.exists(onServer("sub")));
         assertEquals("a", laptop.read("a.txt"));
-        assertEquals("b", laptop.read("sub/b.txt"));
     }
 
     @Test

@@ -197,13 +197,14 @@ final class AdminCommand implements Runnable {
             }
             TEnrolledDevice d = found.get();
             services.registry().remove(d.getDeviceId(), reason == null ? "removed by the administrator" : reason);
+            services.coordinator().releaseNotes();
             out.println("removed device " + d.getName() + " (" + d.getDeviceId() + ")");
             out.println("Also remove it from your Tailscale network so it can no longer reach the server.");
             return 0;
         }
     }
 
-    @Command(name = "folder", description = "Shares on the server", subcommands = FolderLocation.class)
+    @Command(name = "folder", description = "Shares on the server", subcommands = {FolderLocation.class, FolderUnshare.class})
     static final class Folder implements Runnable {
         @Spec
         CommandSpec spec;
@@ -211,6 +212,45 @@ final class AdminCommand implements Runnable {
         @Override
         public void run() {
             spec.commandLine().usage(spec.commandLine().getOut());
+        }
+    }
+
+    @Command(name = "unshare", description = "End sharing of a share on every device; all files stay where they are")
+    static final class FolderUnshare extends AdminOperation implements AdminOperation.Confirmed {
+        @Parameters(index = "0", paramLabel = "<name>", description = "share name")
+        String name;
+
+        @Option(names = "--yes", description = "do not ask first")
+        boolean yes;
+
+        @Override
+        public boolean yes() {
+            return yes;
+        }
+
+        @Override
+        public String question() {
+            return "End sharing of '" + name + "' on every device? The server's files and every device's files stay;"
+                    + " devices stop syncing it and its id is retired.";
+        }
+
+        @Override
+        int run(ServerServices services, PrintWriter out, PrintWriter err) {
+            String folded = name.toLowerCase(Locale.ROOT);
+            Optional<TServerFolder> share = services.state().folders().stream()
+                    .filter(f -> f.getName().toLowerCase(Locale.ROOT).equals(folded)).findFirst();
+            if (share.isEmpty()) {
+                err.println("error: no share named " + name);
+                return 1;
+            }
+            if (!services.retirer().retire(share.get().getFolderId())) {
+                err.println("error: the share is being moved; try again when the move is done");
+                return 1;
+            }
+            out.println("ended sharing of " + share.get().getName() + "; the files stay at " + share.get().getPath());
+            out.println("Devices stop syncing it and keep their files the next time they connect."
+                    + " Sharing it again creates a new share from one copy, after the folder above is emptied or moved.");
+            return 0;
         }
     }
 

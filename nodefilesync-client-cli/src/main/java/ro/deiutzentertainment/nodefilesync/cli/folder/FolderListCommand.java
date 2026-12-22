@@ -4,11 +4,14 @@ import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
+import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemovalState;
 import ro.deiutzentertainment.nodefilesync.cli.sync.ServerShares;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
+import ro.deiutzentertainment.nodefilesync.proto.TFolderRemoval;
 
 import java.io.IOException;
 import java.util.Comparator;
@@ -57,6 +60,19 @@ public final class FolderListCommand implements Callable<Integer> {
         }
     }
 
+    /** enabled, paused, or removing / partial while the folder is being removed from this device. */
+    private static String state(FolderRecord f) {
+        try {
+            Optional<TFolderRemoval> removal = FolderRemovalState.read(ClientStateRoot.get(), f.id());
+            if (removal.isPresent()) {
+                return removal.get().getPartial() ? "partial" : "removing";
+            }
+        } catch (IOException e) {
+            // listed by its stored state below
+        }
+        return f.enabled() ? "enabled" : "paused";
+    }
+
     @Override
     public Integer call() {
         if (available) {
@@ -74,7 +90,7 @@ public final class FolderListCommand implements Callable<Integer> {
         for (FolderRecord f : folders) {
             System.out.println(f.name()
                     + "\t" + f.localPath()
-                    + "\t" + (f.enabled() ? "enabled" : "paused")
+                    + "\t" + state(f)
                     + "\texcludes=" + f.excludes().size()
                     + "\tdelay=" + f.sendDelay().toSeconds() + "s"
                     + "\tid=" + f.id());

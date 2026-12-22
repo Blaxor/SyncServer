@@ -4,7 +4,7 @@ import picocli.CommandLine.Command;
 
 /**
  * {@code folder}: the shared-folder command group. Holds {@code add}, {@code join},
- * {@code list}, {@code exclude}. {@code remove}/{@code pause}/{@code resume}/{@code delay}
+ * {@code list}, {@code exclude}, {@code remove}. {@code pause}/{@code resume}/{@code delay}
  * are not implemented here: some need the network/sync layer, others are simply out of
  * scope for this module so far.
  */
@@ -14,7 +14,8 @@ import picocli.CommandLine.Command;
                 FolderAddCommand.class,
                 FolderJoinCommand.class,
                 FolderListCommand.class,
-                FolderExcludeCommand.class
+                FolderExcludeCommand.class,
+                FolderRemoveCommand.class
         })
 public final class FolderCommand {
 }

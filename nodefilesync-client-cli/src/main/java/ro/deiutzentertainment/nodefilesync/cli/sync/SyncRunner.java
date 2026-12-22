@@ -4,6 +4,7 @@ import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
 import ro.deiutzentertainment.nodefilesync.core.device.ClockOffset;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
@@ -13,6 +14,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -36,6 +38,11 @@ public final class SyncRunner {
         int exit = 0;
         try {
             FolderSync sync = new FolderSync(channel, credentials, stateRoot);
+            try {
+                PendingLeaves.flush(stateRoot, sync);
+            } catch (IOException e) {
+                err.println("could not tell the server about folders this device left: " + e.getMessage());
+            }
             for (FolderRecord folder : folders) {
                 if (!syncOne(sync, folder, credentials.getServerAddress(), out, err)) {
                     exit = 1;
@@ -66,20 +73,42 @@ public final class SyncRunner {
         String name = folder.name();
         int[] lastTenth = {-1};
         try {
-            FolderSync.Outcome o = sync.sync(folder, (done, total) -> {
-                int tenth = total == 0 ? 10 : (int) (done * 10 / total);
-                if (tenth != lastTenth[0]) {
-                    lastTenth[0] = tenth;
-                    out.println(name + ": " + tenth * 10 + "% (" + size(done) + " of " + size(total) + ")");
+            FolderSync.Outcome o = sync.sync(folder, new FolderSync.Progress() {
+                @Override
+                public void transferred(long done, long total) {
+                    int tenth = total == 0 ? 10 : (int) (done * 10 / total);
+                    if (tenth != lastTenth[0]) {
+                        lastTenth[0] = tenth;
+                        out.println(name + ": " + tenth * 10 + "% (" + size(done) + " of " + size(total) + ")");
+                    }
+                }
+
+                @Override
+                public void holding(int deletions, Duration hold) {
+                    out.println(name + ": holding " + deletions + " deletions for " + hold.toSeconds()
+                            + " s; they are sent if no further deletion appears");
                 }
             });
-            if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.refusedByServer().isEmpty()) {
+            if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.deletionsSent() == 0
+                    && o.deletionsApplied() == 0 && o.refusedByServer().isEmpty()) {
                 out.println(name + ": up to date (server version " + o.version() + ")");
             } else {
                 if (o.entriesReceived() > 0) {
                     out.println(name + ": received " + o.entriesReceived() + " entries");
                 }
                 out.println(name + ": sent " + o.entriesSent() + " entries, server version " + o.version());
+                if (o.deletionsSent() > 0) {
+                    out.println(name + ": sent " + o.deletionsSent() + " deletions");
+                }
+                if (o.deletionsApplied() > 0) {
+                    out.println(name + ": removed " + o.deletionsApplied() + " entries deleted on another device");
+                }
+            }
+            for (RefusedEntry r : o.kept()) {
+                out.println(name + ": kept: " + r.relativePath() + " (" + r.reason() + ")");
+            }
+            if (!o.deletionsStopped().isEmpty()) {
+                out.println(name + ": deletions stopped: " + o.deletionsStopped());
             }
             for (RefusedEntry r : o.refusedHere()) {
                 out.println(name + ": not sent: " + r.relativePath() + " (" + r.reason() + ")");
@@ -106,6 +135,15 @@ public final class SyncRunner {
             if (o.serverCopyIncomplete()) {
                 out.println(name + ": the server has not written every file yet; sync again later");
             }
+            return true;
+        } catch (FolderSync.ShareEndedException e) {
+            try {
+                FolderLeave.dropLocal(folder, FolderRegistryLocator.open(), ClientStateRoot.get());
+            } catch (IOException io) {
+                err.println(name + ": could not finish leaving the ended share: " + io.getMessage());
+                return false;
+            }
+            out.println(name + ": " + e.getMessage() + " (files at " + folder.localPath() + ")");
             return true;
         } catch (FolderSync.SyncException e) {
             err.println(name + ": " + e.getMessage());

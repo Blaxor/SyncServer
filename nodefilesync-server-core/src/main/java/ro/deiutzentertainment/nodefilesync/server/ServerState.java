@@ -6,6 +6,8 @@ import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderDevices;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TMoveJournal;
+import ro.deiutzentertainment.nodefilesync.proto.TRetiredFolder;
+import ro.deiutzentertainment.nodefilesync.proto.TRetiredFolders;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolders;
 
@@ -13,6 +15,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -56,6 +60,27 @@ public final class ServerState {
             b.addFolders(folder);
         }
         write(root.resolve("folders.pb"), b.build().toByteArray());
+    }
+
+    /**
+     * Ends the share: it leaves the list of shares and its manifest, index and device records are removed,
+     * and its id is kept in the list of retired ids. The share's files are not touched.
+     */
+    public synchronized void retire(String folderId, long nowMillis) {
+        TServerFolder folder = folder(folderId).orElseThrow(() -> new IllegalArgumentException("no share " + folderId));
+        TServerFolders.Builder remaining = TServerFolders.newBuilder();
+        readFolders().getFoldersList().stream().filter(f -> !f.getFolderId().equals(folderId))
+                .forEach(remaining::addFolders);
+        TRetiredFolders.Builder retired = readRetired().toBuilder().addFolders(TRetiredFolder.newBuilder()
+                .setFolderId(folderId).setName(folder.getName()).setRetiredMillis(nowMillis));
+        write(root.resolve("retired-folders.pb"), retired.build().toByteArray());
+        write(root.resolve("folders.pb"), remaining.build().toByteArray());
+        deleteTree(folderDir(folderId));
+    }
+
+    /** True when the id belongs to a share that was ended; such an id is never used again. */
+    public synchronized boolean isRetired(String folderId) {
+        return readRetired().getFoldersList().stream().anyMatch(f -> f.getFolderId().equals(folderId));
     }
 
     /** The folder's manifest; version 0 with no entries if none was stored yet. */
@@ -112,6 +137,24 @@ public final class ServerState {
             throw new IllegalArgumentException("invalid folder id: " + folderId);
         }
         return dir;
+    }
+
+    private TRetiredFolders readRetired() {
+        byte[] bytes = read(root.resolve("retired-folders.pb"));
+        return parse(() -> TRetiredFolders.parseFrom(bytes));
+    }
+
+    private static void deleteTree(Path dir) {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> all = Files.walk(dir)) {
+            for (Path p : all.sorted(Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(p);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private TServerFolders readFolders() {

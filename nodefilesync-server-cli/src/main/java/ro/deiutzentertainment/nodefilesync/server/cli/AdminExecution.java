@@ -28,6 +28,18 @@ final class AdminExecution implements CommandLine.IExecutionStrategy {
         this.argv = List.copyOf(argv);
     }
 
+    /** Asks the question and reads one line from the keyboard; only y or yes agrees. */
+    private static boolean confirmed(String question, PrintWriter out) {
+        out.print(question + " [y/N] ");
+        out.flush();
+        try {
+            String line = new java.io.BufferedReader(new java.io.InputStreamReader(System.in)).readLine();
+            return line != null && (line.trim().equalsIgnoreCase("y") || line.trim().equalsIgnoreCase("yes"));
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
     @Override
     public int execute(ParseResult parseResult) {
         Integer help = CommandLine.executeHelpRequest(parseResult);
@@ -44,11 +56,21 @@ final class AdminExecution implements CommandLine.IExecutionStrategy {
         }
         PrintWriter out = command.getOut();
         PrintWriter err = command.getErr();
+        List<String> forwarded = argv;
+        if (op instanceof AdminOperation.Confirmed asks && !asks.yes()) {
+            if (served != null || !confirmed(asks.question(), out)) {
+                err.println(served != null ? "error: confirmation is needed; run the command again with --yes"
+                        : "cancelled; nothing was changed");
+                return 1;
+            }
+            forwarded = new java.util.ArrayList<>(argv);
+            forwarded.add("--yes");
+        }
         try {
             if (served != null) {
                 return op.run(served, out, err);
             }
-            OneWriter.Outcome outcome = OneWriter.run(op.where.state(), argv, lockWait, () -> {
+            OneWriter.Outcome outcome = OneWriter.run(op.where.state(), forwarded, lockWait, () -> {
                 try (ServerServices direct = ServerServices.open(op.where.state(), op.where.files(), Clock.systemUTC())) {
                     return op.run(direct, out, err);
                 }
