@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
-import com.google.protobuf.InvalidProtocolBufferException;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
@@ -31,10 +30,8 @@ public final class ServerIndex {
             if (bytes.length > 0) {
                 return TMetadata.parseFrom(bytes);
             }
-        } catch (InvalidProtocolBufferException e) {
-            return rescan(folderId);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            // The cache could not be read for any reason; the folder is scanned instead.
         }
         return rescan(folderId);
     }
