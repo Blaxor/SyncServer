@@ -4,10 +4,13 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 
+import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -25,8 +28,8 @@ import java.util.Optional;
  * {@link ro.deiutzentertainment.nodefilesync.core.datastorage.ApplicationDataHelper}) do not yet
  * have a message for the new {@link FolderRecord} model, and wiring the folder registry into that
  * store is not done yet. Swap this out once that lands.
- * Writes are not atomic/lock-guarded the way the protobuf store is; fine for the single-command,
- * non-concurrent CLI use this currently serves.
+ * Writes replace the file atomically but are not lock-guarded the way the protobuf store is;
+ * fine for the single-command, non-concurrent CLI use this currently serves.
  */
 public final class JsonFileFolderRegistry implements FolderRegistry {
 
@@ -107,8 +110,11 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
             stored.add(StoredRecord.from(r));
         }
         try {
-            Files.createDirectories(storeFile.getParent());
-            Files.writeString(storeFile, GSON.toJson(stored, RECORD_LIST_TYPE), StandardCharsets.UTF_8);
+            // the atomic replace would silently overwrite a read-only registry file, so refuse it here
+            if (Files.exists(storeFile) && !Files.isWritable(storeFile)) {
+                throw new AccessDeniedException(storeFile.toString(), null, "the registry file is read-only");
+            }
+            AtomicFiles.writeAtomic(storeFile, GSON.toJson(stored, RECORD_LIST_TYPE).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not write folder registry at " + storeFile, e);
         }

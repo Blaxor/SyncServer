@@ -25,6 +25,8 @@ import java.util.stream.Stream;
 public final class ChunkStore {
 
     private static final Pattern CHUNK_ID = Pattern.compile("[0-9a-f]{64}");
+    private static final String PARTIAL_PREFIX = "incoming-";
+    private static final String PARTIAL_SUFFIX = ".part";
 
     private final Path root;
     private final FreeSpace freeSpace;
@@ -81,7 +83,7 @@ public final class ChunkStore {
             if (freeSpace.usableBytes(target.getParent()) < bytes.length) {
                 throw new InsufficientDiskSpaceException(new IOException("No space left on device"));
             }
-            Path tmp = Files.createTempFile(target.getParent(), "incoming-", ".part");
+            Path tmp = Files.createTempFile(target.getParent(), PARTIAL_PREFIX, PARTIAL_SUFFIX);
             try {
                 Files.write(tmp, bytes);
                 try {
@@ -126,8 +128,9 @@ public final class ChunkStore {
         try (Stream<Path> files = Files.list(dir)) {
             for (Path f : files.toList()) {
                 String name = f.getFileName().toString();
-                if (isChunkId(name) && !keep.contains(name)
-                        && Files.getLastModifiedTime(f).toMillis() <= cutoff) {
+                boolean partialUpload = name.startsWith(PARTIAL_PREFIX) && name.endsWith(PARTIAL_SUFFIX);
+                boolean unusedChunk = isChunkId(name) && !keep.contains(name);
+                if ((partialUpload || unusedChunk) && Files.getLastModifiedTime(f).toMillis() <= cutoff) {
                     Files.deleteIfExists(f);
                 }
             }

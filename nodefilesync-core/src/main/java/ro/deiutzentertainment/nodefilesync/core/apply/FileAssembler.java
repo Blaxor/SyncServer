@@ -2,17 +2,23 @@ package ro.deiutzentertainment.nodefilesync.core.apply;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Assembles a file from its chunks and safely applies it to a synced folder (design doc §5,
@@ -27,6 +33,7 @@ import java.util.List;
  */
 public final class FileAssembler {
 
+    private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     private static final int OPEN_FILE_MAX_ATTEMPTS = 5;
     private static final long OPEN_FILE_RETRY_DELAY_MILLIS = 100;
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
@@ -104,9 +111,9 @@ public final class FileAssembler {
 
     private Path stageAndAssemble(Path tempDir, String relativePath, List<IncomingChunk> chunks,
                                    byte[] expectedFileHash) throws IOException {
-        Path assembled = Files.createTempFile(tempDir, "assemble-", ".tmp");
+        Path assembled = tempDir.resolve("assemble-" + UUID.randomUUID() + ".tmp");
         MessageDigest fileDigest = newSha256();
-        try (FileChannel out = FileChannel.open(assembled, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+        try (FileChannel out = FileChannel.open(assembled, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
             for (IncomingChunk chunk : chunks) {
                 Path staged = stageChunk(tempDir, chunk);
                 try (InputStream in = Files.newInputStream(staged)) {
@@ -185,6 +192,7 @@ public final class FileAssembler {
 
     private void replaceAtomically(Path target, Path assembled, String relativePath) throws IOException {
         Files.createDirectories(target.getParent());
+        copyModeFromExisting(target, assembled);
         int attempts = 0;
         while (true) {
             attempts++;
@@ -192,11 +200,47 @@ public final class FileAssembler {
                 Files.move(assembled, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 return;
             } catch (FileSystemException e) {
-                if (attempts >= OPEN_FILE_MAX_ATTEMPTS) {
-                    throw new FileStillOpenException(relativePath, attempts);
+                if (isOutOfSpace(e)) {
+                    throw e;
+                }
+                if (!isHeldOpen(e)) {
+                    throw new UncheckedIOException("Could not move the assembled file onto " + relativePath, e);
+                }
+                if (attempts >= OPEN_FILE_MAX_ATTEMPTS || !mayPassOnRetry(e)) {
+                    throw new FileStillOpenException(relativePath, attempts, e);
                 }
                 sleep(OPEN_FILE_RETRY_DELAY_MILLIS);
             }
+        }
+    }
+
+    /**
+     * Windows reports a file held by another process as access denied, which can pass. Elsewhere
+     * access denied is a permission problem that retrying within milliseconds does not fix.
+     */
+    private static boolean mayPassOnRetry(FileSystemException e) {
+        return IS_WINDOWS || !(e instanceof AccessDeniedException);
+    }
+
+    /** True for failures that mean the file cannot be replaced now (locked, or not writable) and the replace should wait. */
+    private static boolean isHeldOpen(FileSystemException e) {
+        if (e instanceof AccessDeniedException) {
+            return true;
+        }
+        String text = String.valueOf(e.getReason()).toLowerCase(Locale.ROOT);
+        return text.contains("being used") || text.contains("busy") || text.contains("sharing violation");
+    }
+
+    /** Gives the assembled file the mode of the file it replaces, if there is one (the umask mode otherwise). */
+    private static void copyModeFromExisting(Path target, Path assembled) throws IOException {
+        if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try {
+            Set<PosixFilePermission> mode = Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS);
+            Files.setPosixFilePermissions(assembled, mode);
+        } catch (UnsupportedOperationException e) {
+            // no POSIX modes on this filesystem
         }
     }
 
@@ -210,7 +254,7 @@ public final class FileAssembler {
 
     private static boolean isOutOfSpace(IOException e) {
         String message = e.getMessage();
-        return message != null && message.toLowerCase(java.util.Locale.ROOT).contains("space");
+        return message != null && message.toLowerCase(Locale.ROOT).contains("space");
     }
 
     private static String hexSha256(Path file) throws IOException {

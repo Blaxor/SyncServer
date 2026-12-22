@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.apply;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.chunk.Chunk;
@@ -107,7 +106,6 @@ class SyncthingLessonsAssemblyTest {
         assertArrayEquals("good bytes".getBytes(StandardCharsets.UTF_8), kept.get(0));
     }
 
-    @Disabled("Bug: when the final rename keeps failing, the error says the file is held open and drops the underlying cause")
     @Test
     void renameFailureReportsTheUnderlyingCause() throws IOException {
         Path dir = Files.createDirectories(root.resolve("taken"));
@@ -232,7 +230,6 @@ class SyncthingLessonsAssemblyTest {
         assertArrayEquals(zeros, Files.readAllBytes(root.resolve("zeros.bin")));
     }
 
-    @Disabled("Bug: assembled files are created through a temp file with owner-only mode, so umask and the replaced file's mode are ignored")
     @Test
     void newFileModeFollowsTheProcessUmask() throws IOException {
         Path reference = Files.createFile(root.resolve("reference.txt"));
@@ -244,7 +241,6 @@ class SyncthingLessonsAssemblyTest {
         assertEquals(expected, Files.getPosixFilePermissions(root.resolve("assembled.txt")));
     }
 
-    @Disabled("Bug: replacing an existing file drops its mode bits; the new file comes out owner-only")
     @Test
     void replacedFileKeepsItsPreviousMode() throws IOException {
         Path target = root.resolve("shared.txt");

@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.apply;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -17,6 +16,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SyncthingLessonsNamesAssembleTest {
 
@@ -90,12 +91,27 @@ class SyncthingLessonsNamesAssembleTest {
     }
 
     @Test
-    @Disabled("Bug: any move failure, including a too-long name, is reported as the file being held open after retries")
     void nameLongerThanTheFilesystemLimitIsNotReportedAsOpenFile() throws IOException {
         Path root = root();
         String tooLong = "a".repeat(300) + ".txt";
         Exception e = assertThrows(Exception.class,
                 () -> assembler.apply(root, tmp.resolve("t"), tooLong, List.of(chunk("x")), PreviousFileState.none()));
         assertTrue(!(e instanceof FileStillOpenException), e.getMessage());
+    }
+
+    @Test
+    void permissionDeniedOnTheFolderWaitsAfterOneAttemptInsteadOfRetrying() throws IOException {
+        assumeFalse(System.getProperty("os.name").toLowerCase().startsWith("windows"));
+        Path root = root();
+        Path locked = Files.createDirectories(root.resolve("locked"));
+        assumeTrue(locked.toFile().setWritable(false));
+        try {
+            assumeFalse(Files.isWritable(locked));
+            FileStillOpenException e = assertThrows(FileStillOpenException.class,
+                    () -> assembler.apply(root, tmp.resolve("t"), "locked/a.txt", List.of(chunk("x")), PreviousFileState.none()));
+            assertTrue(e.getMessage().contains("after 1 attempts"), e.getMessage());
+        } finally {
+            locked.toFile().setWritable(true);
+        }
     }
 }
