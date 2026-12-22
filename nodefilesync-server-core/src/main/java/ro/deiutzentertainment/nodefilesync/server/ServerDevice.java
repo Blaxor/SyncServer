@@ -77,6 +77,11 @@ public final class ServerDevice {
         this.coordinator = coordinator;
     }
 
+    /** True when the path in the share's folder is still as the server's own write left it. */
+    public boolean isOwnWrite(String folderId, String relativePath) {
+        return writer.isOwnWrite(folderId, relativePath);
+    }
+
     /**
      * Looks at the share's folder once and sends what changed in it. Deletions found are held back and sent by
      * the next look that still finds them all gone; the caller waits out the hold between the two.
@@ -87,6 +92,7 @@ public final class ServerDevice {
             return Outcome.problem("the share no longer exists");
         }
         return writer.exclusive(folderId, () -> {
+            writer.forgetOwnWrites(folderId);
             Outcome last = Outcome.problem("the share is being moved; trying again later");
             for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
                 if (coordinator.isMoving(folderId)) {

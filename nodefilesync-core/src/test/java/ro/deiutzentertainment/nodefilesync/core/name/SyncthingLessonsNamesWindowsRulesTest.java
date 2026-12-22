@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.name;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -69,6 +68,9 @@ class SyncthingLessonsNamesWindowsRulesTest {
         assertNull(WindowsNameValidator.validate("a".repeat(255)));
         assertNotNull(WindowsNameValidator.validate("a".repeat(256)));
         assertNotNull(WindowsNameValidator.validate("é".repeat(128)));
+        assertNull(WindowsNameValidator.validate("日".repeat(85)));
+        assertNotNull(WindowsNameValidator.validate("日".repeat(86)));
+        assertNotNull(WindowsNameValidator.validate("a".repeat(255) + "日"));
     }
 
     @Test

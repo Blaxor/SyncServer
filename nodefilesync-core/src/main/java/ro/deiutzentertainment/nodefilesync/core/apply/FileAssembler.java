@@ -3,21 +3,22 @@ package ro.deiutzentertainment.nodefilesync.core.apply;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.file.AccessDeniedException;
-import java.nio.file.attribute.PosixFilePermission;
-import java.util.Set;
-import java.util.UUID;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Assembles a file from its chunks and safely applies it to a synced folder (design doc §5,
@@ -32,6 +33,7 @@ import java.util.List;
  */
 public final class FileAssembler {
 
+    private static final boolean IS_WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     private static final int OPEN_FILE_MAX_ATTEMPTS = 5;
     private static final long OPEN_FILE_RETRY_DELAY_MILLIS = 100;
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
@@ -204,7 +206,7 @@ public final class FileAssembler {
                 if (!isHeldOpen(e)) {
                     throw new UncheckedIOException("Could not move the assembled file onto " + relativePath, e);
                 }
-                if (attempts >= OPEN_FILE_MAX_ATTEMPTS) {
+                if (attempts >= OPEN_FILE_MAX_ATTEMPTS || !mayPassOnRetry(e)) {
                     throw new FileStillOpenException(relativePath, attempts, e);
                 }
                 sleep(OPEN_FILE_RETRY_DELAY_MILLIS);
@@ -212,12 +214,20 @@ public final class FileAssembler {
         }
     }
 
-    /** True for failures that mean another process has the file open or locked, which may pass. */
+    /**
+     * Windows reports a file held by another process as access denied, which can pass. Elsewhere
+     * access denied is a permission problem that retrying within milliseconds does not fix.
+     */
+    private static boolean mayPassOnRetry(FileSystemException e) {
+        return IS_WINDOWS || !(e instanceof AccessDeniedException);
+    }
+
+    /** True for failures that mean the file cannot be replaced now (locked, or not writable) and the replace should wait. */
     private static boolean isHeldOpen(FileSystemException e) {
         if (e instanceof AccessDeniedException) {
             return true;
         }
-        String text = String.valueOf(e.getReason()).toLowerCase(java.util.Locale.ROOT);
+        String text = String.valueOf(e.getReason()).toLowerCase(Locale.ROOT);
         return text.contains("being used") || text.contains("busy") || text.contains("sharing violation");
     }
 
@@ -244,7 +254,7 @@ public final class FileAssembler {
 
     private static boolean isOutOfSpace(IOException e) {
         String message = e.getMessage();
-        return message != null && message.toLowerCase(java.util.Locale.ROOT).contains("space");
+        return message != null && message.toLowerCase(Locale.ROOT).contains("space");
     }
 
     private static String hexSha256(Path file) throws IOException {

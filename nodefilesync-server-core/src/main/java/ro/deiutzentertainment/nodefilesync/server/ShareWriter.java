@@ -70,6 +70,8 @@ public final class ShareWriter {
     private final FileAssembler assembler = new FileAssembler();
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
     private final Set<String> paused = ConcurrentHashMap.newKeySet();
+    /** For each share, the entries this writer wrote or removed, by path; absent means it removed the path. */
+    private final Map<String, Map<String, Optional<TFileMetadata>>> ownWrites = new ConcurrentHashMap<>();
 
     public ShareWriter(ServerState state, ServerIndex index, ChunkStore store, Coordinator coordinator,
                        ServerFolderPathRules rules, AlertLog alerts, FreeSpace freeSpace) {
@@ -105,6 +107,42 @@ public final class ShareWriter {
         return find(folderId, root, chunkIndexOf(index.loadOrRebuild(folderId)), chunkId);
     }
 
+    /**
+     * True when the path in the share's folder still looks as this writer left it: the same kind of entry
+     * and, for a file, the same size and modified time; or still absent after the writer removed it.
+     */
+    public boolean isOwnWrite(String folderId, String relativePath) {
+        Optional<TFileMetadata> wrote = ownWrites.getOrDefault(folderId, Map.of()).get(relativePath);
+        Optional<TServerFolder> folder = state.folder(folderId);
+        if (wrote == null || folder.isEmpty()) {
+            return false;
+        }
+        Path target = insideShare(Path.of(folder.get().getPath()).toAbsolutePath().normalize(), relativePath);
+        if (target == null) {
+            return false;
+        }
+        if (wrote.isEmpty()) {
+            return !Files.exists(target, LinkOption.NOFOLLOW_LINKS);
+        }
+        TFileMetadata e = wrote.get();
+        try {
+            return switch (e.getEntryType()) {
+                case E_ENTRY_TYPE_DIRECTORY -> Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS);
+                case E_ENTRY_TYPE_SYMLINK -> Files.isSymbolicLink(target);
+                default -> Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
+                        && Files.size(target) == e.getSize()
+                        && Files.getLastModifiedTime(target).toMillis() == e.getModifiedTimeMillis();
+            };
+        } catch (IOException ex) {
+            return false;
+        }
+    }
+
+    /** Forgets what this writer wrote into the share; the caller has just looked at the whole folder. */
+    void forgetOwnWrites(String folderId) {
+        ownWrites.remove(folderId);
+    }
+
     /** Runs the action while no write to the share's folder runs, and keeps writes from starting meanwhile. */
     <T> T exclusive(String folderId, Supplier<T> action) {
         synchronized (locks.computeIfAbsent(folderId, k -> new Object())) {
@@ -133,6 +171,7 @@ public final class ShareWriter {
         TMetadata manifest = state.manifest(folderId);
         TMetadata current = index.loadOrRebuild(folderId);
         ChunkIndex serverChunks = chunkIndexOf(current);
+        Map<String, Optional<TFileMetadata>> mine = ownWrites.computeIfAbsent(folderId, k -> new ConcurrentHashMap<>());
         Map<String, TFileMetadata> written = new TreeMap<>(Coordinator.BYTE_ORDER);
         current.getFilesList().forEach(f -> written.put(Coordinator.relativePath(f), f));
 
@@ -168,6 +207,7 @@ public final class ShareWriter {
                     };
                     if (done) {
                         written.put(path, e);
+                        mine.put(path, Optional.of(e));
                     } else {
                         failed = true;
                     }
@@ -178,7 +218,7 @@ public final class ShareWriter {
                     failed = true;
                 }
             }
-            removeDeleted(root, entries, written);
+            removeDeleted(root, entries, written, mine);
             if (!failed || diskFull) {
                 break;
             }
@@ -219,7 +259,8 @@ public final class ShareWriter {
      * Removes what the deletion notes name, deepest first. An entry is removed only if the share holds
      * the version the note records; a folder only when it is empty.
      */
-    private static void removeDeleted(Path root, List<TFileMetadata> entries, Map<String, TFileMetadata> written) {
+    private static void removeDeleted(Path root, List<TFileMetadata> entries, Map<String, TFileMetadata> written,
+                                      Map<String, Optional<TFileMetadata>> mine) {
         for (int i = entries.size() - 1; i >= 0; i--) {
             TFileMetadata note = entries.get(i);
             String path = Coordinator.relativePath(note);
@@ -234,6 +275,7 @@ public final class ShareWriter {
             try {
                 Files.deleteIfExists(target);
                 written.remove(path);
+                mine.put(path, Optional.empty());
             } catch (IOException e) {
                 // A folder that is not empty, or a file that cannot be removed now, stays; the next write tries again.
             }

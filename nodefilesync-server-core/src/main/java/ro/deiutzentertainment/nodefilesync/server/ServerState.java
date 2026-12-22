@@ -18,7 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -30,6 +32,7 @@ import java.util.TreeSet;
 public final class ServerState {
 
     private final Path root;
+    private final Map<String, Long> versions = new HashMap<>();
 
     public ServerState(Path root) {
         this.root = root.toAbsolutePath().normalize();
@@ -79,6 +82,7 @@ public final class ServerState {
         write(root.resolve("retired-folders.pb"), retired.build().toByteArray());
         write(root.resolve("folders.pb"), remaining.build().toByteArray());
         deleteTree(folderDir(folderId));
+        versions.remove(folderId);
     }
 
     /** True when the id belongs to a share that was ended; such an id is never used again. */
@@ -96,8 +100,14 @@ public final class ServerState {
         return parse(() -> TMetadata.parseFrom(bytes));
     }
 
+    /** The version of the folder's manifest, kept in memory so a version check does not read the manifest. */
+    public synchronized long manifestVersion(String folderId) {
+        return versions.computeIfAbsent(folderId, id -> manifest(id).getVersion());
+    }
+
     public synchronized void putManifest(String folderId, TMetadata manifest) {
         write(folderDir(folderId).resolve("manifest.pb"), manifest.toByteArray());
+        versions.put(folderId, manifest.getVersion());
     }
 
     public synchronized TFolderDevices devices(String folderId) {
