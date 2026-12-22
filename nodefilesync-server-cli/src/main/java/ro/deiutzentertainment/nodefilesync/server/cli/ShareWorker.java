@@ -3,18 +3,18 @@ package ro.deiutzentertainment.nodefilesync.server.cli;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
-import ro.deiutzentertainment.nodefilesync.core.watch.FolderWatcher;
 import ro.deiutzentertainment.nodefilesync.core.watch.NotReadyFiles;
+import ro.deiutzentertainment.nodefilesync.core.watch.WatchKeeper;
+import ro.deiutzentertainment.nodefilesync.core.watch.WatchedFolderWorker;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 import ro.deiutzentertainment.nodefilesync.server.ServerDevice;
 import ro.deiutzentertainment.nodefilesync.server.ServerState;
 
-import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -24,28 +24,18 @@ import java.util.Set;
  * has come for the send delay, looks again every rescan interval and when a deletion hold or a retry ends, and
  * repairs a watch that broke at every check interval. Folders that cannot be watched are found by the rescan.
  */
-final class ShareWorker implements Runnable {
-
-    private static final Duration LONGEST_WAIT = Duration.ofSeconds(30);
-    private static final Duration HOLD_SLICE = Duration.ofMillis(500);
+final class ShareWorker extends WatchedFolderWorker {
 
     private final String folderId;
     private final String name;
     private final ServerState state;
     private final ServerDevice device;
     private final AgentSettings settings;
-    private final Duration sendDelay;
     private final PrintStream out;
     private final PrintStream err;
-    private final Clock clock = Clock.systemUTC();
-    private final Object lock = new Object();
     private final NotReadyFiles notReady = new NotReadyFiles();
-    private final FolderSchedule schedule;
-    private final Thread thread;
+    private final Set<String> changedPaths = new HashSet<>();
 
-    private volatile boolean stopped;
-    private FolderWatcher watcher;
-    private boolean watchWarned;
     private boolean looking;
     private boolean retrying;
     private String problem = "";
@@ -54,7 +44,8 @@ final class ShareWorker implements Runnable {
 
     ShareWorker(TServerFolder share, ServerState state, ServerDevice device, AgentSettings settings,
                 Duration sendDelay, PrintStream out, PrintStream err) {
-        this.sendDelay = sendDelay;
+        super("share-" + share.getName(), new FolderSchedule(sendDelay, settings.versionCheck(), settings.rescan(),
+                Instant.now()), new WatchKeeper(share.getName(), out, err));
         this.folderId = share.getFolderId();
         this.name = share.getName();
         this.state = state;
@@ -62,85 +53,44 @@ final class ShareWorker implements Runnable {
         this.settings = settings;
         this.out = out;
         this.err = err;
-        this.schedule = new FolderSchedule(sendDelay, settings.versionCheck(),
-                settings.rescan(), Instant.now(clock));
-        this.thread = new Thread(this, "share-" + name);
-        this.thread.setDaemon(true);
     }
 
-    void start() {
-        thread.start();
-    }
-
-    /** Stops watching; a deletion hold in progress ends at once. */
-    void stop() {
-        stopped = true;
-        synchronized (lock) {
-            lock.notifyAll();
-        }
-        closeWatcher();
-    }
-
-    boolean join(Duration time) throws InterruptedException {
-        thread.join(time.toMillis());
-        return !thread.isAlive();
+    String folderId() {
+        return folderId;
     }
 
     FolderStatus status() {
         synchronized (lock) {
-            Instant now = Instant.now(clock);
+            Instant now = Instant.now();
             String text = looking ? "syncing" : schedule.hasChange() ? "changing" : retrying ? "retrying" : "idle";
             return new FolderStatus(name, text, notReady.all(), notReady.changing(now, settings.changingAfter()),
-                    List.of(), problem, watcher != null, lastLook);
+                    List.of(), problem, watch.watching(), lastLook);
         }
     }
 
     @Override
-    public void run() {
-        try {
-            while (!stopped) {
-                FolderSchedule.Due due;
-                synchronized (lock) {
-                    due = schedule.due(Instant.now(clock));
-                    if (due == FolderSchedule.Due.NONE) {
-                        lock.wait(waitMillis());
-                        continue;
-                    }
-                }
-                if (due == FolderSchedule.Due.CHECK) {
-                    check();
-                } else {
-                    look();
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            closeWatcher();
-        }
-    }
-
-    private long waitMillis() {
-        long until = Duration.between(Instant.now(clock), schedule.nextWake()).toMillis();
-        return Math.max(1, Math.min(until, LONGEST_WAIT.toMillis()));
-    }
-
-    private void check() {
-        state.folder(folderId).ifPresent(f -> ensureWatching(Path.of(f.getPath())));
+    protected void check() {
+        state.folder(folderId).ifPresent(f -> watch.ensure(Path.of(f.getPath()), this::onChange));
         synchronized (lock) {
-            schedule.checked(Instant.now(clock), false);
+            schedule.checked(Instant.now(), false);
         }
     }
 
-    private void look() {
+    @Override
+    protected void sync() {
         Optional<TServerFolder> share = state.folder(folderId);
         if (share.isEmpty()) {
-            stopped = true;
+            stop();
             return;
         }
-        ensureWatching(Path.of(share.get().getPath()));
+        watch.ensure(Path.of(share.get().getPath()), this::onChange);
         synchronized (lock) {
+            boolean nothingNew = onlyOwnWritesChanged();
             schedule.syncStarted();
+            changedPaths.clear();
+            if (nothingNew) {
+                return;
+            }
             looking = true;
         }
         ServerDevice.Outcome outcome;
@@ -164,9 +114,25 @@ final class ShareWorker implements Runnable {
         }
     }
 
+    /**
+     * True when the only reason for this look is changes, all of them to paths the server itself just wrote
+     * for a device's push, so the folder holds nothing new to send.
+     */
+    private boolean onlyOwnWritesChanged() {
+        if (changedPaths.isEmpty() || !schedule.onlyChangeDue(Instant.now())) {
+            return false;
+        }
+        for (String path : changedPaths) {
+            if (!device.isOwnWrite(folderId, path)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void report(ServerDevice.Outcome o) {
         synchronized (lock) {
-            Instant now = Instant.now(clock);
+            Instant now = Instant.now();
             looking = false;
             if (!o.problem().isEmpty()) {
                 problem = o.problem();
@@ -201,62 +167,14 @@ final class ShareWorker implements Runnable {
         }
     }
 
-    /** Waits out a deletion hold, ending at once when the worker stops. */
-    private void hold(Duration time) throws InterruptedException {
-        long end = System.nanoTime() + time.toNanos();
-        while (!stopped) {
-            long left = end - System.nanoTime();
-            if (left <= 0) {
-                return;
-            }
-            Thread.sleep(Math.min(HOLD_SLICE.toMillis(), Math.max(1, left / 1_000_000)));
-        }
-        throw new InterruptedException("the share is no longer watched");
-    }
-
     private void onChange(String relative) {
-        if (stopped) {
+        if (stopped()) {
             return;
         }
         synchronized (lock) {
-            schedule.changed(Instant.now(clock));
+            changedPaths.add(relative);
+            schedule.changed(Instant.now());
             lock.notifyAll();
-        }
-    }
-
-    private void ensureWatching(Path root) {
-        synchronized (lock) {
-            if (watcher != null && !watcher.broken()) {
-                return;
-            }
-        }
-        closeWatcher();
-        try {
-            FolderWatcher started = FolderWatcher.start(root, this::onChange);
-            synchronized (lock) {
-                watcher = started;
-            }
-            if (watchWarned) {
-                out.println(name + ": watching again");
-            }
-            watchWarned = false;
-        } catch (IOException | RuntimeException e) {
-            if (!watchWarned) {
-                err.println(name + ": cannot watch " + root + " (" + e.getMessage()
-                        + "); changes are found by the rescan");
-            }
-            watchWarned = true;
-        }
-    }
-
-    private void closeWatcher() {
-        FolderWatcher old;
-        synchronized (lock) {
-            old = watcher;
-            watcher = null;
-        }
-        if (old != null) {
-            old.close();
         }
     }
 }

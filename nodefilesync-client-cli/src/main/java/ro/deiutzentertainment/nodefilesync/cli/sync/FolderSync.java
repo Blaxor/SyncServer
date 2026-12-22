@@ -92,6 +92,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -246,6 +247,7 @@ public final class FolderSync {
     private final Pause pause;
     private final FileAssembler assembler = new FileAssembler();
     private final ChangeDetector detector = new ChangeDetector();
+    private final Map<String, Long> syncedVersions = new ConcurrentHashMap<>();
 
     public FolderSync(Channel channel, TDeviceCredentials credentials, Path stateRoot) {
         this(channel, credentials, stateRoot, ClientClock.get(), p -> Files.getFileStore(p).getUsableSpace(),
@@ -327,7 +329,12 @@ public final class FolderSync {
 
     /** The server version this device last synced the folder to; 0 when it never did. */
     public long syncedVersion(String folderId) throws IOException {
-        return readManifest(state.folderFile(folderId, LAST_SENT_FILE)).getVersion();
+        Long known = syncedVersions.get(folderId);
+        if (known == null) {
+            known = readManifest(state.folderFile(folderId, LAST_SENT_FILE)).getVersion();
+            syncedVersions.put(folderId, known);
+        }
+        return known;
     }
 
     /** Tells the server this device no longer holds the folder; the server stops counting it as a member. */
@@ -830,6 +837,7 @@ public final class FolderSync {
         }
         AtomicFiles.writeAtomic(file, TMetadata.newBuilder().setId(folder.id()).setVersion(version)
                 .addAllFiles(next.values()).build().toByteArray());
+        syncedVersions.put(folder.id(), version);
     }
 
     /** Creates the received folders and links, then downloads the received files if the disk has room. */
