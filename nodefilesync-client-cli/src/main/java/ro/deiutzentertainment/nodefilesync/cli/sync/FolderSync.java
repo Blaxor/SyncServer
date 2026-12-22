@@ -440,6 +440,8 @@ public final class FolderSync {
         }
 
         long version = server.getVersion();
+        boolean deletionLeft = unappliedDeletion(notes, local, removed, blocked);
+        long olderVersion = Math.min(version, lastSentManifest.getVersion());
         List<RefusedEntry> refusedByServer = new ArrayList<>();
         boolean incomplete = false;
         Set<String> refusedPaths = new HashSet<>();
@@ -449,7 +451,7 @@ public final class FolderSync {
             TPushResponse response = send(folder, pushEntries, server.getVersion(), progress, tally);
             if (response == null) {
                 saveLastSent(lastSentFile, folder, lastSent, agreed, List.of(), List.of(), Set.of(), local, onServer,
-                        excludes, server.getVersion());
+                        excludes, deletionLeft ? olderVersion : server.getVersion());
                 return null;
             }
             for (TRefusedPath r : response.getRefusedList()) {
@@ -463,7 +465,7 @@ public final class FolderSync {
         }
         removed.addAll(toDelete);
         saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, removed, refusedPaths, local, onServer, excludes,
-                version);
+                deletionLeft ? olderVersion : version);
         if (holding) {
             try {
                 pause.sleep(deletionHold);
@@ -480,6 +482,24 @@ public final class FolderSync {
                 List.copyOf(tally.notReady), List.copyOf(new TreeSet<>(waiting.keySet())), tally.pausedForSpace,
                 offset, answer.getClockWarningMillis(), tally.deleted, tally.deletionsStopped, tally.applied,
                 List.copyOf(tally.kept.values()));
+    }
+
+    /**
+     * True when another device deleted a file that is still here (or may be, under a path not scanned) and was not removed in this pass. The sync then
+     * reports its older version, so the server keeps the deletion note until a later pass applies it.
+     */
+    private static boolean unappliedDeletion(Map<String, TFileMetadata> notes, Map<String, TFileMetadata> local,
+                                             List<TFileMetadata> removed, Set<String> blocked) {
+        Set<String> removedPaths = new HashSet<>();
+        removed.forEach(f -> removedPaths.add(relativePath(f)));
+        for (Map.Entry<String, TFileMetadata> note : notes.entrySet()) {
+            TFileMetadata l = local.get(note.getKey());
+            boolean stillHere = l != null && DeletedVersion.matches(l, note.getValue());
+            if ((stillHere || isUnder(note.getKey(), blocked)) && !removedPaths.contains(note.getKey())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
