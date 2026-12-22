@@ -8,6 +8,7 @@ import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkIndex;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.manifest.DeletedVersion;
+import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
@@ -70,6 +71,10 @@ public final class ShareWriter {
     private final FileAssembler assembler = new FileAssembler();
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
     private final Set<String> paused = ConcurrentHashMap.newKeySet();
+    /** Shares that are stopped because their folder or marker is gone, so the alert is raised once per stop. */
+    private final Set<String> stopped = ConcurrentHashMap.newKeySet();
+    /** For each share, the entries this writer wrote or removed, by path; absent means it removed the path. */
+    private final Map<String, Map<String, Optional<TFileMetadata>>> ownWrites = new ConcurrentHashMap<>();
 
     public ShareWriter(ServerState state, ServerIndex index, ChunkStore store, Coordinator coordinator,
                        ServerFolderPathRules rules, AlertLog alerts, FreeSpace freeSpace) {
@@ -89,7 +94,7 @@ public final class ShareWriter {
 
     /** Whether the share's files already hold a chunk, according to the index. */
     public boolean filesHoldChunk(String folderId, String chunkId) {
-        return chunkIds(index.loadOrRebuild(folderId)).contains(chunkId);
+        return chunkIds(indexOrEmpty(folderId)).contains(chunkId);
     }
 
     /**
@@ -102,7 +107,43 @@ public final class ShareWriter {
             return Optional.empty();
         }
         Path root = Path.of(folder.get().getPath()).toAbsolutePath().normalize();
-        return find(folderId, root, chunkIndexOf(index.loadOrRebuild(folderId)), chunkId);
+        return find(folderId, root, chunkIndexOf(indexOrEmpty(folderId)), chunkId);
+    }
+
+    /**
+     * True when the path in the share's folder still looks as this writer left it: the same kind of entry
+     * and, for a file, the same size and modified time; or still absent after the writer removed it.
+     */
+    public boolean isOwnWrite(String folderId, String relativePath) {
+        Optional<TFileMetadata> wrote = ownWrites.getOrDefault(folderId, Map.of()).get(relativePath);
+        Optional<TServerFolder> folder = state.folder(folderId);
+        if (wrote == null || folder.isEmpty()) {
+            return false;
+        }
+        Path target = insideShare(Path.of(folder.get().getPath()).toAbsolutePath().normalize(), relativePath);
+        if (target == null) {
+            return false;
+        }
+        if (wrote.isEmpty()) {
+            return !Files.exists(target, LinkOption.NOFOLLOW_LINKS);
+        }
+        TFileMetadata e = wrote.get();
+        try {
+            return switch (e.getEntryType()) {
+                case E_ENTRY_TYPE_DIRECTORY -> Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS);
+                case E_ENTRY_TYPE_SYMLINK -> Files.isSymbolicLink(target);
+                default -> Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
+                        && Files.size(target) == e.getSize()
+                        && Files.getLastModifiedTime(target).toMillis() == e.getModifiedTimeMillis();
+            };
+        } catch (IOException ex) {
+            return false;
+        }
+    }
+
+    /** Forgets what this writer wrote into the share; the caller has just looked at the whole folder. */
+    void forgetOwnWrites(String folderId) {
+        ownWrites.remove(folderId);
     }
 
     /** Runs the action while no write to the share's folder runs, and keeps writes from starting meanwhile. */
@@ -126,13 +167,17 @@ public final class ShareWriter {
     private Result write(String folderId, TServerFolder folder) {
         Path root = Path.of(folder.getPath()).toAbsolutePath().normalize();
         if (!rootIntact(folderId, root)) {
-            alerts.add("Share '" + folder.getName() + "' is stopped: its folder or folder marker is missing at "
-                    + root + ". Nothing was written.");
+            if (stopped.add(folderId)) {
+                alerts.add("Share '" + folder.getName() + "' is stopped: its folder or folder marker is missing"
+                        + " or does not belong to this share at " + root + ". Nothing was written.");
+            }
             return new Result(false, false, List.of());
         }
+        stopped.remove(folderId);
         TMetadata manifest = state.manifest(folderId);
         TMetadata current = index.loadOrRebuild(folderId);
         ChunkIndex serverChunks = chunkIndexOf(current);
+        Map<String, Optional<TFileMetadata>> mine = ownWrites.computeIfAbsent(folderId, k -> new ConcurrentHashMap<>());
         Map<String, TFileMetadata> written = new TreeMap<>(Coordinator.BYTE_ORDER);
         current.getFilesList().forEach(f -> written.put(Coordinator.relativePath(f), f));
 
@@ -168,6 +213,7 @@ public final class ShareWriter {
                     };
                     if (done) {
                         written.put(path, e);
+                        mine.put(path, Optional.of(e));
                     } else {
                         failed = true;
                     }
@@ -178,7 +224,7 @@ public final class ShareWriter {
                     failed = true;
                 }
             }
-            removeDeleted(root, entries, written);
+            removeDeleted(root, entries, written, mine);
             if (!failed || diskFull) {
                 break;
             }
@@ -203,6 +249,15 @@ public final class ShareWriter {
         return new Result(complete, false, List.copyOf(missing));
     }
 
+    /** The index, or an empty one when the share's folder is gone and there is no cache to read. */
+    private TMetadata indexOrEmpty(String folderId) {
+        try {
+            return index.loadOrRebuild(folderId);
+        } catch (UnreadableRootException e) {
+            return TMetadata.getDefaultInstance();
+        }
+    }
+
     /** Whether the share's folder exists and its marker file holds the share's id. */
     private static boolean rootIntact(String folderId, Path root) {
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
@@ -219,7 +274,8 @@ public final class ShareWriter {
      * Removes what the deletion notes name, deepest first. An entry is removed only if the share holds
      * the version the note records; a folder only when it is empty.
      */
-    private static void removeDeleted(Path root, List<TFileMetadata> entries, Map<String, TFileMetadata> written) {
+    private static void removeDeleted(Path root, List<TFileMetadata> entries, Map<String, TFileMetadata> written,
+                                      Map<String, Optional<TFileMetadata>> mine) {
         for (int i = entries.size() - 1; i >= 0; i--) {
             TFileMetadata note = entries.get(i);
             String path = Coordinator.relativePath(note);
@@ -234,6 +290,7 @@ public final class ShareWriter {
             try {
                 Files.deleteIfExists(target);
                 written.remove(path);
+                mine.put(path, Optional.empty());
             } catch (IOException e) {
                 // A folder that is not empty, or a file that cannot be removed now, stays; the next write tries again.
             }

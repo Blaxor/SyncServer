@@ -35,7 +35,7 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 
 ## Syncthing lesson tests (2026-12-04)
 
-Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 444 methods in 53 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
+Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 522 methods in 57 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
 42 of them found the same bug in NodeFileSync. They were written `@Disabled("Bug: ...")` until each bug was fixed; as of 2026-12-20 all are fixed and none is disabled.
 Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md` (D4 is done).
 
@@ -1211,9 +1211,22 @@ System case:
 | D5-192 | `admin status` shows each share and its watcher, running or not | Integration | ShareWatchersTest |
 | D5-304 | A file made, edited and deleted in the share folder on the server reaches the devices with no command typed | System | run.sh |
 
-### Startup and CLI fixes (NFILESYNC-60)
+### Review fixes: the server ignores its own writes and checks versions cheaply
 
-1 automated case `D2-280` (Integration). `enroll` on a device that already holds credentials now refuses unless `--yes` confirms; `--yes` replaces them. A taken server port, an empty user home, `--help` on every `admin` command and registry entries missing fields are covered by the seven lesson tests that are no longer `@Disabled`. The plan holds 884. `mvn test`: 1370 runs, 0 failures, 9 skipped; `system-test/run.sh`: 37 passed.
+6 automated cases `D5-193` to `D5-198` (Unit). The server no longer looks at a whole share again after its own write for a device's push: the share writer remembers what it wrote or removed and the share worker skips a look whose only cause is changes to those paths. A version check reads the version from memory on both sides instead of parsing the whole manifest. The worker and supervisor code the client and the server shared is now one set of classes in `core.watch` (no case changed). D5 in all: 198 cases; the plan holds 889. `mvn test`: 1375 runs, 0 failures, 40 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D5-193 | What the share writer wrote is its own write until someone changes it | Unit | ShareWriterTest |
+| D5-194 | A removal the share writer made is its own write while the path stays absent | Unit | ShareWriterTest |
+| D5-195 | After a look every path counts as foreign again | Unit | ShareWriterTest |
+| D5-196 | The manifest version follows the stored manifest without reading it | Unit | ShareWriterTest |
+| D5-197 | A waited-out change is the only reason for a sync when nothing else is due | Unit | FolderScheduleTest |
+| D5-198 | A change is not the only reason when a rescan or a requested sync is due | Unit | FolderScheduleTest |
+
+### Startup and CLI fixes
+
+1 automated case `D2-280` (Integration). `enroll` on a device that already holds credentials now refuses unless `--yes` confirms; `--yes` replaces them. A taken server port, an empty user home, `--help` on every `admin` command and registry entries missing fields are covered by the seven lesson tests that are no longer `@Disabled`. The plan holds 890. `mvn test`: 1386 runs, 0 failures, 7 skipped; `system-test/run.sh`: 37 passed.
 
 | Id | Case | Type | Class |
 |---|---|---|---|

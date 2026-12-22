@@ -5,8 +5,8 @@ package ro.deiutzentertainment.nodefilesync.core.folder;
  *
  * <p>Per the v1 design (section 5): a typed {@code \} is stored as {@code /} (so a Windows-style
  * path pasted into {@code --exclude} becomes a gitignore-style one), but gitignore escapes such as
- * {@code \#}, {@code \!}, {@code \[}, {@code \]} and {@code \ } (escaped space) are kept as written, since they give a
- * special character its literal meaning rather than acting as a path separator.
+ * {@code \#}, {@code \!}, {@code \[}, {@code \]} and {@code \ } (escaped space) are kept as written,
+ * since they give a special character its literal meaning rather than acting as a path separator.
  */
 public final class ExcludePatternNormalizer {
 

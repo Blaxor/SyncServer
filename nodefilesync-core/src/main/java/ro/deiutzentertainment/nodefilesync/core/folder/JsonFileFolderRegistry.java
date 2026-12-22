@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -109,8 +110,9 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
             stored.add(StoredRecord.from(r));
         }
         try {
+            // the atomic replace would silently overwrite a read-only registry file, so refuse it here
             if (Files.exists(storeFile) && !Files.isWritable(storeFile)) {
-                throw new java.nio.file.AccessDeniedException(storeFile.toString(), null, "the registry file is read-only");
+                throw new AccessDeniedException(storeFile.toString(), null, "the registry file is read-only");
             }
             AtomicFiles.writeAtomic(storeFile, GSON.toJson(stored, RECORD_LIST_TYPE).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
@@ -139,12 +141,17 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
         }
 
         FolderRecord toFolderRecord(Path storeFile) {
-            if (id == null || name == null || localPath == null) {
-                throw new IllegalStateException("A folder entry in " + storeFile + " is missing its "
-                        + (id == null ? "id" : name == null ? "name" : "path"));
-            }
+            requirePresent(id, "id", storeFile);
+            requirePresent(name, "name", storeFile);
+            requirePresent(localPath, "path", storeFile);
             return new FolderRecord(id, name, Path.of(localPath), excludes, enabled == null || enabled,
                     sendDelaySeconds == null ? FolderRecord.DEFAULT_SEND_DELAY : Duration.ofSeconds(sendDelaySeconds));
+        }
+
+        private static void requirePresent(String value, String field, Path storeFile) {
+            if (value == null || value.isBlank()) {
+                throw new IllegalStateException("A folder entry in " + storeFile + " is missing its " + field);
+            }
         }
     }
 }

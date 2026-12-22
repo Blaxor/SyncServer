@@ -12,22 +12,30 @@ import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Set;
-import java.util.function.Predicate;
 import java.text.Normalizer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Walks a folder root and builds a {@code TMetadata} manifest: FastCDC chunks every regular
@@ -48,6 +56,7 @@ public final class ManifestBuilder {
     private final List<String> skippedLinks = new ArrayList<>();
     private final Predicate<String> skipContentsOf;
     private final HashMemory hashes;
+    private final Set<Path> filesSeen = new HashSet<>();
     private static final int CHANGING_FILE_MAX_ATTEMPTS = 3;
 
     public ManifestBuilder(Path root) {
@@ -80,11 +89,11 @@ public final class ManifestBuilder {
     public ManifestBuilder(Path root, ChunkerVersion chunkerVersion, Set<String> alreadySyncedRelativePaths,
                            Predicate<String> skipContentsOf, HashMemory hashes) {
         this.hashes = hashes;
-        this.skipContentsOf = skipContentsOf;
         this.root = root;
         this.chunkerVersion = chunkerVersion;
         this.chunker = new FastCdcChunker(chunkerVersion);
         this.alreadySyncedRelativePaths = alreadySyncedRelativePaths;
+        this.skipContentsOf = skipContentsOf;
     }
 
     /** Entries left out of the last {@link #build()} call, and why. Only the offending
@@ -112,6 +121,7 @@ public final class ManifestBuilder {
         refused.clear();
         retriedAndGaveUp.clear();
         skippedLinks.clear();
+        filesSeen.clear();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
             throw new UnreadableRootException(root);
         }
@@ -121,6 +131,7 @@ public final class ManifestBuilder {
         } catch (IOException e) {
             throw new UnreadableRootException(root, e);
         }
+        hashes.keepOnly(root, filesSeen);
 
         MessageDigest folderDigest = newSha256();
         entries.sort(Comparator.comparing(f -> f.getFolderPath() + "/" + f.getNameWithExtension()));
@@ -143,7 +154,7 @@ public final class ManifestBuilder {
 
     /** Lists folders one after the other from an explicit work list, so tree depth is not limited by the call stack. */
     private void walkAll(List<TFileMetadata> out) throws IOException {
-        java.util.ArrayDeque<PendingDir> pending = new java.util.ArrayDeque<>();
+        Deque<PendingDir> pending = new ArrayDeque<>();
         pending.push(new PendingDir(root, ""));
         while (!pending.isEmpty()) {
             PendingDir next = pending.pop();
@@ -152,25 +163,25 @@ public final class ManifestBuilder {
     }
 
     private void walk(Path dir, String relativeDir, List<TFileMetadata> out,
-                      java.util.Deque<PendingDir> pending) throws IOException {
+                      Deque<PendingDir> pending) throws IOException {
         List<Path> children = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             for (Path p : stream) {
                 children.add(p);
             }
-        } catch (NoSuchFileException e) {
-            if (relativeDir.isEmpty()) {
-                throw new UnreadableRootException(root, e);
-            }
-            return;
         } catch (IOException e) {
             if (relativeDir.isEmpty()) {
                 throw new UnreadableRootException(root, e);
+            }
+            if (e instanceof NoSuchFileException) {
+                return; // the folder vanished after it was listed
             }
             refused.add(new RefusedEntry(relativeDir, "folder could not be listed: " + e.getMessage()));
             return;
         }
 
+        // Fixed order: when two names are the same after Unicode normalisation, the first in byte order wins.
+        children.sort(Comparator.comparing(ManifestBuilder::rawNameBytes, Arrays::compareUnsigned));
         Set<Path> caseClashLosers = resolveCaseClashes(children, relativeDir);
 
         for (Path child : children) {
@@ -198,15 +209,19 @@ public final class ManifestBuilder {
     }
 
     private static final String CLASH_REASON =
-            "case-only clash with a sibling name (names that differ only in case or Unicode form)";
+            "clash with a sibling name that differs only in case or Unicode form";
+
+    private static byte[] rawNameBytes(Path child) {
+        return child.getFileName().toString().getBytes(StandardCharsets.UTF_8);
+    }
 
     private static String normalizedName(Path child) {
         return Normalizer.normalize(child.getFileName().toString(), Normalizer.Form.NFC);
     }
 
     private Set<Path> resolveCaseClashes(List<Path> children, String relativeDir) {
-        Set<Path> caseClashLosers = new java.util.HashSet<>();
-        java.util.Map<String, List<Path>> byFold = new java.util.LinkedHashMap<>();
+        Set<Path> caseClashLosers = new HashSet<>();
+        Map<String, List<Path>> byFold = new LinkedHashMap<>();
         for (Path child : children) {
             byFold.computeIfAbsent(WindowsNameValidator.caseFold(normalizedName(child)), k -> new ArrayList<>())
                     .add(child);
@@ -239,7 +254,7 @@ public final class ManifestBuilder {
     }
 
     private void processEntry(Path child, String relativeDir, String name, List<TFileMetadata> out,
-                              java.util.Deque<PendingDir> pending) throws IOException {
+                              Deque<PendingDir> pending) throws IOException {
         String relativePath = join(relativeDir, name);
 
         if (Files.isSymbolicLink(child)) {
@@ -305,10 +320,11 @@ public final class ManifestBuilder {
     }
 
     private TFileMetadata buildFileEntry(Path file, String relativeDir, String name) throws IOException {
-        long knownSize = Files.size(file);
-        FileTime knownTime = Files.getLastModifiedTime(file);
-        TFileMetadata known = hashes.find(file, knownSize, knownTime);
+        BasicFileAttributes first = Files.readAttributes(file, BasicFileAttributes.class);
+        TFileMetadata known = hashes.find(file, first.size(), first.lastModifiedTime());
         if (known != null) {
+            // Unchanged size and time: reuse the remembered entry without reading the file.
+            filesSeen.add(file);
             return known.toBuilder().setId(UUID.randomUUID().toString()).setExecutable(isExecutable(file)).build();
         }
         List<Chunk> chunks;
@@ -319,18 +335,17 @@ public final class ManifestBuilder {
         int attempts = 0;
         while (true) {
             attempts++;
-            long sizeBefore = Files.size(file);
-            FileTime mtimeBefore = Files.getLastModifiedTime(file);
+            BasicFileAttributes before = Files.readAttributes(file, BasicFileAttributes.class);
             try (InputStream in = Files.newInputStream(file)) {
                 chunks = chunker.chunk(in);
             }
             long bytesRead = chunks.stream().mapToLong(Chunk::length).sum();
-            long sizeAfter = Files.size(file);
-            FileTime mtimeAfter = Files.getLastModifiedTime(file);
-            if (sizeBefore == sizeAfter && mtimeBefore.equals(mtimeAfter) && bytesRead == sizeAfter) {
-                size = sizeAfter;
-                modifiedTime = mtimeAfter;
-                modifiedMillis = mtimeAfter.toMillis();
+            BasicFileAttributes after = Files.readAttributes(file, BasicFileAttributes.class);
+            if (before.size() == after.size() && before.lastModifiedTime().equals(after.lastModifiedTime())
+                    && bytesRead == after.size()) {
+                size = after.size();
+                modifiedTime = after.lastModifiedTime();
+                modifiedMillis = modifiedTime.toMillis();
                 executable = isExecutable(file);
                 break;
             }
@@ -361,6 +376,7 @@ public final class ManifestBuilder {
         entry.setCheckSum(ByteString.copyFrom(fileDigest.digest()));
         TFileMetadata built = entry.build();
         hashes.remember(file, size, modifiedTime, built);
+        filesSeen.add(file);
         return built;
     }
 

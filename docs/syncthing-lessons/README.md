@@ -21,8 +21,8 @@ Source: all GitHub issues labelled `bug` at https://github.com/syncthing/syncthi
 | Not applicable (no equivalent feature) | 1,249 | [not-applicable.md](not-applicable.md) |
 
 Of the 686 tested now: 517 tested and passing (none disabled), and
-169 duplicates of another issue's lesson. In all: **506 new test methods in 57 classes** named `SyncthingLessons*Test`,
-1 to 3 per lesson; all pass; none is `@Disabled`. The D3 lessons (72 issues) were tested with D3 and live in
+169 duplicates of another issue's lesson. In all: **522 new test methods in 57 classes** named `SyncthingLessons*Test`,
+1 to 4 per lesson; all pass; none is `@Disabled`. The D3 lessons (72 issues) were tested with D3 and live in
 `SyncthingLessonsTwoWay*Test`, `SyncthingLessonsJoinTest` and `SyncthingLessonsHashReuseTest`. The D4 lessons (120 issues) live in `SyncthingLessonsDeletionsRootTest`, `SyncthingLessonsDeletionsApplyTest`, `SyncthingLessonsDeletionsRenameTest`, `SyncthingLessonsDeletionsRemoveTest` (client-cli) and `SyncthingLessonsDeletionsChunksTest` (server-core); some are also covered by the D4 test cases in TEST-PLAN. The D5 lessons (121 issues) live in `SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest` and `SyncthingLessonsAutostartTest` (client-cli).
 
 Tracking: [by-test.md](by-test.md) lists the Syncthing issues each test covers (check it before changing or removing a test);
@@ -41,9 +41,9 @@ Decided 2026-12-20 (bug NFILESYNC-61): names that differ only by Unicode form ar
 
 Decided 2026-12-20 (bug NFILESYNC-59): the server index cache is kept; the server's timer rescan of its own share refreshes it. The test now expects that the missing files are written again after a rescan (`filesMissingBehindALeftoverIndexCacheAreWrittenAgainAfterTheShareIsRescanned`).
 
-Fixed: the five agent bugs listed under NFILESYNC-64 (the own-writes list was never pruned; an excluded file that cannot be read was listed as not ready and kept the folder retrying; the watcher thread ended silently when its listener threw) were fixed by NFILESYNC-64. The other two needed no change: the retry wait is capped at 5 minutes and the status shows `changing` while a change waits for the send delay, both since NFILESYNC-67; their tests are enabled.
+Fixed: of the five agent bugs listed under NFILESYNC-64, three were fixed by NFILESYNC-64 (the own-writes list was never pruned; an excluded file that cannot be read was listed as not ready and kept the folder retrying; the watcher thread ended silently when its listener threw) and two were already fixed: the retry wait is capped at 5 minutes and the status shows `changing` while a change waits for the send delay, both since NFILESYNC-67; their tests are enabled.
 
-Fixed: the two-way name and type clash bugs under NFILESYNC-61 (a file received into a folder whose path is a local file failed the whole sync with a raw I/O error; a received file whose local name differs only by Unicode form was written as a second file) were fixed by NFILESYNC-61.
+Fixed: the two-way name and type clash bugs under NFILESYNC-61 (a file received into a folder whose path is a local file failed the whole sync with a raw I/O error; a received file whose local name differs only by Unicode form was written as a second file) were fixed by NFILESYNC-61. A name that differs only by Unicode form is one file: the newest wins and nothing is reported.
 
 Fixed: four of the five server share safety bugs listed under NFILESYNC-59 (missing share folder made the writer throw; plain file in place of the share folder made share creation throw; folder marker not checked; unreadable index not rebuilt) were fixed by NFILESYNC-59.
 

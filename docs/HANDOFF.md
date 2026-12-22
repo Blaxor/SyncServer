@@ -12,8 +12,8 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
     `66b3e07` `folder remove` and `admin folder unshare` (-35), `00a6be9` D4 tests and lessons (-36).
   - D5 commits: `cde705a` `run` agent with watcher and checks (-15), `87cf493` control channel, stop, install,
     status, logs (-37), `fd3b403` D5 tests and lessons (-38), `17aac2f` release jars, README setup guide, game-save run (-17).
-- Full suite: 1334 runs, 0 failures, 40 skipped (all skips are `@Disabled("Bug: ...")` Syncthing-lesson tests).
-  System test `system-test/run.sh`: 36 passed.
+- Full suite: 1391 runs, 0 failures, 0 skipped.
+  System test `system-test/run.sh`: 37 passed.
 - Release jars: `mvn -B -DskipTests package` → `nodefilesync-client-cli/target/release/nodefilesync-client.jar`,
   `nodefilesync-server-cli/target/release/nodefilesync-server.jar`.
 - Test plan: `docs/TEST-PLAN.md`, total 848 cases; manual checklists D1-M*, D2-M1..M8, D3-M1..M9, D4-M1..M14, D5-M1..M25 (not run;
@@ -31,10 +31,10 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
 ## Open
 - Bug fixes 2026-12-18..20 on the D5 branch, local, NOT pushed (all In Review By Human): -56 `e6fea56`, -57 `6b29598`,
   -58 `bb6ab6d`, -59 `9f5ecf6`, -60 `7ac2d95`, -61 `4dcdbb3`, -64 `f673ffd`, -62 `ce7c067`; -63 was already fixed by -65/-66.
-  Suite 1371 runs, 0 failures, 0 skipped; system test 37 passed. No `@Disabled` tests left.
+  Suite 1391 runs, 0 failures, 0 skipped; system test 37 passed. No `@Disabled` tests left.
   User decisions 2026-12-20 (design doc): scan reuses the hash when size and mtime are unchanged; server index cache kept,
   refreshed by its rescan; names differing only by Unicode form are one file, newest wins.
-  Side effect: a permission-only change (same size and mtime) is not noticed until the file changes.
+  Side effect: a change that keeps size and mtime (for example a file made unreadable) is not noticed until the file changes; the executable flag is still read on every scan. The hash memory is pruned to the files each scan saw.
   NFILESYNC-52 (server holds a whole file in memory) is in Internal Testing: humans own it.
 - D3 "drift" rule ended in D4: a local delete is now sent (after a 60 s hold).
 - D4/D5 choices made by default (recorded in design doc sections 6, 7 and the agent section): lagging member alerted after 5 min;

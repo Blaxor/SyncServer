@@ -446,6 +446,32 @@ class SyncthingLessonsServerShareWriterTest {
         assertFalse(Files.exists(share.resolve("save.dat")));
     }
 
+    @Test
+    void markerHoldingAnotherShareIdStopsTheShareWithOneAlert() throws IOException {
+        Files.write(device.resolve("save.dat"), random(50_000, 20));
+        publish();
+        ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile.write(share, "some-other-share");
+
+        ShareWriter.Result first = writer.materialize(FOLDER_ID);
+        writer.materialize(FOLDER_ID);
+
+        assertFalse(first.complete());
+        assertFalse(Files.exists(share.resolve("save.dat")));
+        assertEquals(1, alerts.list().size());
+        assertTrue(alerts.list().getFirst().message().contains("does not belong to this share"));
+    }
+
+    @Test
+    void chunkLookupsOnAGoneShareFolderWithNoCacheDoNotThrow() throws IOException {
+        Files.write(device.resolve("save.dat"), random(50_000, 21));
+        publish();
+        Files.deleteIfExists(state.indexFile(FOLDER_ID));
+        deleteTree(share);
+
+        assertFalse(writer.filesHoldChunk(FOLDER_ID, "no-such-chunk"));
+        assertTrue(writer.readChunk(FOLDER_ID, "no-such-chunk").isEmpty());
+    }
+
     private static void deleteTree(Path dir) throws IOException {
         try (Stream<Path> walk = Files.walk(dir)) {
             for (Path p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
