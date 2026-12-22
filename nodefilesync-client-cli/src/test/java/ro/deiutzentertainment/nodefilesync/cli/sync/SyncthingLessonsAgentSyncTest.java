@@ -10,7 +10,6 @@ import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
@@ -380,8 +379,6 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: a change that waits for the send delay is not shown anywhere; status says idle "
-            + "while a saved file has not been sent yet")
     void theStatusDoesNotSayIdleWhileAChangeWaitsForTheSendDelay() throws Exception {
         SyncAgent agent = run(pc, registryFor(pc, Duration.ofSeconds(30)), settings(), pc.channel);
         awaitFirstSync(agent);
@@ -399,6 +396,7 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
         writeNow(pc.file("locked.sav"), "v1");
         SyncAgent agent = runSettled(pc, QUICK);
         await(() -> Files.exists(onServer("locked.sav")), "first copy");
+        Files.setLastModifiedTime(pc.file("locked.sav"), java.nio.file.attribute.FileTime.fromMillis(now() + 5_000));
         Files.setPosixFilePermissions(pc.file("locked.sav"), PosixFilePermissions.fromString("---------"));
         writeNow(pc.file("other.sav"), "fine");
 

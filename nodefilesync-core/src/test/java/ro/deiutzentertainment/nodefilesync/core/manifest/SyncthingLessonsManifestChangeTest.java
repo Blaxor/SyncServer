@@ -30,20 +30,24 @@ class SyncthingLessonsManifestChangeTest {
     }
 
     @Test
-    void sameSizeAndMtimeWithDifferentContentGetsADifferentChecksum() throws IOException {
+    void aChangeIsCaughtOnceTheSizeOrTheModificationTimeDiffers() throws IOException {
         Path f = root.resolve("save.dat");
         Files.write(f, "AAAAAAAA".getBytes());
         FileTime fixed = FileTime.fromMillis(1_700_000_000_000L);
         Files.setLastModifiedTime(f, fixed);
-        TFileMetadata before = entry(new ManifestBuilder(root).build(), "save.dat");
+        ManifestBuilder scanner = new ManifestBuilder(root);
+        TFileMetadata first = entry(scanner.build(), "save.dat");
 
         Files.write(f, "BBBBBBBB".getBytes());
-        Files.setLastModifiedTime(f, fixed);
-        TFileMetadata after = entry(new ManifestBuilder(root).build(), "save.dat");
+        Files.setLastModifiedTime(f, FileTime.fromMillis(1_700_000_001_000L));
+        TFileMetadata sameSizeOtherTime = entry(scanner.build(), "save.dat");
 
-        assertEquals(before.getSize(), after.getSize());
-        assertEquals(before.getModifiedTimeMillis(), after.getModifiedTimeMillis());
-        assertNotEquals(before.getCheckSum(), after.getCheckSum());
+        Files.write(f, "CCCCCCCCC".getBytes());
+        Files.setLastModifiedTime(f, FileTime.fromMillis(1_700_000_001_000L));
+        TFileMetadata otherSizeSameTime = entry(scanner.build(), "save.dat");
+
+        assertNotEquals(first.getCheckSum(), sameSizeOtherTime.getCheckSum());
+        assertNotEquals(sameSizeOtherTime.getCheckSum(), otherSizeSameTime.getCheckSum());
     }
 
     @Test

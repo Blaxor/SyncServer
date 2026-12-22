@@ -530,6 +530,7 @@ class AgentSyncTest extends SyncDevicesTestBase {
         await(() -> Files.exists(onServer("locked.sav")), "locked.sav on the server");
         SyncAgent agent = agents.get(0);
 
+        Files.setLastModifiedTime(pc.file("locked.sav"), java.nio.file.attribute.FileTime.fromMillis(now() + 5_000));
         Files.setPosixFilePermissions(pc.file("locked.sav"), PosixFilePermissions.fromString("---------"));
         writeNow(pc.file("other.sav"), "x");
         await(() -> Files.exists(onServer("other.sav")), "the next file sent meanwhile");

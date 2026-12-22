@@ -18,6 +18,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -53,6 +55,8 @@ public final class ManifestBuilder {
     private final List<String> retriedAndGaveUp = new ArrayList<>();
     private final List<String> skippedLinks = new ArrayList<>();
     private final Predicate<String> skipContentsOf;
+    private final HashMemory hashes;
+    private final Set<Path> filesSeen = new HashSet<>();
     private static final int CHANGING_FILE_MAX_ATTEMPTS = 3;
 
     public ManifestBuilder(Path root) {
@@ -75,6 +79,16 @@ public final class ManifestBuilder {
      */
     public ManifestBuilder(Path root, ChunkerVersion chunkerVersion, Set<String> alreadySyncedRelativePaths,
                            Predicate<String> skipContentsOf) {
+        this(root, chunkerVersion, alreadySyncedRelativePaths, skipContentsOf, new HashMemory());
+    }
+
+    /**
+     * @param hashes remembers file hashes between scans: a file whose size and modification time
+     *               are unchanged since a scan that used the same memory is not read again
+     */
+    public ManifestBuilder(Path root, ChunkerVersion chunkerVersion, Set<String> alreadySyncedRelativePaths,
+                           Predicate<String> skipContentsOf, HashMemory hashes) {
+        this.hashes = hashes;
         this.root = root;
         this.chunkerVersion = chunkerVersion;
         this.chunker = new FastCdcChunker(chunkerVersion);
@@ -107,6 +121,7 @@ public final class ManifestBuilder {
         refused.clear();
         retriedAndGaveUp.clear();
         skippedLinks.clear();
+        filesSeen.clear();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
             throw new UnreadableRootException(root);
         }
@@ -116,6 +131,7 @@ public final class ManifestBuilder {
         } catch (IOException e) {
             throw new UnreadableRootException(root, e);
         }
+        hashes.keepOnly(root, filesSeen);
 
         MessageDigest folderDigest = newSha256();
         entries.sort(Comparator.comparing(f -> f.getFolderPath() + "/" + f.getNameWithExtension()));
@@ -304,24 +320,32 @@ public final class ManifestBuilder {
     }
 
     private TFileMetadata buildFileEntry(Path file, String relativeDir, String name) throws IOException {
+        BasicFileAttributes first = Files.readAttributes(file, BasicFileAttributes.class);
+        TFileMetadata known = hashes.find(file, first.size(), first.lastModifiedTime());
+        if (known != null) {
+            // Unchanged size and time: reuse the remembered entry without reading the file.
+            filesSeen.add(file);
+            return known.toBuilder().setId(UUID.randomUUID().toString()).setExecutable(isExecutable(file)).build();
+        }
         List<Chunk> chunks;
+        FileTime modifiedTime;
         long size;
         long modifiedMillis;
         boolean executable;
         int attempts = 0;
         while (true) {
             attempts++;
-            long sizeBefore = Files.size(file);
-            long mtimeBefore = Files.getLastModifiedTime(file).toMillis();
+            BasicFileAttributes before = Files.readAttributes(file, BasicFileAttributes.class);
             try (InputStream in = Files.newInputStream(file)) {
                 chunks = chunker.chunk(in);
             }
             long bytesRead = chunks.stream().mapToLong(Chunk::length).sum();
-            long sizeAfter = Files.size(file);
-            long mtimeAfter = Files.getLastModifiedTime(file).toMillis();
-            if (sizeBefore == sizeAfter && mtimeBefore == mtimeAfter && bytesRead == sizeAfter) {
-                size = sizeAfter;
-                modifiedMillis = mtimeAfter;
+            BasicFileAttributes after = Files.readAttributes(file, BasicFileAttributes.class);
+            if (before.size() == after.size() && before.lastModifiedTime().equals(after.lastModifiedTime())
+                    && bytesRead == after.size()) {
+                size = after.size();
+                modifiedTime = after.lastModifiedTime();
+                modifiedMillis = modifiedTime.toMillis();
                 executable = isExecutable(file);
                 break;
             }
@@ -350,7 +374,10 @@ public final class ManifestBuilder {
                     .build());
         }
         entry.setCheckSum(ByteString.copyFrom(fileDigest.digest()));
-        return entry.build();
+        TFileMetadata built = entry.build();
+        hashes.remember(file, size, modifiedTime, built);
+        filesSeen.add(file);
+        return built;
     }
 
     private static boolean isExecutable(Path path) {

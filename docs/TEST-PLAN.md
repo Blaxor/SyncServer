@@ -28,11 +28,15 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-12 | D3-088 | Rewritten: `deletesAreNeverSentToTheServerOrOtherDevices` became `aDeleteIsSentToTheServerAndTheServerCopyIsRemoved` | Same decision: the "drift" rule ended with D3; the case checks the delete reaches the server and removes the share copy |
 | 2026-12-12 | D4-026 | Rewritten: `anotherDeviceKeepsItsUnchangedFileAndDoesNotSendItBack` became `anotherDeviceRemovesItsUnchangedFileAndDoesNotSendItBack` | Applying deletions is built: the unchanged file is removed on the other device and still not sent back |
 | 2026-12-04 | Lesson test `shareNamesWithSeparatorsOrDotDotAreRefusedBeforeAnyPathIsBuilt` | Renamed `shareNamesWithDotPartsOrAbsolutePathsAreRefusedBeforeAnyPathIsBuilt`; `a/b` and `a\\b` removed from its list | Same design decision: those are now valid names; the path-escape names stay refused |
+| 2026-12-20 | Lesson test `sameSizeAndMtimeWithDifferentContentGetsADifferentChecksum` | Rewritten as `aChangeIsCaughtOnceTheSizeOrTheModificationTimeDiffers` | Decision 2026-12-20: a scan reuses the stored hash when size and modification time are unchanged, so a change is caught once either differs |
+| 2026-12-20 | Lesson test `namesThatDifferOnlyByUnicodeFormAreReportedAsAClashAndNothingIsOverwritten` | Rewritten as `aNewerLocalFileWhoseNameDiffersOnlyByUnicodeFormIsKeptAndNothingIsReportedAsAClash` | Decision 2026-12-20: names that differ only by Unicode form are one file and the newest wins |
+| 2026-12-20 | Lesson test `filesMissingBehindALeftoverIndexCacheAreWrittenAgain` | Rewritten as `filesMissingBehindALeftoverIndexCacheAreWrittenAgainAfterTheShareIsRescanned` | Decision 2026-12-20: the index cache is kept and refreshed by the server's rescan of its share |
+| 2026-12-20 | `DeletionDetectionTest#aLockedFileThatCannotBeReadIsNotSentAsDeleted`, `AgentSyncTest#anUnreadableFileIsNotReadyNeverDeletedAndSentOnceItCanBeRead`, lesson test `aLockedFileKeepsTheFolderRetryingNotIdleAndLeavesWhenItIsFixedOrRemoved` | The file's modification time is changed when it is locked | A file whose size and time are unchanged is not read again, so a lock that changes neither is not noticed; a real lock comes with a write
 
 ## Syncthing lesson tests (2026-12-04)
 
-Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 518 methods in 57 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
-42 of them found the same bug in NodeFileSync; 35 of those are fixed and 7 are still `@Disabled("Bug: ...")`. A fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
+Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 522 methods in 57 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
+42 of them found the same bug in NodeFileSync. They were written `@Disabled("Bug: ...")` until each bug was fixed; as of 2026-12-20 all are fixed and none is disabled.
 Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md` (D4 is done).
 
 ## Layers

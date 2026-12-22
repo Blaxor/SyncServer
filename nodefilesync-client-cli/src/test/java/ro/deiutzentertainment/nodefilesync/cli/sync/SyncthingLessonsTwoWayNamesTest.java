@@ -44,6 +44,21 @@ class SyncthingLessonsTwoWayNamesTest extends SyncDevicesTestBase {
     }
 
     @Test
+    void aNewerLocalFileWhoseNameDiffersOnlyByUnicodeFormIsKeptAndNothingIsReportedAsAClash() throws Exception {
+        String composed = Normalizer.normalize("café.txt", Normalizer.Form.NFC);
+        String decomposed = Normalizer.normalize("café.txt", Normalizer.Form.NFD);
+        write(pc.file(composed), "pc", now() - 120_000);
+        pc.sync();
+        write(laptop.file(decomposed), "laptop", now() - 60_000);
+
+        FolderSync.Outcome o = laptop.sync();
+
+        assertEquals("laptop", laptop.read(decomposed));
+        assertEquals(1, laptop.names().size(), laptop.names().toString());
+        assertEquals(0, o.notTaken().size(), o.toString());
+    }
+
+    @Test
     void receivingAFileWhoseLocalNameDiffersOnlyByUnicodeFormReplacesThatFile() throws Exception {
         String composed = Normalizer.normalize("café.txt", Normalizer.Form.NFC);
         String decomposed = Normalizer.normalize("café.txt", Normalizer.Form.NFD);

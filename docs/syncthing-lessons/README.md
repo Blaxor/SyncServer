@@ -20,9 +20,9 @@ Source: all GitHub issues labelled `bug` at https://github.com/syncthing/syncthi
 | D9 server rebuild | 0 | |
 | Not applicable (no equivalent feature) | 1,249 | [not-applicable.md](not-applicable.md) |
 
-Of the 686 tested now: 513 tested and passing, 5 where NodeFileSync has the same bug (test disabled), and
-169 duplicates of another issue's lesson. In all: **518 new test methods in 57 classes** named `SyncthingLessons*Test`,
-1 to 4 per lesson; 515 pass and 3 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
+Of the 686 tested now: 517 tested and passing (none disabled), and
+169 duplicates of another issue's lesson. In all: **522 new test methods in 57 classes** named `SyncthingLessons*Test`,
+1 to 4 per lesson; all pass; none is `@Disabled`. The D3 lessons (72 issues) were tested with D3 and live in
 `SyncthingLessonsTwoWay*Test`, `SyncthingLessonsJoinTest` and `SyncthingLessonsHashReuseTest`. The D4 lessons (120 issues) live in `SyncthingLessonsDeletionsRootTest`, `SyncthingLessonsDeletionsApplyTest`, `SyncthingLessonsDeletionsRenameTest`, `SyncthingLessonsDeletionsRemoveTest` (client-cli) and `SyncthingLessonsDeletionsChunksTest` (server-core); some are also covered by the D4 test cases in TEST-PLAN. The D5 lessons (121 issues) live in `SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest` and `SyncthingLessonsAutostartTest` (client-cli).
 
 Tracking: [by-test.md](by-test.md) lists the Syncthing issues each test covers (check it before changing or removing a test);
@@ -33,18 +33,19 @@ Run them alone: `mvn test -Dtest='SyncthingLessons*' -Dsurefire.failIfNoSpecifie
 
 ## Bugs found in NodeFileSync
 
-Each has a disabled test with the reason in `@Disabled("Bug: ...")`. Fix the code, then remove `@Disabled`.
+No open bugs and no disabled tests are left. The tests were first written disabled with the reason in `@Disabled("Bug: ...")`; each was enabled when its bug was fixed.
 
-| Jira | Area | Bugs |
-|---|---|---|
-| NFILESYNC-59 | Server share safety | index cache trusted over the files (may be intended; needs a decision) |
-| NFILESYNC-62 | Scan speed (D3) | every scan rehashes every file (no size and mtime reuse); conflicts with the test that a same-size, same-time change is caught, so it needs a decision first |
+Fixed: every scan rehashed every file (NFILESYNC-62). A scan now reuses the stored hash when a file's size and modification time (full precision the file system gives) are unchanged, as Syncthing does; the memory lives as long as the agent or server runs. The change is caught once size or time differs. Decision 2026-12-20.
+
+Decided 2026-12-20 (bug NFILESYNC-61): names that differ only by Unicode form are one file and the newest wins; nothing is reported as a clash. The test now expects that (`aNewerLocalFileWhoseNameDiffersOnlyByUnicodeFormIsKeptAndNothingIsReportedAsAClash`).
+
+Decided 2026-12-20 (bug NFILESYNC-59): the server index cache is kept; the server's timer rescan of its own share refreshes it. The test now expects that the missing files are written again after a rescan (`filesMissingBehindALeftoverIndexCacheAreWrittenAgainAfterTheShareIsRescanned`).
 
 Fixed: of the five agent bugs listed under NFILESYNC-64, three were fixed by NFILESYNC-64 (the own-writes list was never pruned; an excluded file that cannot be read was listed as not ready and kept the folder retrying; the watcher thread ended silently when its listener threw) and two were already fixed: the retry wait is capped at 5 minutes and the status shows `changing` while a change waits for the send delay, both since NFILESYNC-67; their tests are enabled.
 
 Fixed: the two-way name and type clash bugs under NFILESYNC-61 (a file received into a folder whose path is a local file failed the whole sync with a raw I/O error; a received file whose local name differs only by Unicode form was written as a second file) were fixed by NFILESYNC-61. A name that differs only by Unicode form is one file: the newest wins and nothing is reported.
 
-Fixed: four of the five server share safety bugs listed under NFILESYNC-59 (missing share folder made the writer throw; plain file in place of the share folder made share creation throw; folder marker not checked; unreadable index not rebuilt) were fixed by NFILESYNC-59. Still open from that list, test left disabled: the index cache is trusted over the files (`filesMissingBehindALeftoverIndexCacheAreWrittenAgain`). Fixing it means scanning the share's folder on every write, or watching it for changes; that is a product decision (the cache is meant to be rebuilt only when missing or unreadable). Suggested answer: keep the cache, and let the server's timer rescan of its own share files refresh it.
+Fixed: four of the five server share safety bugs listed under NFILESYNC-59 (missing share folder made the writer throw; plain file in place of the share folder made share creation throw; folder marker not checked; unreadable index not rebuilt) were fixed by NFILESYNC-59.
 
 Fixed: the six file write bugs listed under NFILESYNC-58 (rebuilt or replaced files lost their mode to a 0600 temp file; every move failure reported as "file still open" with the cause dropped; a symlinked state file replaced by a regular file; temp files of an interrupted write never removed; folder registry rewritten in place instead of temp file plus atomic move; chunk store prune ignored partial uploads) were fixed by NFILESYNC-58.
 
