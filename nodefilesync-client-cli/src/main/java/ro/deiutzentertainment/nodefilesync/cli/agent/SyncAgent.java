@@ -1,6 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderSupervisor;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 
 import io.grpc.Channel;
@@ -12,12 +13,9 @@ import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 
@@ -28,8 +26,6 @@ import java.util.concurrent.CountDownLatch;
  */
 public final class SyncAgent implements AutoCloseable {
 
-    private static final Duration STOP_WAIT = Duration.ofSeconds(10);
-
     private final FolderRegistry registry;
     private final Path stateRoot;
     private final Channel channel;
@@ -37,11 +33,8 @@ public final class SyncAgent implements AutoCloseable {
     private final AgentSettings settings;
     private final PrintStream out;
     private final PrintStream err;
-    private final Object wake = new Object();
-    private final Map<String, FolderWorker> workers = new HashMap<>();
+    private final FolderSupervisor<FolderWorker> workers;
     private final CountDownLatch stopped = new CountDownLatch(1);
-    private final Thread thread = new Thread(this::supervise, "agent");
-    private volatile boolean closing;
     private boolean registryWarned;
 
     public SyncAgent(FolderRegistry registry, Path stateRoot, Channel channel, TDeviceCredentials credentials,
@@ -53,29 +46,23 @@ public final class SyncAgent implements AutoCloseable {
         this.settings = settings;
         this.out = out;
         this.err = err;
-        this.thread.setDaemon(true);
+        this.workers = new FolderSupervisor<>("agent", settings.poll(), w -> reconcile());
     }
 
     /** Starts keeping the folders in sync. */
     public void start() {
-        thread.start();
+        workers.start();
     }
 
     /** Reads the folder list again now instead of at the next poll. */
     public void refresh() {
-        synchronized (wake) {
-            wake.notifyAll();
-        }
+        workers.refresh();
     }
 
     /** What the agent knows about each folder it keeps in sync, by name. */
     public List<FolderStatus> status() {
-        List<FolderWorker> running;
-        synchronized (workers) {
-            running = new ArrayList<>(workers.values());
-        }
-        return running.stream().map(FolderWorker::status)
-                .sorted(java.util.Comparator.comparing(FolderStatus::name, String.CASE_INSENSITIVE_ORDER)).toList();
+        return workers.running().stream().map(FolderWorker::status)
+                .sorted(Comparator.comparing(FolderStatus::name, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
     /** Starts stopping the agent and returns at once; {@link #awaitStop} returns when it has stopped. */
@@ -91,44 +78,8 @@ public final class SyncAgent implements AutoCloseable {
     /** Stops every folder and waits for syncs in progress to end. */
     @Override
     public void close() {
-        closing = true;
-        refresh();
-        try {
-            thread.join(STOP_WAIT.toMillis());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        List<FolderWorker> running;
-        synchronized (workers) {
-            running = new ArrayList<>(workers.values());
-            workers.clear();
-        }
-        running.forEach(FolderWorker::stop);
-        for (FolderWorker w : running) {
-            try {
-                w.join(STOP_WAIT);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        workers.close();
         stopped.countDown();
-    }
-
-    private void supervise() {
-        while (!closing) {
-            reconcile();
-            synchronized (wake) {
-                if (closing) {
-                    break;
-                }
-                try {
-                    wake.wait(settings.poll().toMillis());
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
-        }
     }
 
     /** Starts workers for folders that became active and stops those that did not stay so. */
@@ -150,30 +101,15 @@ public final class SyncAgent implements AutoCloseable {
                 continue;
             }
             wanted.add(record.id());
-            synchronized (workers) {
-                FolderWorker existing = workers.get(record.id());
-                if (existing != null) {
-                    existing.update(record);
-                } else if (!closing) {
-                    FolderWorker worker = new FolderWorker(record, registry, stateRoot, channel, credentials,
-                            settings, out, err);
-                    workers.put(record.id(), worker);
-                    out.println(record.name() + ": watching " + record.localPath());
-                    worker.start();
-                }
+            FolderWorker existing = workers.get(record.id());
+            if (existing != null) {
+                existing.update(record);
+            } else if (workers.add(record.id(), new FolderWorker(record, registry, stateRoot, channel, credentials,
+                    settings, out, err))) {
+                out.println(record.name() + ": watching " + record.localPath());
             }
         }
-        List<FolderWorker> dropped = new ArrayList<>();
-        synchronized (workers) {
-            workers.entrySet().removeIf(e -> {
-                if (wanted.contains(e.getKey())) {
-                    return false;
-                }
-                dropped.add(e.getValue());
-                return true;
-            });
-        }
-        dropped.forEach(FolderWorker::stop);
+        workers.retainOnly(wanted);
     }
 
     private boolean removing(FolderRecord record) {
