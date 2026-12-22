@@ -66,7 +66,6 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
-import java.nio.file.DirectoryStream;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -75,7 +74,6 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -227,6 +225,8 @@ public final class FolderSync {
         boolean serverCopyIncomplete;
         final Map<String, RefusedEntry> notTaken = new LinkedHashMap<>();
         final Set<String> notReady = new LinkedHashSet<>();
+        /** Where this sync pass finds each synced path on disk. */
+        DiskNames names;
 
         Tally(Progress progress) {
             this.progress = progress;
@@ -388,6 +388,7 @@ public final class FolderSync {
         tally.deviceNames.putAll(answer.getDeviceNamesMap());
         tally.kept.clear();
         tally.deletionsStopped = "";
+        tally.names = new DiskNames(folder.localPath().toAbsolutePath().normalize());
 
         retryWaiting(folder, temp, server.getVersion(), offset, waiting, tally);
 
@@ -503,6 +504,7 @@ public final class FolderSync {
                 } else {
                     tally.notTaken.put(path, new RefusedEntry(path, "it is a " + kind(s) + " on the server and a "
                             + kind(l) + " here"));
+                    blocked.add(path);
                 }
             } else {
                 SyncAction action = detector.decide(snapshot(l), snapshot(s),
@@ -519,7 +521,7 @@ public final class FolderSync {
         for (TFileMetadata s : typeReceive) {
             String path = relativePath(s);
             TFileMetadata l = local.get(path);
-            Path target = folder.localPath().toAbsolutePath().normalize().resolve(path).normalize();
+            Path target = tally.names.path(path);
             if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
                 typeAfter.add(s);
             } else if (isUnchanged(target, l, onDisk.get(path))) {
@@ -619,7 +621,6 @@ public final class FolderSync {
                                    Map<String, TFileMetadata> notes, Map<String, TFileMetadata> local,
                                    Map<String, TFileMetadata> onDisk, Map<String, String> localByFold,
                                    Set<String> blocked, List<TFileMetadata> removed, Tally tally) {
-        Path root = folder.localPath().toAbsolutePath().normalize();
         Map<String, String> renamed = new HashMap<>();
         for (String path : onServer.keySet()) {
             String old = local.containsKey(path) ? null : localByFold.get(WindowsNameValidator.caseFold(path));
@@ -633,7 +634,7 @@ public final class FolderSync {
         olds.sort(Comparator.comparingInt((String p) -> p.split("/").length).reversed().thenComparing(p -> p));
         for (String old : olds) {
             TFileMetadata l = local.get(old);
-            Path target = root.resolve(old).normalize();
+            Path target = tally.names.path(old);
             try {
                 if (l.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
                     if (!Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS)) {
@@ -668,12 +669,11 @@ public final class FolderSync {
     private void replaceFolders(FolderRecord folder, List<TFileMetadata> entries, Map<String, TFileMetadata> onDisk,
                                 long offset, long version, Map<String, TWaitingReplace> waiting, Tally tally,
                                 Map<String, TFileMetadata> agreed, Progress progress, Path temp) throws IOException {
-        Path root = folder.localPath().toAbsolutePath().normalize();
         List<TFileMetadata> ready = new ArrayList<>();
         for (TFileMetadata s : entries) {
             String path = relativePath(s);
             try {
-                Files.deleteIfExists(root.resolve(path).normalize());
+                Files.deleteIfExists(tally.names.path(path));
                 onDisk.remove(path);
                 ready.add(s);
             } catch (DirectoryNotEmptyException e) {
@@ -702,7 +702,7 @@ public final class FolderSync {
         List<TFileMetadata> removed = new ArrayList<>();
         for (TFileMetadata l : ordered) {
             String path = relativePath(l);
-            Path target = root.resolve(path).normalize();
+            Path target = tally.names.path(path).normalize();
             if (!target.startsWith(root) || target.equals(root)) {
                 continue;
             }
@@ -793,7 +793,7 @@ public final class FolderSync {
     /** Uploads the missing chunks and pushes the entries; null when another device pushed first. */
     private TPushResponse send(FolderRecord folder, List<TFileMetadata> entries, long base, Progress progress,
                                Tally tally) throws SyncException, IOException {
-        Map<String, ChunkSource> sources = chunkSources(folder.localPath(), entries);
+        Map<String, ChunkSource> sources = chunkSources(tally.names, entries);
         if (!sources.isEmpty()) {
             List<String> missing = stub().queryMissingChunks(TQueryMissingChunksRequest.newBuilder()
                     .setHeader(header()).setFolderId(folder.id()).addAllChunkIds(sources.keySet()).build())
@@ -849,7 +849,7 @@ public final class FolderSync {
         List<TFileMetadata> files = new ArrayList<>();
         for (TFileMetadata s : entries) {
             String path = relativePath(s);
-            Path target = root.resolve(path).normalize();
+            Path target = tally.names.path(path).normalize();
             if (!target.startsWith(root) || target.equals(root)) {
                 tally.notTaken.put(path, new RefusedEntry(path, "it would land outside the folder"));
             } else if (s.getEntryType() == EEntryType.E_ENTRY_TYPE_DIRECTORY) {
@@ -943,13 +943,14 @@ public final class FolderSync {
                          Tally tally) throws IOException {
         String path = relativePath(s);
         Path dir = fileTemp(temp, path);
+        String diskPath = tally.names.relative(path);
         List<IncomingChunk> chunks = new ArrayList<>();
         for (TFileChunkMetadata c : s.getChunksList()) {
             chunks.add(new IncomingChunk(c.getId(),
                     () -> new ByteArrayInputStream(download(folder.id(), c.getId(), c.getLength()))));
         }
         try {
-            assembler.apply(folder.localPath(), dir, path, chunks, previous);
+            assembler.apply(folder.localPath(), dir, diskPath, chunks, previous);
         } catch (FileStillOpenException e) {
             return Placed.WAITING;
         } catch (TargetChangedSinceScanException e) {
@@ -975,7 +976,7 @@ public final class FolderSync {
             return Placed.SKIPPED;
         }
         deleteTree(dir);
-        Path target = folder.localPath().resolve(path);
+        Path target = folder.localPath().resolve(diskPath);
         Files.setLastModifiedTime(target, FileTime.fromMillis(s.getModifiedTimeMillis() + offset));
         setExecutable(target, s.getExecutable());
         return Placed.DONE;
@@ -1246,13 +1247,13 @@ public final class FolderSync {
     }
 
     /** Where each chunk of the given files starts in its file, by chunk id. */
-    private static Map<String, ChunkSource> chunkSources(Path root, List<TFileMetadata> files) {
+    private static Map<String, ChunkSource> chunkSources(DiskNames names, List<TFileMetadata> files) {
         Map<String, ChunkSource> sources = new LinkedHashMap<>();
         for (TFileMetadata f : files) {
             if (f.getEntryType() != EEntryType.E_ENTRY_TYPE_FILE) {
                 continue;
             }
-            Path file = onDisk(root, relativePath(f));
+            Path file = names.path(relativePath(f));
             long offset = 0;
             for (TFileChunkMetadata c : f.getChunksList()) {
                 sources.putIfAbsent(c.getId(), new ChunkSource(file, offset, (int) c.getLength()));
@@ -1260,33 +1261,6 @@ public final class FolderSync {
             }
         }
         return sources;
-    }
-
-    /** The file for a relative path whose names are in composed Unicode form, found under whichever form the disk uses. */
-    private static Path onDisk(Path root, String relative) {
-        Path exact = root.resolve(relative);
-        if (Files.exists(exact, LinkOption.NOFOLLOW_LINKS)) {
-            return exact;
-        }
-        Path current = root;
-        for (String part : relative.split("/")) {
-            Path next = current.resolve(part);
-            if (!Files.exists(next, LinkOption.NOFOLLOW_LINKS)) {
-                try (DirectoryStream<Path> names = Files.newDirectoryStream(current)) {
-                    for (Path candidate : names) {
-                        String name = candidate.getFileName().toString();
-                        if (Normalizer.normalize(name, Normalizer.Form.NFC).equals(part)) {
-                            next = candidate;
-                            break;
-                        }
-                    }
-                } catch (IOException e) {
-                    return exact;
-                }
-            }
-            current = next;
-        }
-        return current;
     }
 
     private static byte[] read(ChunkSource s) throws IOException {

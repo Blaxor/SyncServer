@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
 import io.grpc.ClientInterceptors;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
@@ -262,7 +261,6 @@ class SyncthingLessonsTwoWayConflictsTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: a file received into a folder whose path is a local file makes the sync fail with a raw I/O error instead of leaving the entry untaken")
     void aFolderWithFilesOnTheServerNeverReplacesALocallyEditedFile() throws Exception {
         write(pc.file("x/inner.txt"), "inside", now() - 60_000);
         pc.sync();

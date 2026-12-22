@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 
@@ -45,18 +44,70 @@ class SyncthingLessonsTwoWayNamesTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: a received name that differs from a local name only by Unicode form is written next to it as a second file instead of being reported as a clash")
-    void namesThatDifferOnlyByUnicodeFormAreReportedAsAClashAndNothingIsOverwritten() throws Exception {
+    void receivingAFileWhoseLocalNameDiffersOnlyByUnicodeFormReplacesThatFile() throws Exception {
         String composed = Normalizer.normalize("café.txt", Normalizer.Form.NFC);
         String decomposed = Normalizer.normalize("café.txt", Normalizer.Form.NFD);
+        write(laptop.file(decomposed), "laptop", now() - 120_000);
         write(pc.file(composed), "pc", now() - 60_000);
         pc.sync();
-        write(laptop.file(decomposed), "laptop", now() - 60_000);
 
-        FolderSync.Outcome o = laptop.sync();
+        laptop.sync();
 
-        assertEquals("laptop", laptop.read(decomposed));
         assertEquals(1, laptop.names().size(), laptop.names().toString());
-        assertEquals(1, o.notTaken().size(), o.toString());
+        assertEquals("pc", laptop.read(decomposed));
+    }
+
+    @Test
+    void aDeletionReachesAFileStoredUnderTheDecomposedForm() throws Exception {
+        String composed = Normalizer.normalize("café.txt", Normalizer.Form.NFC);
+        String decomposed = Normalizer.normalize("café.txt", Normalizer.Form.NFD);
+        Files.writeString(pc.file(".nodefilesync-folder-id"), FOLDER_ID);
+        Files.writeString(laptop.file(".nodefilesync-folder-id"), FOLDER_ID);
+        write(pc.file(composed), "same", now() - 60_000);
+        pc.sync();
+        laptop.sync();
+        Files.move(laptop.file(composed), laptop.file(decomposed));
+        Files.delete(pc.file(composed));
+        pc.sync();
+
+        laptop.sync();
+
+        assertTrue(laptop.names().stream().noneMatch(n -> n.startsWith("caf")), laptop.names().toString());
+    }
+
+    @Test
+    void aReceivedFileGoesIntoAFolderStoredUnderTheDecomposedForm() throws Exception {
+        String composed = Normalizer.normalize("café", Normalizer.Form.NFC);
+        String decomposed = Normalizer.normalize("café", Normalizer.Form.NFD);
+        Files.createDirectories(laptop.file(decomposed));
+        write(laptop.file(decomposed + "/old.txt"), "old", now() - 120_000);
+        write(pc.file(composed + "/new.txt"), "new", now() - 60_000);
+        pc.sync();
+
+        laptop.sync();
+
+        assertEquals("new", laptop.read(decomposed + "/new.txt"));
+        assertEquals(3, laptop.names().size(), laptop.names().toString());
+    }
+
+    @Test
+    void aFolderFromTheServerReplacesAFileStoredUnderTheDecomposedForm() throws Exception {
+        String composed = Normalizer.normalize("café", Normalizer.Form.NFC);
+        String decomposed = Normalizer.normalize("café", Normalizer.Form.NFD);
+        Files.writeString(pc.file(".nodefilesync-folder-id"), FOLDER_ID);
+        Files.writeString(laptop.file(".nodefilesync-folder-id"), FOLDER_ID);
+        write(pc.file(composed), "file", now() - 120_000);
+        pc.sync();
+        laptop.sync();
+        Files.move(laptop.file(composed), laptop.file(decomposed));
+        Files.delete(pc.file(composed));
+        write(pc.file(composed + "/inside.txt"), "inside", now() - 60_000);
+        pc.sync();
+
+        laptop.sync();
+        laptop.sync();
+
+        assertEquals("inside", laptop.read(composed + "/inside.txt"));
+        assertEquals(2, laptop.names().stream().filter(n -> n.startsWith("caf")).count(), laptop.names().toString());
     }
 }

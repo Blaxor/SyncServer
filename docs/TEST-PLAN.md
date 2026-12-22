@@ -31,8 +31,8 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 
 ## Syncthing lesson tests (2026-12-04)
 
-Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 444 methods in 53 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
-42 of them found the same bug in NodeFileSync. These are `@Disabled("Bug: ...")`, each covered by a Jira bug (NFILESYNC-56 to -63), and the fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
+Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 517 methods in 57 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
+42 of them found the same bug in NodeFileSync; 35 of those are fixed and 7 are still `@Disabled("Bug: ...")`. A fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
 Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md` (D4 is done).
 
 ## Layers
@@ -1223,7 +1223,7 @@ System case:
 
 ### Startup and CLI fixes
 
-1 automated case `D2-280` (Integration). `enroll` on a device that already holds credentials now refuses unless `--yes` confirms; `--yes` replaces them. A taken server port, an empty user home, `--help` on every `admin` command and registry entries missing fields are covered by the seven lesson tests that are no longer `@Disabled`. The plan holds 884. `mvn test`: 1383 runs, 0 failures, 9 skipped; `system-test/run.sh`: 37 passed.
+1 automated case `D2-280` (Integration). `enroll` on a device that already holds credentials now refuses unless `--yes` confirms; `--yes` replaces them. A taken server port, an empty user home, `--help` on every `admin` command and registry entries missing fields are covered by the seven lesson tests that are no longer `@Disabled`. The plan holds 890. `mvn test`: 1386 runs, 0 failures, 7 skipped; `system-test/run.sh`: 37 passed.
 
 | Id | Case | Type | Class |
 |---|---|---|---|
