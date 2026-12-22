@@ -453,6 +453,7 @@ public final class FolderSync {
         if (mayDelete) {
             removeCaseRenamed(folder, onServer, notes, local, onDisk, localByFold, blocked, removedEarly, tally);
         }
+        notes.keySet().stream().filter(path -> isUnder(path, blocked)).forEach(pendingDeletes::add);
         List<TFileMetadata> typeDeletes = new ArrayList<>();
         List<TFileMetadata> typeReceive = new ArrayList<>();
         List<TFileMetadata> toSend = new ArrayList<>();
@@ -563,6 +564,7 @@ public final class FolderSync {
         }
 
         long version = server.getVersion();
+        long reported = pendingDeletes.isEmpty() ? version : Math.min(version, lastSentManifest.getVersion());
         List<RefusedEntry> refusedByServer = new ArrayList<>();
         boolean incomplete = false;
         Set<String> refusedPaths = new HashSet<>();
@@ -573,7 +575,7 @@ public final class FolderSync {
             TPushResponse response = send(folder, pushEntries, server.getVersion(), progress, tally);
             if (response == null) {
                 saveLastSent(lastSentFile, folder, lastSent, agreed, List.of(), List.of(), Set.of(), local, onServer,
-                        excludes, server.getVersion());
+                        excludes, reported);
                 return null;
             }
             for (TRefusedPath r : response.getRefusedList()) {
@@ -587,7 +589,6 @@ public final class FolderSync {
             toDelete.forEach(d -> progress.deleted(relativePath(d), ""));
         }
         removed.addAll(toDelete);
-        long reported = pendingDeletes.isEmpty() ? version : lastSentManifest.getVersion();
         saveLastSent(lastSentFile, folder, lastSent, agreed, toSend, removed, refusedPaths, local, onServer, excludes,
                 reported);
         if (holding) {
