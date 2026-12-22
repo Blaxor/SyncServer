@@ -22,7 +22,7 @@ Source: all GitHub issues labelled `bug` at https://github.com/syncthing/syncthi
 
 Of the 686 tested now: 499 tested and passing, 18 where NodeFileSync has the same bug (test disabled), and
 169 duplicates of another issue's lesson. In all: **506 new test methods in 57 classes** named `SyncthingLessons*Test`,
-1 to 3 per lesson; 490 pass and 16 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
+1 to 3 per lesson; 497 pass and 9 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
 `SyncthingLessonsTwoWay*Test`, `SyncthingLessonsJoinTest` and `SyncthingLessonsHashReuseTest`. The D4 lessons (120 issues) live in `SyncthingLessonsDeletionsRootTest`, `SyncthingLessonsDeletionsApplyTest`, `SyncthingLessonsDeletionsRenameTest`, `SyncthingLessonsDeletionsRemoveTest` (client-cli) and `SyncthingLessonsDeletionsChunksTest` (server-core); some are also covered by the D4 test cases in TEST-PLAN. The D5 lessons (121 issues) live in `SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest` and `SyncthingLessonsAutostartTest` (client-cli).
 
 Tracking: [by-test.md](by-test.md) lists the Syncthing issues each test covers (check it before changing or removing a test);
@@ -41,7 +41,6 @@ Each has a disabled test with the reason in `@Disabled("Bug: ...")`. Fix the cod
 | NFILESYNC-61 | Two-way sync (D3) | a file received into a folder whose path is a local file fails the sync with a raw I/O error instead of leaving the entry untaken; a received name that differs from a local name only by Unicode form is written as a second file |
 | NFILESYNC-62 | Scan speed (D3) | every scan rehashes every file (no size and mtime reuse); conflicts with the test that a same-size, same-time change is caught, so it needs a decision first |
 | NFILESYNC-64 | Agent (D5) | the retry wait can grow to an hour (may be intended); the own-writes list is never pruned; status says idle while a change waits for the send delay; an excluded file that cannot be read is listed as not ready; the watcher thread ends silently when its listener throws once |
-| NFILESYNC-60 | Startup and CLI | port already in use gives a raw error; empty user home gives a relative state folder; `enroll` again overwrites credentials; `--help` only on the top-level command; registry entry missing fields gets wrong defaults or a NullPointerException |
 
 Fixed: four of the five server share safety bugs listed under NFILESYNC-59 (missing share folder made the writer throw; plain file in place of the share folder made share creation throw; folder marker not checked; unreadable index not rebuilt) were fixed by NFILESYNC-59. Still open from that list, test left disabled: the index cache is trusted over the files (`filesMissingBehindALeftoverIndexCacheAreWrittenAgain`). Fixing it means scanning the share's folder on every write, or watching it for changes; that is a product decision (the cache is meant to be rebuilt only when missing or unreadable). Suggested answer: keep the cache, and let the server's timer rescan of its own share files refresh it.
 
@@ -52,6 +51,8 @@ Fixed: the four name and exclude bugs listed under NFILESYNC-57 (escaped `\[` `\
 Fixed: the five folder scan bugs listed under NFILESYNC-56 (stack overflow on a very deep tree; a file deleted mid-scan reported as refused; excluded folders still walked; names not converted to NFC; case-clash sibling folder included) were fixed by NFILESYNC-56.
 
 Fixed: the four deletion bugs listed under NFILESYNC-63 (a delete that could not be applied came back; a path that changes between file, folder and link never synced; a case-only rename never synced; renaming a folder uploaded every file again) were fixed by NFILESYNC-65 and NFILESYNC-66.
+
+Fixed: the six startup and CLI bugs listed under NFILESYNC-60 (a taken server port gave a raw I/O error; an empty user home gave a relative state folder; `enroll` again replaced the stored credentials without asking; `--help` worked only on the top-level command; a registry entry missing `enabled` or the send delay loaded with wrong defaults; a registry entry missing its path gave a NullPointerException) were fixed by NFILESYNC-60.
 
 ## How it was done
 

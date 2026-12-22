@@ -35,7 +35,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 
 | Command | What it does |
 |---|---|
-| `enroll <server:port> --token <token> --name <device>` | registers this device; names are unique ignoring case, 1-63 characters; a taken name fails without spending the token |
+| `enroll <server:port> --token <token> --name <device>` | registers this device; names are unique ignoring case, 1-63 characters; a taken name fails without spending the token; on a device that is already enrolled it refuses and changes nothing unless `--yes` confirms replacing the stored credentials |
 | `install` / `uninstall` | adds or removes automatic start and starts or stops the agent now: a Task Scheduler task that runs at logon on Windows, a systemd user service (`nodefilesync.service`) on Linux; run it from the packaged jar; on Linux `loginctl enable-linger` once makes the service start at boot without a login |
 | `run` / `stop` | runs the agent in the foreground (Ctrl+C stops it), or stops it; the agent watches every folder, sends a change after the send delay, checks the server version every minute (`NODEFILESYNC_VERSION_CHECK_SECONDS`) and rescans hourly (`NODEFILESYNC_RESCAN_SECONDS`); a locked or still-changing file is retried and never deleted; `stop` asks the running agent to stop and waits until it has, or prints "not running"; while an agent runs, every command that changes or reads the state (`folder ...`, `sync`, `status`) is sent to it over the control channel, so `folder remove` needs `--yes` then (the agent cannot ask); `enroll` and a second `run` are refused; `check`, `logs`, `install`, `uninstall` run on their own; with no agent a command takes the state lock, waits up to 30 s if it is busy, and fails changing nothing if the holder does not answer |
 
@@ -78,7 +78,7 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 
 For tests of clock differences, the environment variable `NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS` (whole seconds, negative for behind) shifts the clock the client reports; it is not meant for normal use.
 
-Commands exit with 0 on success and non-zero on failure. A command waits up to 30 seconds if another one holds the state; `enroll`, `run` and `admin start` are refused while an agent is running.
+Every command and subcommand accepts `--help` and shows its own usage. Commands exit with 0 on success and non-zero on failure. A command waits up to 30 seconds if another one holds the state; `enroll`, `run` and `admin start` are refused while an agent is running.
 
 ## Walkthrough
 

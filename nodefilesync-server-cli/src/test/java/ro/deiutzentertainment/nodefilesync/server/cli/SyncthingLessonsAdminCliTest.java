@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -111,7 +110,6 @@ class SyncthingLessonsAdminCliTest {
     }
 
     @Test
-    @Disabled("Bug: only the top-level command accepts --help; admin and its subcommands answer Unknown option instead of showing their own usage")
     void everyCommandShowsItsOwnUsage() {
         String[][] commands = {{"admin"}, {"admin", "start"}, {"admin", "token", "create"}, {"admin", "token", "list"},
                 {"admin", "token", "revoke"}, {"admin", "device", "list"}, {"admin", "device", "remove"},

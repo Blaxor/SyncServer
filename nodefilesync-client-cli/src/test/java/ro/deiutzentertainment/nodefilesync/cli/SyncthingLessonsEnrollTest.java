@@ -5,7 +5,6 @@ import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -53,15 +52,15 @@ class SyncthingLessonsEnrollTest {
         EnrollCommand.setStateRootForTesting(null);
     }
 
-    private int enroll(String name) {
+    private int enroll(String name, String... extra) {
         CommandLine cli = new CommandLine(new NodeFileSyncCli());
         cli.setOut(new PrintWriter(new StringWriter(), true));
         cli.setErr(new PrintWriter(new StringWriter(), true));
-        return cli.execute("enroll", "127.0.0.1:" + server.getPort(), "--token", "t", "--name", name);
+        String[] args = java.util.stream.Stream.concat(java.util.stream.Stream.of("enroll", "127.0.0.1:" + server.getPort(), "--token", "t", "--name", name), java.util.stream.Stream.of(extra)).toArray(String[]::new);
+        return cli.execute(args);
     }
 
     @Test
-    @Disabled("Bug: enrolling again on a device that already has credentials silently replaces its stored device id and secret")
     void aSecondEnrollmentDoesNotSilentlyReplaceTheStoredCredentials() throws Exception {
         assertEquals(0, enroll("Laptop"));
         String first = DeviceCredentialsFile.read(client.resolve(DeviceCredentialsFile.FILE_NAME)).orElseThrow().getDeviceId();
@@ -71,5 +70,15 @@ class SyncthingLessonsEnrollTest {
         String stored = DeviceCredentialsFile.read(client.resolve(DeviceCredentialsFile.FILE_NAME)).orElseThrow().getDeviceId();
         assertEquals(first, stored);
         assertNotEquals(0, second);
+    }
+
+    @Test
+    void enrollingAgainWithYesReplacesTheStoredCredentials() throws Exception {
+        assertEquals(0, enroll("Laptop"));
+
+        assertEquals(0, enroll("Laptop", "--yes"));
+
+        String stored = DeviceCredentialsFile.read(client.resolve(DeviceCredentialsFile.FILE_NAME)).orElseThrow().getDeviceId();
+        assertEquals("dev-2", stored);
     }
 }

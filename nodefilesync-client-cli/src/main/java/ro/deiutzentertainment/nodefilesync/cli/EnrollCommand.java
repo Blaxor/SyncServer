@@ -42,6 +42,9 @@ public final class EnrollCommand implements Callable<Integer> {
     @Option(names = "--name", required = true, paramLabel = "<name>", description = "a name for this device")
     String name;
 
+    @Option(names = "--yes", description = "confirm replacing the stored credentials of an already enrolled device")
+    boolean yes;
+
     @Spec
     CommandSpec spec;
 
@@ -67,6 +70,11 @@ public final class EnrollCommand implements Callable<Integer> {
         }
         try (StateLock ignored = StateLock.acquire(root)) {
             Path file = root.resolve(DeviceCredentialsFile.FILE_NAME);
+            if (!yes && DeviceCredentialsFile.read(file).isPresent()) {
+                err.println("error: this device is already enrolled; nothing was changed. Enrolling again replaces its"
+                        + " stored credentials; add --yes to confirm");
+                return 1;
+            }
             TEnrollResponse reply;
             ManagedChannel channel = NettyChannelBuilder.forTarget(server).usePlaintext().build();
             try {

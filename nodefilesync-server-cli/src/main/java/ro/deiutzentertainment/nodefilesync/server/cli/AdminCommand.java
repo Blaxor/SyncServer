@@ -25,7 +25,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 /** The server's administration commands. */
-@Command(name = "admin", description = "Run and manage the server",
+@Command(name = "admin", mixinStandardHelpOptions = true, description = "Run and manage the server",
         subcommands = {AdminCommand.Start.class, AdminCommand.Token.class, AdminCommand.Device.class,
                 AdminCommand.Folder.class, AdminCommand.Status.class})
 final class AdminCommand implements Runnable {
@@ -38,7 +38,7 @@ final class AdminCommand implements Runnable {
         spec.commandLine().usage(spec.commandLine().getOut());
     }
 
-    @Command(name = "start", description = "Start the server and keep it running")
+    @Command(name = "start", mixinStandardHelpOptions = true, description = "Start the server and keep it running")
     static final class Start implements java.util.concurrent.Callable<Integer> {
 
         @CommandLine.Mixin
@@ -81,7 +81,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "token", description = "Enrollment tokens",
+    @Command(name = "token", mixinStandardHelpOptions = true, description = "Enrollment tokens",
             subcommands = {TokenCreate.class, TokenList.class, TokenRevoke.class})
     static final class Token implements Runnable {
         @Spec
@@ -93,7 +93,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "create", description = "Create a one-time token that lets a new device enroll")
+    @Command(name = "create", mixinStandardHelpOptions = true, description = "Create a one-time token that lets a new device enroll")
     static final class TokenCreate extends AdminOperation {
 
         @Option(names = "--valid-hours", paramLabel = "<hours>", defaultValue = "24",
@@ -116,7 +116,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "list", description = "List tokens that can still be used")
+    @Command(name = "list", mixinStandardHelpOptions = true, description = "List tokens that can still be used")
     static final class TokenList extends AdminOperation {
         @Override
         int run(ServerServices services, PrintWriter out, PrintWriter err) {
@@ -132,7 +132,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "revoke", description = "Revoke a token so it can no longer be used")
+    @Command(name = "revoke", mixinStandardHelpOptions = true, description = "Revoke a token so it can no longer be used")
     static final class TokenRevoke extends AdminOperation {
         @Parameters(paramLabel = "<id>", description = "the token id from 'admin token list'")
         String id;
@@ -148,7 +148,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "device", description = "Enrolled devices", subcommands = {DeviceList.class, DeviceRemove.class})
+    @Command(name = "device", mixinStandardHelpOptions = true, description = "Enrolled devices", subcommands = {DeviceList.class, DeviceRemove.class})
     static final class Device implements Runnable {
         @Spec
         CommandSpec spec;
@@ -159,7 +159,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "list", description = "List enrolled devices")
+    @Command(name = "list", mixinStandardHelpOptions = true, description = "List enrolled devices")
     static final class DeviceList extends AdminOperation {
         @Override
         int run(ServerServices services, PrintWriter out, PrintWriter err) {
@@ -181,7 +181,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "remove", description = "Remove a device; its calls are refused from now on. Files are not touched")
+    @Command(name = "remove", mixinStandardHelpOptions = true, description = "Remove a device; its calls are refused from now on. Files are not touched")
     static final class DeviceRemove extends AdminOperation {
         @Parameters(paramLabel = "<device>", description = "device name or id")
         String device;
@@ -205,7 +205,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "folder", description = "Shares on the server", subcommands = {FolderLocation.class, FolderUnshare.class, FolderPause.class,
+    @Command(name = "folder", mixinStandardHelpOptions = true, description = "Shares on the server", subcommands = {FolderLocation.class, FolderUnshare.class, FolderPause.class,
         FolderResume.class})
     static final class Folder implements Runnable {
         @Spec
@@ -217,7 +217,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "unshare", description = "End sharing of a share on every device; all files stay where they are")
+    @Command(name = "unshare", mixinStandardHelpOptions = true, description = "End sharing of a share on every device; all files stay where they are")
     static final class FolderUnshare extends AdminOperation implements AdminOperation.Confirmed {
         @Parameters(index = "0", paramLabel = "<name>", description = "share name")
         String name;
@@ -256,7 +256,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "status", description = "Whether the server watches each share's folder, and what it found")
+    @Command(name = "status", mixinStandardHelpOptions = true, description = "Whether the server watches each share's folder, and what it found")
     static final class Status extends AdminOperation {
         @Override
         int run(ServerServices services, PrintWriter out, PrintWriter err) {
@@ -283,7 +283,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "pause", description = "Stop looking for edits made directly in a share's folder on the server")
+    @Command(name = "pause", mixinStandardHelpOptions = true, description = "Stop looking for edits made directly in a share's folder on the server")
     static final class FolderPause extends AdminOperation {
         @Parameters(index = "0", paramLabel = "<name>", description = "share name")
         String name;
@@ -294,7 +294,7 @@ final class AdminCommand implements Runnable {
         }
     }
 
-    @Command(name = "resume", description = "Look for edits made directly in a share's folder again, starting with a scan")
+    @Command(name = "resume", mixinStandardHelpOptions = true, description = "Look for edits made directly in a share's folder again, starting with a scan")
     static final class FolderResume extends AdminOperation {
         @Parameters(index = "0", paramLabel = "<name>", description = "share name")
         String name;
@@ -324,7 +324,7 @@ final class AdminCommand implements Runnable {
         return 0;
     }
 
-    @Command(name = "location", description = "Show where a share is stored, or move it to a new path")
+    @Command(name = "location", mixinStandardHelpOptions = true, description = "Show where a share is stored, or move it to a new path")
     static final class FolderLocation extends AdminOperation {
         @Parameters(index = "0", paramLabel = "<name>", description = "share name")
         String name;

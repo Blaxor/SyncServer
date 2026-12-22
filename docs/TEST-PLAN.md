@@ -1221,6 +1221,14 @@ System case:
 | D5-197 | A waited-out change is the only reason for a sync when nothing else is due | Unit | FolderScheduleTest |
 | D5-198 | A change is not the only reason when a rescan or a requested sync is due | Unit | FolderScheduleTest |
 
+### Startup and CLI fixes
+
+1 automated case `D2-280` (Integration). `enroll` on a device that already holds credentials now refuses unless `--yes` confirms; `--yes` replaces them. A taken server port, an empty user home, `--help` on every `admin` command and registry entries missing fields are covered by the seven lesson tests that are no longer `@Disabled`. The plan holds 884. `mvn test`: 1383 runs, 0 failures, 9 skipped; `system-test/run.sh`: 37 passed.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D2-280 | `enroll --yes` on an already enrolled device replaces the stored credentials | Integration | SyncthingLessonsEnrollTest |
+
 ### Manual checks (autostart, status and logs)
 
 Run on the user's own machines; does not count toward the totals.

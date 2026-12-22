@@ -95,7 +95,7 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
             List<StoredRecord> stored = GSON.fromJson(json, RECORD_LIST_TYPE);
             if (stored != null) {
                 for (StoredRecord r : stored) {
-                    result.put(r.id, r.toFolderRecord());
+                    result.put(r.id, r.toFolderRecord(storeFile));
                 }
             }
             return result;
@@ -126,8 +126,8 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
         String name;
         String localPath;
         List<String> excludes;
-        boolean enabled;
-        long sendDelaySeconds;
+        Boolean enabled;
+        Long sendDelaySeconds;
 
         static StoredRecord from(FolderRecord r) {
             StoredRecord s = new StoredRecord();
@@ -140,8 +140,18 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
             return s;
         }
 
-        FolderRecord toFolderRecord() {
-            return new FolderRecord(id, name, Path.of(localPath), excludes, enabled, Duration.ofSeconds(sendDelaySeconds));
+        FolderRecord toFolderRecord(Path storeFile) {
+            requirePresent(id, "id", storeFile);
+            requirePresent(name, "name", storeFile);
+            requirePresent(localPath, "path", storeFile);
+            return new FolderRecord(id, name, Path.of(localPath), excludes, enabled == null || enabled,
+                    sendDelaySeconds == null ? FolderRecord.DEFAULT_SEND_DELAY : Duration.ofSeconds(sendDelaySeconds));
+        }
+
+        private static void requirePresent(String value, String field, Path storeFile) {
+            if (value == null || value.isBlank()) {
+                throw new IllegalStateException("A folder entry in " + storeFile + " is missing its " + field);
+            }
         }
     }
 }

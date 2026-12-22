@@ -42,6 +42,11 @@ public final class NodeFileSyncCli implements Runnable {
     public static int execute(List<String> args, boolean served, Path cwd) {
         CommandLine cli = new CommandLine(new NodeFileSyncCli());
         cli.setExecutionStrategy(new ClientExecution(args, served, cwd));
-        return cli.execute(args.toArray(String[]::new));
+        try {
+            return cli.execute(args.toArray(String[]::new));
+        } catch (IllegalStateException e) {
+            System.err.println("error: " + e.getMessage());
+            return 1;
+        }
     }
 }

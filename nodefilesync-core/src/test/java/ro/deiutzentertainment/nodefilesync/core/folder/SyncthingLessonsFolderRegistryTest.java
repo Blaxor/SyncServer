@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.folder;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.name.WindowsNameValidator;
@@ -90,7 +89,6 @@ class SyncthingLessonsFolderRegistryTest {
     }
 
     @Test
-    @Disabled("Bug: registry entry without enabled and send delay loads as disabled with zero delay, not the new-folder defaults")
     void oldRegistryEntryGetsTheSameDefaultsAsANewFolder() throws IOException {
         Path store = tmp.resolve("state/registry.json");
         Files.createDirectories(store.getParent());
