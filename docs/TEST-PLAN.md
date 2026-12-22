@@ -1207,6 +1207,19 @@ System case:
 | D5-192 | `admin status` shows each share and its watcher, running or not | Integration | ShareWatchersTest |
 | D5-304 | A file made, edited and deleted in the share folder on the server reaches the devices with no command typed | System | run.sh |
 
+### Review fixes: the server ignores its own writes and checks versions cheaply
+
+6 automated cases `D5-193` to `D5-198` (Unit). The server no longer looks at a whole share again after its own write for a device's push: the share writer remembers what it wrote or removed and the share worker skips a look whose only cause is changes to those paths. A version check reads the version from memory on both sides instead of parsing the whole manifest. The worker and supervisor code the client and the server shared is now one set of classes in `core.watch` (no case changed). D5 in all: 198 cases; the plan holds 889. `mvn test`: 1375 runs, 0 failures, 40 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D5-193 | What the share writer wrote is its own write until someone changes it | Unit | ShareWriterTest |
+| D5-194 | A removal the share writer made is its own write while the path stays absent | Unit | ShareWriterTest |
+| D5-195 | After a look every path counts as foreign again | Unit | ShareWriterTest |
+| D5-196 | The manifest version follows the stored manifest without reading it | Unit | ShareWriterTest |
+| D5-197 | A waited-out change is the only reason for a sync when nothing else is due | Unit | FolderScheduleTest |
+| D5-198 | A change is not the only reason when a rescan or a requested sync is due | Unit | FolderScheduleTest |
+
 ### Manual checks (autostart, status and logs)
 
 Run on the user's own machines; does not count toward the totals.

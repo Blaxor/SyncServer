@@ -70,6 +70,12 @@ public final class FolderSchedule {
         return reached(nextCheck, now) ? Due.CHECK : Due.NONE;
     }
 
+    /** True when the only reason a sync is due is a change that has waited out the send delay. */
+    public boolean onlyChangeDue(Instant now) {
+        return !failing && !syncWanted && lastChange != null && reached(lastChange.plus(sendDelay), now)
+                && (retryAt == null || !reached(retryAt, now)) && !reached(nextRescan, now);
+    }
+
     /** The earliest time something is due; never before the epoch. */
     public Instant nextWake() {
         if (failing) {
