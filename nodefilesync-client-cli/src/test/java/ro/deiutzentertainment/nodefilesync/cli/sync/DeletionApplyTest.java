@@ -170,46 +170,6 @@ class DeletionApplyTest extends SyncDevicesTestBase {
     }
 
     @Test
-    void aDeletionNotAppliedBecauseOfAMissingMarkerIsAppliedAfterTheFixAndNotSentBack() throws Exception {
-        marker(pc);
-        synced("a.txt", "v1");
-        Files.delete(pc.file("a.txt"));
-        pc.sync();
-        laptop.sync();
-        assertEquals("v1", laptop.read("a.txt"));
-
-        marker(laptop);
-        FolderSync.Outcome o = laptop.sync();
-        pc.sync();
-
-        assertEquals(1, o.deletionsApplied());
-        assertFalse(Files.exists(laptop.file("a.txt")));
-        assertFalse(Files.exists(pc.file("a.txt")));
-    }
-
-    @Test
-    void aDeletionNotAppliedBecauseTheFolderCannotBeListedIsAppliedAfterTheFixAndNotSentBack() throws Exception {
-        marker(pc);
-        marker(laptop);
-        synced("sub/b.txt", "b");
-        Files.delete(pc.file("sub/b.txt"));
-        pc.sync();
-        Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("---------"));
-        try {
-            laptop.sync();
-        } finally {
-            Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("rwxr-xr-x"));
-        }
-
-        FolderSync.Outcome o = laptop.sync();
-        pc.sync();
-
-        assertEquals(1, o.deletionsApplied());
-        assertFalse(Files.exists(laptop.file("sub/b.txt")));
-        assertFalse(Files.exists(pc.file("sub/b.txt")));
-    }
-
-    @Test
     void anExcludedFileIsNotRemovedByAnIncomingDelete() throws Exception {
         marker(pc);
         marker(laptop);

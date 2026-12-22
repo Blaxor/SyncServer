@@ -2,6 +2,8 @@ package ro.deiutzentertainment.nodefilesync.server.cli;
 
 import io.grpc.Server;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
+import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.control.ControlServer;
 import ro.deiutzentertainment.nodefilesync.core.control.OneWriter;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
@@ -64,11 +66,16 @@ final class ServerRuntime implements AutoCloseable {
             services.mover().recover();
             ServerServices served = services;
             control = ControlServer.start(OneWriter.socketPath(stateDir), args -> handle(served, args));
+            ShareWatchers watchers = new ShareWatchers(services.state(), services.device(),
+                    AgentSettings.fromEnvironment(System::getenv), FolderRecord.DEFAULT_SEND_DELAY, System.out,
+                    System.err);
+            services.watchers(watchers);
             Server grpc = NettyServerBuilder.forAddress(listen)
                     .addService(SyncServiceImpl.withAuthentication(services.syncService(),
                             services.registry()))
                     .build()
                     .start();
+            watchers.start();
             return new ServerRuntime(lock, services, control, grpc);
         } catch (IOException | RuntimeException e) {
             if (control != null) {
@@ -110,6 +117,7 @@ final class ServerRuntime implements AutoCloseable {
             return;
         }
         closed = true;
+        services.watchers().close();
         grpc.shutdown();
         try {
             if (!grpc.awaitTermination(5, TimeUnit.SECONDS)) {

@@ -11,6 +11,7 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
+import ro.deiutzentertainment.nodefilesync.core.control.OneWriter;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
@@ -60,6 +61,10 @@ public final class EnrollCommand implements Callable<Integer> {
         }
         Path root = ClientStateRoot.get();
         Files.createDirectories(root);
+        if (OneWriter.agentRunning(root)) {
+            err.println("error: an agent is running for " + root + "; run 'nodefilesync stop' first");
+            return 1;
+        }
         try (StateLock ignored = StateLock.acquire(root)) {
             Path file = root.resolve(DeviceCredentialsFile.FILE_NAME);
             TEnrollResponse reply;

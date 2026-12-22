@@ -24,6 +24,8 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `admin device quota <device> <size\|none>` | changes the limit |
 | `admin device allow-create <device> <on\|off>` | changes the create privilege |
 | `admin folder location <name> [path]` | shows, or sets and moves, where the server stores a folder; destination empty, with enough free space, under the files mount or a mountpoint, and not inside or containing the current path |
+| `admin folder pause <name>` / `resume <name>` | stops, or restarts, looking for edits made directly in a share's folder on the server (kept across restarts); resume starts with a scan; every share is watched from `admin start` on, with the 5 s send delay, a 60 s hold on deletes, and `NODEFILESYNC_VERSION_CHECK_SECONDS` / `NODEFILESYNC_RESCAN_SECONDS` as on a device |
+| `admin status` | per share: `watching` state (`idle`, `changing`, `syncing`, `retrying`, `paused`), last look, files not ready, files changing for 5 minutes or more and the last problem; says `watcher: not running` when no server runs |
 | `admin folder unshare <name>` | ends sharing on all devices; **all files stay**; asks first |
 | `admin webhook set <url>` / `off` / `test` | where alerts are posted (nice to have, built last) |
 | `admin recover` | on a new server with empty volumes: prints a recovery code and the node name |
@@ -34,8 +36,8 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | Command | What it does |
 |---|---|
 | `enroll <server:port> --token <token> --name <device>` | registers this device; names are unique ignoring case, 1-63 characters; a taken name fails without spending the token |
-| `install` / `uninstall` | adds or removes automatic start |
-| `run` / `stop` | runs the agent in the foreground, or stops it |
+| `install` / `uninstall` | adds or removes automatic start and starts or stops the agent now: a Task Scheduler task that runs at logon on Windows, a systemd user service (`nodefilesync.service`) on Linux; run it from the packaged jar; on Linux `loginctl enable-linger` once makes the service start at boot without a login |
+| `run` / `stop` | runs the agent in the foreground (Ctrl+C stops it), or stops it; the agent watches every folder, sends a change after the send delay, checks the server version every minute (`NODEFILESYNC_VERSION_CHECK_SECONDS`) and rescans hourly (`NODEFILESYNC_RESCAN_SECONDS`); a locked or still-changing file is retried and never deleted; `stop` asks the running agent to stop and waits until it has, or prints "not running"; while an agent runs, every command that changes or reads the state (`folder ...`, `sync`, `status`) is sent to it over the control channel, so `folder remove` needs `--yes` then (the agent cannot ask); `enroll` and a second `run` are refused; `check`, `logs`, `install`, `uninstall` run on their own; with no agent a command takes the state lock, waits up to 30 s if it is busy, and fails changing nothing if the holder does not answer |
 
 ## folder
 
@@ -46,8 +48,8 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | `... --exclude <pattern>` / `--exclude-file <file>` | on `add` and `join`: excluded from the first sync |
 | `folder list` / `folder list --available` | folders here, or folders you can see on the server, grouped by name (`project/in-sky` under `project`) with size; folder names may contain `/` at any depth, and one folder may not sit inside another |
 | `folder exclude <name> list` / `add <pattern>` / `remove <pattern>` | manages this device's excludes (gitignore rules; `\` is stored as `/`); refused on the server, as are `--exclude` options there |
-| `folder delay <name> <seconds>` | quiet time before a changed file is sent (default 5) |
-| `folder pause <name>` / `folder resume <name>` | stops for now, or catches up |
+| `folder delay <name> <seconds>` | quiet time before a changed file is sent (default 5; 1 to 3600); a running agent applies it at once |
+| `folder pause <name>` / `folder resume <name>` | the agent stops syncing the folder for now (`sync` still works), or catches up; resume is refused while the folder is being removed |
 | `folder remove <name>` | this device leaves; **deletes its copy**, excluded files included, when folder and marker are present, otherwise only leaves; asks first; changed files are kept and listed, rerun to finish |
 | `... --keep-files` / `--yes` / `--force` | keeps files / no question / works with the server unreachable (skips the "all changes sent" and "server has every file" checks), may lose unsent changes |
 
@@ -68,10 +70,10 @@ Run inside the container: `docker compose exec nodefilesync nodefilesync admin <
 | Command | What it does |
 |---|---|
 | `sync [name]` | syncs now both ways, with progress; reports entries received and sent, deletions sent (a deletion is held for 60 seconds with no further deletion before it is sent; `sync` waits and says so), entries removed because another device deleted them, folders kept because they hold only excluded content, and when deletions are stopped because the folder or its marker is missing or wrong, entries not taken (and why), files not ready (locked or changing), files waiting for an open file, a pause for lack of free space, and a warning when the clock is off by more than the server allows |
-| `status [name]` | this device's clock against the server (offset, with a warning beyond the limit) and, with a name, a local scan of that folder; alerts, waiting and failed files come in later deliverables |
+| `status [name]` | whether the agent runs; per folder its state (`syncing`, `changing` while a change waits out the send delay, `retrying`, `idle`, `paused`), last sync, files not ready, files changing for 5 minutes or more, downloads waiting for an open file and why the last sync failed; the last 5 errors of the log; this device's clock against the server (offset, with a warning beyond the limit); with a name, only that folder and a local scan of it. Server alerts come in later deliverables |
 | `status --deleted [name]` | deletion notes still waiting per share (or only the named folder's share), and for each device how many it has not applied |
 | `check <path>` | whether a file syncs, which rule excludes it, and the case mode used |
-| `logs` | recent activity, including what was deleted and by which device |
+| `logs [-n <lines>]` | the last lines (default 50) of the activity log in the state folder: syncs, errors, and one line per deletion (`Docs: deleted old.sav (by device <name>)`, or `by this device`; the id is shown only when the server gave no name); the log is `agent.log`, replaced at 1 MiB with 4 older files kept as `agent.log.1` to `.4` |
 | `--help` / `version` | help and version |
 
 For tests of clock differences, the environment variable `NODEFILESYNC_TEST_CLOCK_OFFSET_SECONDS` (whole seconds, negative for behind) shifts the clock the client reports; it is not meant for normal use.

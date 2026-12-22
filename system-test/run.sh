@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the D2, D3 and D4 system cases: builds both command-line tools, starts system-test/compose.yaml on a private
+# Runs the D2, D3, D4 and D5 system cases: builds both release jars (java -jar, no lib folder), starts system-test/compose.yaml on a private
 # network, drives the devices through their command line and compares folders by hash.
 # Usage: system-test/run.sh            (KEEP=1 keeps the run folder and containers for inspection)
 # Prints one PASS/FAIL line per case and exits non-zero when any case fails.
@@ -90,10 +90,8 @@ build() {
     timeout 900 docker run --rm --user 995:983 --memory 3g --cpus 2 -v "$BUILD/repo:/work" -v "$BUILD/m2:/tmp/.m2" \
         -w /work -e HOME=/tmp "$IMAGE" mvn -B -q -Dmaven.repo.local=/tmp/.m2/repository -DskipTests \
         -pl nodefilesync-server-cli,nodefilesync-client-cli -am package </dev/null || return 1
-    cp -r "$BUILD/repo/nodefilesync-server-cli/target/lib" "$RUN/bin/server/"
-    cp "$BUILD"/repo/nodefilesync-server-cli/target/nodefilesync-server-cli-*.jar "$RUN/bin/server/nodefilesync.jar"
-    cp -r "$BUILD/repo/nodefilesync-client-cli/target/lib" "$RUN/bin/client/"
-    cp "$BUILD"/repo/nodefilesync-client-cli/target/nodefilesync-client-cli-*.jar "$RUN/bin/client/nodefilesync.jar"
+    cp "$BUILD/repo/nodefilesync-server-cli/target/release/nodefilesync-server.jar" "$RUN/bin/server/nodefilesync.jar"
+    cp "$BUILD/repo/nodefilesync-client-cli/target/release/nodefilesync-client.jar" "$RUN/bin/client/nodefilesync.jar"
     printf '#!/bin/sh\nexec java $NFS_JAVA_OPTS --enable-native-access=ALL-UNNAMED -jar /opt/nfs/server/nodefilesync.jar "$@"\n' \
         >"$RUN/bin/bin/nodefilesync-server"
     printf '#!/bin/sh\nexec java --enable-native-access=ALL-UNNAMED -jar /opt/nfs/client/nodefilesync.jar "$@"\n' \
@@ -396,6 +394,120 @@ c_delete_spreads_after_the_hold() {
     sh_in agent-2 "test ! -e /home/dev/joined-a/gone.txt"
     same_tree agent-2 /home/dev/joined-a server /files/project/a
 }
+
+c_agent_syncs_without_a_command() {
+    local i
+    dc exec -d -T pc /opt/nfs/bin/nodefilesync run
+    dc exec -d -T agent-2 /opt/nfs/bin/nodefilesync run
+    for i in $(seq 1 30); do
+        contains "$(nfs pc status 2>&1 || true)" "agent: running" >/dev/null 2>&1 && break
+        sleep 1
+    done
+    sh_in pc "echo saved-by-the-agent > /home/dev/proj-a/agent-save.txt"
+    for i in $(seq 1 60); do
+        sh_in agent-2 "test -f /home/dev/joined-a/agent-save.txt" 2>/dev/null && break
+        sleep 5
+    done
+    sh_in agent-2 "test -f /home/dev/joined-a/agent-save.txt"
+    contains "$(sh_in agent-2 "cat /home/dev/joined-a/agent-save.txt")" "saved-by-the-agent"
+    nfs pc stop
+    nfs agent-2 stop
+    same_tree agent-2 /home/dev/joined-a server /files/project/a
+}
+# Waits until a file on a device has the given content hash.
+wait_for_hash() { # <device> <file> <sha256> [tries of 5 s]
+    local i
+    for i in $(seq 1 "${4:-40}"); do
+        [ "$(sh_in "$1" "sha256sum '$2' 2>/dev/null | cut -d' ' -f1" 2>/dev/null)" = "$3" ] && return 0
+        sleep 5
+    done
+    echo "$2 on $1 never got hash $3"
+    return 1
+}
+
+c_release_jars_run_alone() {
+    local out
+    [ "$(sh_in pc "ls /opt/nfs/client")" = "nodefilesync.jar" ]
+    [ "$(sh_in server "ls /opt/nfs/server")" = "nodefilesync.jar" ]
+    out=$(nfs pc --help)
+    contains "$out" "enroll"
+    out=$(admin server token list)
+    contains "$out" "token"
+}
+
+c_game_continues_on_the_other_device() {
+    local h out
+    sh_in pc "mkdir -p /home/dev/game/slot1 && head -c 400000 /dev/urandom > /home/dev/game/slot1/save.dat && echo v1 > /home/dev/game/profile.txt"
+    nfs pc folder add /home/dev/game --name Game/Saves >/dev/null
+    out=$(nfs agent-2 folder join Game/Saves /home/dev/game-b)
+    contains "$out" "Joined folder 'Game/Saves'"
+    same_tree agent-2 /home/dev/game-b pc /home/dev/game
+    dc exec -d -T -e NODEFILESYNC_VERSION_CHECK_SECONDS=10 pc /opt/nfs/bin/nodefilesync run
+    dc exec -d -T -e NODEFILESYNC_VERSION_CHECK_SECONDS=10 agent-2 /opt/nfs/bin/nodefilesync run
+    for _ in $(seq 1 30); do
+        contains "$(nfs pc status 2>&1 || true)" "agent: running" >/dev/null 2>&1 \
+            && contains "$(nfs agent-2 status 2>&1 || true)" "agent: running" >/dev/null 2>&1 && break
+        sleep 1
+    done
+    # Session on the PC: the game saves while both agents run and no command is typed.
+    sh_in pc "head -c 500000 /dev/urandom > /home/dev/game/slot1/save.dat.new && mv /home/dev/game/slot1/save.dat.new /home/dev/game/slot1/save.dat \
+        && echo v2 > /home/dev/game/profile.txt && mkdir -p /home/dev/game/shots && echo png > /home/dev/game/shots/a.png"
+    h=$(sh_in pc "sha256sum /home/dev/game/slot1/save.dat | cut -d' ' -f1")
+    wait_for_hash agent-2 /home/dev/game-b/slot1/save.dat "$h"
+    contains "$(sh_in agent-2 "cat /home/dev/game-b/profile.txt")" "v2"
+    sh_in agent-2 "test -f /home/dev/game-b/shots/a.png"
+    # Session on the second device: the game is continued there and played on.
+    sh_in agent-2 "head -c 600000 /dev/urandom > /home/dev/game-b/slot1/save.dat && echo v3 > /home/dev/game-b/profile.txt \
+        && echo slot2 > /home/dev/game-b/slot2.dat"
+    h=$(sh_in agent-2 "sha256sum /home/dev/game-b/slot1/save.dat | cut -d' ' -f1")
+    wait_for_hash pc /home/dev/game/slot1/save.dat "$h"
+    contains "$(sh_in pc "cat /home/dev/game/profile.txt")" "v3"
+    wait_for_hash pc /home/dev/game/slot2.dat "$(sh_in agent-2 "sha256sum /home/dev/game-b/slot2.dat | cut -d' ' -f1")" 12
+    nfs pc stop
+    nfs agent-2 stop
+    same_tree agent-2 /home/dev/game-b server /files/Game/Saves
+    same_tree pc /home/dev/game server /files/Game/Saves
+}
+
+c_server_edits_reach_the_devices() {
+    local i
+    dc exec -d -T -e NODEFILESYNC_VERSION_CHECK_SECONDS=10 pc /opt/nfs/bin/nodefilesync run
+    dc exec -d -T -e NODEFILESYNC_VERSION_CHECK_SECONDS=10 agent-2 /opt/nfs/bin/nodefilesync run
+    for i in $(seq 1 30); do
+        contains "$(nfs pc status 2>&1 || true)" "agent: running" >/dev/null 2>&1 \
+            && contains "$(nfs agent-2 status 2>&1 || true)" "agent: running" >/dev/null 2>&1 && break
+        sleep 1
+    done
+    # A file made directly in the share folder on the server reaches both devices with no command.
+    sh_in server "echo made-on-the-server > /files/project/a/server-made.txt"
+    for i in $(seq 1 40); do
+        sh_in agent-2 "test -f /home/dev/joined-a/server-made.txt" 2>/dev/null \
+            && sh_in pc "test -f /home/dev/proj-a/server-made.txt" 2>/dev/null && break
+        sleep 5
+    done
+    contains "$(sh_in agent-2 "cat /home/dev/joined-a/server-made.txt")" "made-on-the-server"
+    contains "$(sh_in pc "cat /home/dev/proj-a/server-made.txt")" "made-on-the-server"
+    # An edit made there follows.
+    sh_in server "echo edited-on-the-server > /files/project/a/server-made.txt"
+    for i in $(seq 1 40); do
+        contains "$(sh_in agent-2 "cat /home/dev/joined-a/server-made.txt" 2>/dev/null)" "edited-on-the-server" >/dev/null 2>&1 && break
+        sleep 5
+    done
+    contains "$(sh_in agent-2 "cat /home/dev/joined-a/server-made.txt")" "edited-on-the-server"
+    # A delete made there waits out the hold on the server, then removes the file on both devices.
+    sh_in server "rm /files/project/a/server-made.txt"
+    for i in $(seq 1 60); do
+        sh_in agent-2 "test ! -e /home/dev/joined-a/server-made.txt" 2>/dev/null \
+            && sh_in pc "test ! -e /home/dev/proj-a/server-made.txt" 2>/dev/null && break
+        sleep 5
+    done
+    sh_in agent-2 "test ! -e /home/dev/joined-a/server-made.txt"
+    sh_in pc "test ! -e /home/dev/proj-a/server-made.txt"
+    nfs pc stop
+    nfs agent-2 stop
+    same_tree agent-2 /home/dev/joined-a server /files/project/a
+}
+
 # ---- run ----------------------------------------------------------------------------------------
 
 echo "run folder: $RUN"
@@ -435,6 +547,10 @@ check D3-305 "status shows the server and the clock offset" c_status_shows_clock
 check D3-306 "status warns when the device clock is 15 minutes ahead" c_status_warns_for_a_clock_ahead
 check D3-307 "sync warns about a clock 15 minutes behind and still completes" c_sync_completes_with_a_clock_behind
 check D4-301 "a deleted file waits out the hold, then disappears on the server and the other device" c_delete_spreads_after_the_hold
+check D5-301 "a file changed while the agent runs reaches the other device without a manual sync" c_agent_syncs_without_a_command
+check D5-302 "a game saved on one device continues on the other and comes back, with no command typed" c_game_continues_on_the_other_device
+check D5-303 "the release jars run alone, without a lib folder" c_release_jars_run_alone
+check D5-304 "a file made, edited and deleted in the share folder on the server reaches the devices with no command" c_server_edits_reach_the_devices
 
 echo
 echo "system cases: $PASSED passed, $FAILED failed${FAILED_IDS[*]:+ (${FAILED_IDS[*]})}"

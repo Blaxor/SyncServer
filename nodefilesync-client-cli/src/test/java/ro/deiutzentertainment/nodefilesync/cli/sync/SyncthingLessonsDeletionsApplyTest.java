@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
 import io.grpc.ClientInterceptors;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
@@ -425,8 +424,6 @@ class SyncthingLessonsDeletionsApplyTest extends SyncDevicesTestBase {
         assertFalse(Files.exists(onServer("a.txt")));
     }
 
-    @Disabled("Bug: a delete that could not be applied (the marker was missing, or the folder could not be written) is"
-            + " still reported as applied, so the server drops the note and the next sync sends the file back as new")
     @Test
     void aDeleteThatWasStoppedByAMissingMarkerIsAppliedOnceTheMarkerIsBack() throws Exception {
         synced("a.txt", "v1");
@@ -443,8 +440,6 @@ class SyncthingLessonsDeletionsApplyTest extends SyncDevicesTestBase {
         assertFalse(Files.exists(onServer("a.txt")));
     }
 
-    @Disabled("Bug: a delete that could not be applied (the marker was missing, or the folder could not be written) is"
-            + " still reported as applied, so the server drops the note and the next sync sends the file back as new")
     @Test
     void aDeleteThatCouldNotBeAppliedIsReportedAndAppliedOnTheNextSync() throws Exception {
         synced("sub/b.txt", "b");

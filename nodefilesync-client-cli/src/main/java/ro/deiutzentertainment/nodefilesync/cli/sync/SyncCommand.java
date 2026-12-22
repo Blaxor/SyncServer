@@ -2,6 +2,8 @@ package ro.deiutzentertainment.nodefilesync.cli.sync;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
+import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.cli.agent.ActivityLog;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderLookup;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
@@ -50,6 +52,8 @@ public final class SyncCommand implements Callable<Integer> {
             System.err.println("sync: this device is not enrolled; run 'nodefilesync enroll' first");
             return 1;
         }
-        return SyncRunner.run(credentials.get(), folders, System.out, System.err);
+        ActivityLog log = ActivityLog.forState(ClientStateRoot.get());
+        return SyncRunner.run(credentials.get(), folders, log.tee(System.out, ActivityLog.INFO),
+                log.tee(System.err, ActivityLog.ERROR));
     }
 }

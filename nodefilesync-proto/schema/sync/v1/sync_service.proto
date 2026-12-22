@@ -67,6 +67,9 @@ message TGetManifestRequest {
   bool reports_state = 3;
   int64 applied_version = 4;
   bool rejoining = 5;
+  // True when only the folder's current version is wanted: the answer carries the manifest id and version
+  // without entries, and a reported state is not recorded.
+  bool version_only = 6;
 }
 
 message TGetManifestResponse {
@@ -75,6 +78,8 @@ message TGetManifestResponse {
   int64 clock_offset_millis = 2;
   // An offset larger than this, either way, is shown as a warning.
   int64 clock_warning_millis = 3;
+  // The names of the devices that deleted entries in the manifest, by device id.
+  map<string, string> device_names = 4;
 }
 
 // A push names the version it was built from (`base_version`); the coordinator rejects it if

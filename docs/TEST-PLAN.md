@@ -869,7 +869,7 @@ Run on the user's own machines (Windows PC and laptop over Tailscale); does not 
 
 ### Test cases, randomized run and checklist (NFILESYNC-36)
 
-26 automated cases `D4-120` to `D4-145` (Integration: in-process gRPC server and devices; the safeguard rules end to end and the randomized run). `mvn test`: 1098 runs, 0 failures, 42 skipped (the `@Disabled` lesson tests). With these, D4 holds 145 automated cases and 1 System case (D4-301, `system-test/run.sh`); with D1 (145), D2 (279) and D3 (98) the plan holds 667, above the 200 cumulative cases the epic asks for and the 50 new ones the deliverable needs. Every behaviour the plan names for D4 and where it is tested: offline edit against a later delete (kept) D4-027 and D4-002; delete of an unchanged file D4-053; note removal after all members D4-040 and D4-009; lost-state device D4-013 and D4-042/043; 60 second hold D4-045 to D4-052; complete `rm -rf` D4-120; interrupted `rm -rf` (spreads) D4-121 to D4-123; empty mount D4-124/125 and D4-036; missing and wrong-id marker D4-034/035/059/100/101; scan-error subtree D4-033 and D4-060; never-indexed file not sent as deleted D4-024 and D4-044; journal replay with a re-created file D4-048, D4-128 and D4-129; delete from a device with a wrong clock D4-126/127; `folder remove` D4-085 to D4-117 (changed file kept D4-089/090/105, excluded counted D4-087, leave only D4-099 to D4-101, `--force` D4-092/097) and unshare D4-075 to D4-084; randomized run D4-141 to D4-143. The obsolete D3 "deletes not sent" cases D3-052 and D3-088 were rewritten with their reason in the change log above.
+24 automated cases `D4-120` to `D4-143` (Integration: in-process gRPC server and devices; the safeguard rules end to end and the randomized run). `mvn test`: 1096 runs, 0 failures, 42 skipped (the `@Disabled` lesson tests). With these, D4 holds 143 automated cases and 1 System case (D4-301, `system-test/run.sh`); with D1 (145), D2 (279) and D3 (98) the plan holds 665, above the 200 cumulative cases the epic asks for and the 50 new ones the deliverable needs. Every behaviour the plan names for D4 and where it is tested: offline edit against a later delete (kept) D4-027 and D4-002; delete of an unchanged file D4-053; note removal after all members D4-040 and D4-009; lost-state device D4-013 and D4-042/043; 60 second hold D4-045 to D4-052; complete `rm -rf` D4-120; interrupted `rm -rf` (spreads) D4-121 to D4-123; empty mount D4-124/125 and D4-036; missing and wrong-id marker D4-034/035/059/100/101; scan-error subtree D4-033 and D4-060; never-indexed file not sent as deleted D4-024 and D4-044; journal replay with a re-created file D4-048, D4-128 and D4-129; delete from a device with a wrong clock D4-126/127; `folder remove` D4-085 to D4-117 (changed file kept D4-089/090/105, excluded counted D4-087, leave only D4-099 to D4-101, `--force` D4-092/097) and unshare D4-075 to D4-084; randomized run D4-141 to D4-143. The obsolete D3 "deletes not sent" cases D3-052 and D3-088 were rewritten with their reason in the change log above.
 
 The randomized run (`DeletionRandomRunTest`) has three devices make random edits, file and folder deletes, restarts and (in the second case) network cuts, some of them in the middle of a sync, for four fixed seeds; then every device syncs until nothing moves and the three folders and the server share must be identical, with no temporary file left. The seed is printed at the start of each run and named in a failure together with the list of steps. Replay one seed with `mvn test -Dtest=DeletionRandomRunTest -Dnodefilesync.randomSeed=<seed>`. Checked by hand over seeds 1000 to 1060 for both cases: all converge.
 
@@ -899,8 +899,52 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 | D4-141 | The same seed gives the same plan and another seed another plan | Unit | DeletionRandomRunTest |
 | D4-142 | Devices converge after random edits, deletes and restarts | Integration | DeletionRandomRunTest |
 | D4-143 | Devices converge after random edits, deletes, restarts and network cuts | Integration | DeletionRandomRunTest |
-| D4-144 | A deletion not applied for a missing marker is applied after the fix and not sent back | Integration | DeletionApplyTest |
-| D4-145 | A deletion not applied because the folder could not be listed is applied after the fix and not sent back | Integration | DeletionApplyTest |
+
+### Failed deletes stay pending (NFILESYNC-65)
+
+5 automated cases `D4-144` to `D4-147` and `D4-170` (Integration). A delete that cannot be applied stays pending: the file is listed as not ready, the device keeps reporting the older version so the server keeps the note, and the delete is applied on a later sync. The two lesson tests that covered this (missing marker, unwritable folder) are no longer `@Disabled` and are cases D4-144 and D4-145. D4 in all: 148 cases; the plan holds 827. `mvn test`: 1322 runs, 0 failures, 45 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-144 | A delete stopped by a missing marker is applied once the marker is back | Integration | SyncthingLessonsDeletionsApplyTest |
+| D4-145 | A delete stopped by an unwritable folder is applied on the next sync and the file does not return | Integration | SyncthingLessonsDeletionsApplyTest |
+| D4-146 | A failed delete shows as not ready on every sync and the server keeps the note until it is applied | Integration | DeletionSafeguardsTest |
+| D4-147 | A file edited while its delete is pending wins as an edit | Integration | DeletionSafeguardsTest |
+| D4-170 | A delete under a folder that cannot be listed stays pending, the server keeps the note, and it is applied once the folder can be listed | Integration | DeletionSafeguardsTest |
+
+### Type changes, case-only renames and folder renames (NFILESYNC-66)
+
+22 automated cases `D4-148` to `D4-169` (Integration, and Unit for the four server cases). A path that changes between file, folder and link is sent as a delete and a create in one push and applied on the other devices; a case-only rename makes the new name win on every device; a renamed folder uploads no data the server already holds (the server now removes deleted paths only after writing the new ones). The five lesson tests that covered this are no longer `@Disabled` and are cases D4-148 to D4-152; four lesson tests that asserted the old refusal were replaced by them. D4 in all: 169 cases; the plan holds 848. `mvn test`: 1334 runs, 0 failures, 40 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D4-148 | A case-only rename reaches every device as one file | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-149 | A file replaced by a folder of the same name reaches every device | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-150 | A folder replaced by a file of the same name reaches every device | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-151 | A file replaced by a link reaches every device | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-152 | Renaming a folder does not upload its files again | Integration | SyncthingLessonsDeletionsRenameTest |
+| D4-153 | An entry deleted and created again at the same path in one push ends as the new entry | Unit | CoordinatorDeletionTest |
+| D4-154 | The new entry is kept when it is listed before the delete of the same path | Unit | CoordinatorDeletionTest |
+| D4-155 | A name that differs only in case is accepted when the old name is deleted in the same push | Unit | CoordinatorDeletionTest |
+| D4-156 | A name that differs only in case is still refused while the old name is live | Unit | CoordinatorDeletionTest |
+| D4-157 | A link replaced by a folder reaches every device | Integration | TypeChangeAndRenameSyncTest |
+| D4-158 | A folder with several files replaced by a file leaves nothing behind on any device | Integration | TypeChangeAndRenameSyncTest |
+| D4-159 | A type change is kept on the sending device when another device edited the file first | Integration | TypeChangeAndRenameSyncTest |
+| D4-160 | A file edited here is kept when another device replaced it with a link | Integration | TypeChangeAndRenameSyncTest |
+| D4-161 | A type change is held back with its deletes and sent once the hold is over | Integration | TypeChangeAndRenameSyncTest |
+| D4-162 | A case-only rename of a folder moves every file under it | Integration | TypeChangeAndRenameSyncTest |
+| D4-163 | A case-only rename removes the old name before the new name is written (case-insensitive target) | Integration | TypeChangeAndRenameSyncTest |
+| D4-164 | Devices that renamed a file in different letter case end with one name each | Integration | TypeChangeAndRenameSyncTest |
+| D4-165 | A case-only rename is not applied over a local edit of the old name | Integration | TypeChangeAndRenameSyncTest |
+| D4-166 | A case-only rename stays a rename while the deletion is held back | Integration | TypeChangeAndRenameSyncTest |
+| D4-167 | Renaming a folder of 40 files uploads no file data | Integration | TypeChangeAndRenameSyncTest |
+| D4-168 | Renaming a folder with one edited file uploads only that file | Integration | TypeChangeAndRenameSyncTest |
+| D4-169 | A file moved to another folder uploads no file data | Integration | TypeChangeAndRenameSyncTest |
+
+System case:
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
 | D4-301 | A deleted file waits out the 60 second hold, then disappears on the server and the other device | System | run.sh |
 
 ### D4 manual checklist
@@ -921,3 +965,297 @@ The randomized run (`DeletionRandomRunTest`) has three devices make random edits
 | D4-M12 | With the server stopped run `folder remove <share>`, then with `--force` | Refused without `--force`; with it the copy is removed (unsent changes are counted and the changed file kept) and the leave is sent on the next `sync` |
 | D4-M13 | On the server run `nodefilesync-server admin folder unshare <share>`, answer `yes`, then run `sync` on a device | The share is gone from the list, the server and device files stay, the device says the share ended and stops syncing it |
 | D4-M14 | On Windows make a file and a folder read-only, delete them on another device, then run `sync` | The read-only file and folder are removed, or the failure is reported by name and applied on the next sync; nothing stays half deleted |
+
+## D5 cases (NFILESYNC-21)
+
+### File watcher and scheduled checks (NFILESYNC-15)
+
+99 automated cases `D5-001` to `D5-099` (Unit: schedule, backoff, own-write filter, not-ready list, settings and the `folder delay/pause/resume` commands; Integration: a real watcher on a folder and the sync agent with a real in-process server and two devices). `mvn test`: 1195 runs, 0 failures, 42 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 33 passed, no D5 system case yet (the test task adds it). D5 so far: 99 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 764. No earlier case was rewritten. What is covered: send after the send delay and not while a file keeps changing; a copied-in tree and new subfolders; excluded files starting nothing; own writes and own removals not syncing again; the version check picking up another device's change; the deletion hold inside the agent (held, sent after the hold, an edit sent meanwhile, ended at once by stop and by `folder remove`); pause, resume, new delay and new excludes on a running folder; a folder added while running; an unreachable server retried with growing waits and reported once; a locked file listed as not ready, never deleted and sent once readable; `folder remove` stopping the watch and waiting for a running sync; an ended share dropping the folder and keeping the files. Not built here: the server's timer rescan of its own share files, and the control channel, autostart, status and logs.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D5-001 | The first wait is the start value and each next one doubles | Unit | BackoffTest |
+| D5-002 | Waits stop growing at the longest wait | Unit | BackoffTest |
+| D5-003 | Reset starts again from the first wait | Unit | BackoffTest |
+| D5-004 | A start value above the longest wait uses the longest | Unit | BackoffTest |
+| D5-005 | A zero start value still grows | Unit | BackoffTest |
+| D5-006 | The first sync is due at once | Unit | FolderScheduleTest |
+| D5-007 | A change is not sent before the send delay has passed | Unit | FolderScheduleTest |
+| D5-008 | A change is sent once the send delay has passed without further changes | Unit | FolderScheduleTest |
+| D5-009 | A further change restarts the quiet time | Unit | FolderScheduleTest |
+| D5-010 | The version is checked every check interval | Unit | FolderScheduleTest |
+| D5-011 | A check that finds the same version schedules the next check only | Unit | FolderScheduleTest |
+| D5-012 | A check that finds another version makes a sync due at once | Unit | FolderScheduleTest |
+| D5-013 | The whole folder is synced every rescan interval | Unit | FolderScheduleTest |
+| D5-014 | A sync delays the next check and rescan | Unit | FolderScheduleTest |
+| D5-015 | An unfinished sync is retried after the send delay then after twice as long each time | Unit | FolderScheduleTest |
+| D5-016 | Retry waits never grow beyond the rescan interval when that is shorter than five minutes | Unit | FolderScheduleTest |
+| D5-017 | A sync that finishes clean stops the retries and starts over | Unit | FolderScheduleTest |
+| D5-018 | While the server cannot be reached only retries run and they back off | Unit | FolderScheduleTest |
+| D5-019 | Changes and checks do not wake a failing folder before its retry | Unit | FolderScheduleTest |
+| D5-020 | A sync after failures resumes normal checks and starts the retry waits over | Unit | FolderScheduleTest |
+| D5-021 | A change during a sync is kept for the next one | Unit | FolderScheduleTest |
+| D5-022 | A change seen before a sync started is done with once it runs | Unit | FolderScheduleTest |
+| D5-023 | A new send delay applies to a pending change | Unit | FolderScheduleTest |
+| D5-024 | The next wake is the earliest of the due times | Unit | FolderScheduleTest |
+| D5-025 | A sync asked for is due at once | Unit | FolderScheduleTest |
+| D5-026 | Setting the same send delay again keeps the growing retry waits | Unit | FolderScheduleTest |
+| D5-027 | A file the sync wrote counts as own while it is unchanged | Unit | OwnWritesTest |
+| D5-028 | A file edited after the sync wrote it is not own | Unit | OwnWritesTest |
+| D5-029 | A file rewritten with the same size but another time is not own | Unit | OwnWritesTest |
+| D5-030 | A path the sync never wrote is not own | Unit | OwnWritesTest |
+| D5-031 | A removal by the sync counts as own until the path is created again | Unit | OwnWritesTest |
+| D5-032 | The folders above a file the sync wrote count as own too | Unit | OwnWritesTest |
+| D5-033 | A folder the sync created is still own after files are added to it | Unit | OwnWritesTest |
+| D5-034 | A file not ready is listed but not changing at first | Unit | NotReadyFilesTest |
+| D5-035 | A file not ready for five minutes is changing | Unit | NotReadyFilesTest |
+| D5-036 | A file that is ready again leaves the list and starts over if it returns | Unit | NotReadyFilesTest |
+| D5-037 | Lists are sorted | Unit | NotReadyFilesTest |
+| D5-038 | The defaults are a minute for checks an hour for rescans and five minutes for changing | Unit | AgentSettingsTest |
+| D5-039 | The environment sets the check and rescan intervals | Unit | AgentSettingsTest |
+| D5-040 | A blank value keeps the default | Unit | AgentSettingsTest |
+| D5-041 | A value that is not a number is refused by name | Unit | AgentSettingsTest |
+| D5-042 | Zero and negative intervals are refused | Unit | AgentSettingsTest |
+| D5-043 | An absurdly large interval is refused instead of breaking startup | Unit | AgentSettingsTest |
+| D5-044 | A new file is reported | Integration | FolderWatcherTest |
+| D5-045 | A changed file is reported | Integration | FolderWatcherTest |
+| D5-046 | A removed file is reported | Integration | FolderWatcherTest |
+| D5-047 | A file in an existing subfolder is reported with its relative path | Integration | FolderWatcherTest |
+| D5-048 | A subfolder created later is watched and its files are reported | Integration | FolderWatcherTest |
+| D5-049 | Files put into a folder before it is watched are reported when it is found | Integration | FolderWatcherTest |
+| D5-050 | A whole folder copied in is reported file by file | Integration | FolderWatcherTest |
+| D5-051 | Many files with a common prefix are all reported | Integration | FolderWatcherTest |
+| D5-052 | The marker file and the temporary space are never reported | Integration | FolderWatcherTest |
+| D5-053 | Nothing is reported after the watcher is closed | Integration | FolderWatcherTest |
+| D5-054 | When the folder itself is removed the watcher is broken and reports the whole folder | Integration | FolderWatcherTest |
+| D5-055 | A missing folder cannot be watched | Integration | FolderWatcherTest |
+| D5-056 | A folder with many subfolders is watched throughout | Integration | FolderWatcherTest |
+| D5-057 | Delay sets the send delay in seconds | Unit | FolderRunSettingsCommandTest |
+| D5-058 | Delay refuses zero negative text and too long values | Unit | FolderRunSettingsCommandTest |
+| D5-059 | Delay refuses an unknown folder | Unit | FolderRunSettingsCommandTest |
+| D5-060 | Delay keeps the excludes and the enabled state | Unit | FolderRunSettingsCommandTest |
+| D5-061 | Pause stops the folder and list shows it paused | Unit | FolderRunSettingsCommandTest |
+| D5-062 | Pausing a paused folder says so and changes nothing | Unit | FolderRunSettingsCommandTest |
+| D5-063 | Resume syncs the folder again | Unit | FolderRunSettingsCommandTest |
+| D5-064 | Resuming a folder that is not paused says so | Unit | FolderRunSettingsCommandTest |
+| D5-065 | Pause and resume refuse an unknown folder | Unit | FolderRunSettingsCommandTest |
+| D5-066 | A folder being removed cannot be resumed | Unit | FolderRunSettingsCommandTest |
+| D5-067 | Run refuses a device that is not enrolled | Unit | FolderRunSettingsCommandTest |
+| D5-068 | Run refuses while another process holds the state folder | Unit | FolderRunSettingsCommandTest |
+| D5-069 | A change on one device reaches the other without a command | Integration | AgentSyncTest |
+| D5-070 | An edit on the second device comes back to the first | Integration | AgentSyncTest |
+| D5-071 | A changed file is not sent before the send delay has passed | Integration | AgentSyncTest |
+| D5-072 | A file that keeps changing is not sent until it stops | Integration | AgentSyncTest |
+| D5-073 | Files in a subfolder created while running are sent | Integration | AgentSyncTest |
+| D5-074 | A folder copied in with many files is sent whole | Integration | AgentSyncTest |
+| D5-075 | Files the agent receives are not taken for changes and not synced again | Integration | AgentSyncTest |
+| D5-076 | A file the agent removed because another device deleted it is not taken for a change | Integration | AgentSyncTest |
+| D5-077 | A change to an excluded file does not start a sync | Integration | AgentSyncTest |
+| D5-078 | A deletion is sent after the hold and removed on the other device | Integration | AgentSyncTest |
+| D5-079 | An edit is sent while a deletion is held | Integration | AgentSyncTest |
+| D5-080 | A change made by another device is picked up by the version check | Integration | AgentSyncTest |
+| D5-081 | Changes made while no agent ran are sent when it starts | Integration | AgentSyncTest |
+| D5-082 | A folder added while the agent runs starts syncing | Integration | AgentSyncTest |
+| D5-083 | A paused folder is not synced and resume catches up | Integration | AgentSyncTest |
+| D5-084 | A new send delay applies to the running folder | Integration | AgentSyncTest |
+| D5-085 | New excludes apply to the running folder at once | Integration | AgentSyncTest |
+| D5-086 | An unreachable server is retried with growing waits and reported once | Integration | AgentSyncTest |
+| D5-087 | An unreadable file is not ready never deleted and sent once it can be read | Integration | AgentSyncTest |
+| D5-088 | A file not ready for the changing time is listed as changing | Integration | AgentSyncTest |
+| D5-089 | Removing the folder stops watching at once | Integration | AgentSyncTest |
+| D5-090 | A folder being removed is not started by the agent | Integration | AgentSyncTest |
+| D5-091 | Folder remove ends a running deletion hold instead of waiting it out | Integration | AgentSyncTest |
+| D5-092 | Folder remove waits for a sync that is still running | Integration | AgentSyncTest |
+| D5-093 | Folder remove gives up when a sync stays running and finishes on the next run | Integration | AgentSyncTest |
+| D5-094 | A sync started after the removal was recorded is refused | Integration | AgentSyncTest |
+| D5-095 | An ended share stops the folder and keeps the files | Integration | AgentSyncTest |
+| D5-096 | Stopping the agent stops syncing | Integration | AgentSyncTest |
+| D5-097 | Stopping the agent ends a deletion hold at once | Integration | AgentSyncTest |
+| D5-098 | The status shows the folder as idle once it is synced | Integration | AgentSyncTest |
+| D5-099 | Two devices editing different files both end with both | Integration | AgentSyncTest |
+
+### D5 manual checklist
+
+| Id | Steps | Expected |
+|---|---|---|
+| D5-M1 | Run `nodefilesync run` on the PC and the laptop, save a game on the PC | The save reaches the laptop about the send delay (5 s) plus transfer time after the last write, with no command typed |
+| D5-M2 | While `run` is going, keep a large file being written (a long copy) | Nothing of that file is sent until it stops changing |
+| D5-M3 | Open a synced file exclusively in another program (Windows) and edit the rest | The rest syncs; the open file is reported as not ready, is not deleted, and is sent once it is closed |
+| D5-M4 | Run `folder delay <share> 20`, edit a file, watch the other device | The change arrives about 20 s after the last write, without restarting `run` |
+| D5-M5 | `folder pause <share>`, change a file, wait, then `folder resume <share>` | Nothing is sent while paused; the change is sent after resume |
+| D5-M6 | Stop the server, change a file, restart the server | `run` reports once that the server cannot be reached, retries with growing waits and syncs when the server is back |
+| D5-M7 | Delete a file while `run` is going | The sync says it holds the deletion for 60 s; the file disappears on the other device after that |
+| D5-M8 | Run `folder remove <share>` while `run` is going | The agent stops watching that folder at once; the removal completes and `run` keeps the other folders |
+| D5-M9 | Start `run` while another `run` or command holds the state | The second one waits up to 30 s, then is refused |
+
+### Client autostart, status and logs (NFILESYNC-37)
+
+50 automated cases `D5-100` to `D5-149` (Unit: activity log and rotation, autostart commands and unit text, thread-routed output; Integration: the agent's control channel with real commands, `status`, `stop`, `logs`, the log of deletions with a real server and two devices). Windows commands are unit-tested as text only; systemd and Task Scheduler are not run here. `mvn test`: 1245 runs, 0 failures, 42 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 33 passed. D5 so far: 149 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 814. No earlier case was rewritten. What is covered: commands going through the running agent and failing without change when the lock is held and nothing answers; `stop`; `status` with agent state, folders, problems, paused folders and recent errors; `logs`; the log's rotation and the deletion lines with the deleting device's id; Task Scheduler and systemd text and the order of the commands. Not built here: the system case for autostart, and names instead of ids for deleting devices.
+
+| D5-100 | A log line has the time, the level and the text | Unit | ActivityLogTest |
+| D5-101 | The tail is the last lines, oldest first | Unit | ActivityLogTest |
+| D5-102 | A log never written has no lines | Unit | ActivityLogTest |
+| D5-103 | A full file is replaced and the old one kept numbered | Unit | ActivityLogTest |
+| D5-104 | Only the given number of files is kept | Unit | ActivityLogTest |
+| D5-105 | The tail reads on into the rotated files | Unit | ActivityLogTest |
+| D5-106 | The oldest file is deleted, not the newest | Unit | ActivityLogTest |
+| D5-107 | Recent errors are only the error lines | Unit | ActivityLogTest |
+| D5-108 | A text with newlines stays one line | Unit | ActivityLogTest |
+| D5-109 | A tee stream prints and logs each line | Unit | ActivityLogTest |
+| D5-110 | A log in a folder that cannot be written does not throw | Unit | ActivityLogTest |
+| D5-111 | The Windows task runs the agent when the user logs on | Unit | AutostartTest |
+| D5-112 | The Windows commands to start, end and delete the task | Unit | AutostartTest |
+| D5-113 | Install on Windows creates the task, then starts it | Unit | AutostartTest |
+| D5-114 | Install on Windows fails when the task is refused and does not start it | Unit | AutostartTest |
+| D5-115 | Uninstall on Windows ends and deletes the task | Unit | AutostartTest |
+| D5-116 | The systemd unit runs the agent and restarts it on failure | Unit | AutostartTest |
+| D5-117 | A path with a space stays one argument in the unit | Unit | AutostartTest |
+| D5-118 | Install on Linux writes the unit, then enables and starts it | Unit | AutostartTest |
+| D5-119 | Install on Linux fails when systemctl refuses the unit | Unit | AutostartTest |
+| D5-120 | Install on Linux without systemctl reports it and exits non-zero | Unit | AutostartTest |
+| D5-121 | Installing twice replaces the unit | Unit | AutostartTest |
+| D5-122 | Uninstall on Linux disables the unit and deletes the file | Unit | AutostartTest |
+| D5-123 | Uninstall when nothing was installed changes nothing | Unit | AutostartTest |
+| D5-124 | A system without support is refused | Unit | AutostartTest |
+| D5-125 | The system is told from its name | Unit | AutostartTest |
+| D5-126 | Install refuses to run from classes instead of a jar | Unit | AutostartTest |
+| D5-127 | A change goes to the running agent while it holds the state | Integration | AgentControlTest |
+| D5-128 | A reading command answers from the running agent | Integration | AgentControlTest |
+| D5-129 | A lock held with no answer fails the command and changes nothing | Integration | AgentControlTest |
+| D5-130 | With no agent a command runs directly and releases the lock | Integration | AgentControlTest |
+| D5-131 | A relative path is relative to the folder the command was typed in | Integration | AgentControlTest |
+| D5-132 | `stop` asks the agent to stop and waits until it has | Integration | AgentControlTest |
+| D5-133 | `stop` with no agent says not running | Integration | AgentControlTest |
+| D5-134 | `status` through the agent says it runs and shows each folder | Integration | AgentControlTest |
+| D5-135 | `status` shows why a folder cannot sync | Integration | AgentControlTest |
+| D5-136 | `status` with no agent says so and lists paused folders | Integration | AgentControlTest |
+| D5-137 | `status` lists the recent errors from the log | Integration | AgentControlTest |
+| D5-138 | `status` with a folder name shows only that folder | Integration | AgentControlTest |
+| D5-139 | `enroll` is refused while an agent runs | Integration | AgentControlTest |
+| D5-140 | `folder remove` without `--yes` is refused while an agent runs | Integration | AgentControlTest |
+| D5-141 | `logs` runs directly while another process holds the state | Integration | AgentControlTest |
+| D5-142 | `logs -n` shows the last lines asked for | Integration | AgentControlTest |
+| D5-143 | `logs` with nothing logged says so | Integration | AgentControlTest |
+| D5-144 | The control socket is open to its owner only | Integration | AgentControlTest |
+| D5-145 | A captured command returns what it printed and its exit code | Unit | ThreadOutputTest |
+| D5-146 | Another thread keeps printing to the real stream | Unit | ThreadOutputTest |
+| D5-147 | Uninstall puts the original streams back | Unit | ThreadOutputTest |
+| D5-148 | Closing the control channel waits for a reply still being made | Integration | ControlChannelTest |
+| D5-149 | The log names what was deleted and by which device, by the device's name and not its id | Integration | AgentSyncTest |
+
+### Hung server, game-save runs and Syncthing lessons (NFILESYNC-38)
+
+8 automated cases `D5-150` to `D5-157` (Integration: the control channel against a server that accepts and never replies; the game-save run with two devices, a real server and the agent, no manual `sync`). The 66 D5 lesson tests (`SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest`, `SyncthingLessonsAutostartTest`) are extra and have no case id; 5 of them are `@Disabled` for open bugs. `mvn test`: 1319 runs, 0 failures, 47 skipped (the `@Disabled` lesson tests); `system-test/run.sh`: 34 passed (new case D5-301: the agent syncs a changed file to the other device with no manual `sync`). D5 in all: 157 cases; with D1 (145), D2 (279), D3 (98) and D4 (143) the plan holds 822. No earlier case was rewritten. The game-saves acceptance task follows below.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-150 | A command still answers while a sync is stuck on a server that never replies | Integration | AgentControlTest |
+| D5-151 | A save made on the PC reaches the laptop with no command | Integration | AgentGameSavesTest |
+| D5-152 | A session played on the laptop comes back to the PC | Integration | AgentGameSavesTest |
+| D5-153 | A game that saves again and again leaves the laptop with the last save | Integration | AgentGameSavesTest |
+| D5-154 | Screenshots in a subfolder sync; temporary and backup files do not | Integration | AgentGameSavesTest |
+| D5-155 | A save slot deleted on the PC is removed from the laptop after the hold | Integration | AgentGameSavesTest |
+| D5-156 | A laptop that was off gets the latest save when its agent starts, and nothing else | Integration | AgentGameSavesTest |
+| D5-157 | A save written while the agent was stopped is sent when it starts again | Integration | AgentGameSavesTest |
+
+### Retry cap, "changing" status and device names (NFILESYNC-67)
+
+5 automated cases `D5-158` to `D5-162`. The wait after a failed or unfinished sync is capped at 5 minutes (or the rescan interval when that is shorter) instead of the rescan interval; `status` shows `changing` while a change waits out the send delay; the server's manifest answer carries the names of the devices that deleted entries, and the log shows the name, or the id when the server gave none. D5-016 and D5-149 were rewritten for these rules and keep their ids. D5 in all: 162 cases; the plan holds 853. `mvn test`: 1339 runs, 0 failures, 40 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D5-158 | Retry waits after failures never grow beyond five minutes | Unit | FolderScheduleTest |
+| D5-159 | A send delay longer than five minutes still retries after five | Unit | FolderScheduleTest |
+| D5-160 | A change waiting out the send delay shows as `changing`, then `idle` | Integration | AgentSyncTest |
+| D5-161 | The server's answer names the devices that deleted entries | Integration | AgentSyncTest |
+| D5-162 | The log shows the device id when the server gave no name | Integration | AgentSyncTest |
+
+### The server watches its own shares like a device (NFILESYNC-68)
+
+30 automated cases `D5-163` to `D5-192` (`ServerDeviceTest`, `ShareWatchersTest`) and 1 System case (`D5-304`, `system-test/run.sh`: 37 passed, 0 failed; not counted in the totals). The server compares each share's folder with the share index and sends the difference as a push by the device id `server`; `FolderWatcher`, `FolderSchedule`, `NotReadyFiles`, `Backoff`, `AgentSettings` and `FolderStatus` moved from the client module to `core` (package `core.watch`) so the server runs the same code; no earlier case changed. D5 in all: 192 cases; the plan holds 883. `mvn test`: 1369 runs, 0 failures, 40 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-163 | A file edited in the share folder on the server is sent to the devices, and its chunks can be downloaded | Integration | ServerDeviceTest |
+| D5-164 | A new file made in the share folder is sent | Integration | ServerDeviceTest |
+| D5-165 | A new folder with a file in it is sent with both entries | Integration | ServerDeviceTest |
+| D5-166 | A file deleted in the share folder is held back, then sent as a deletion by `server` | Integration | ServerDeviceTest |
+| D5-167 | The server's deletion note waits for every device that has not applied it | Integration | ServerDeviceTest |
+| D5-168 | A deletion that appears during the hold restarts the hold | Integration | ServerDeviceTest |
+| D5-169 | A file that is back after the hold is not deleted | Integration | ServerDeviceTest |
+| D5-170 | What the server wrote for a device push is not taken for a server edit | Integration | ServerDeviceTest |
+| D5-171 | A device deletion the server applied is not sent back as a new file | Integration | ServerDeviceTest |
+| D5-172 | A device edit is not reverted by the server looking | Integration | ServerDeviceTest |
+| D5-173 | A file edited on the server after a device deleted it is kept as an edit | Integration | ServerDeviceTest |
+| D5-174 | A file edited on both sides goes to the server's copy when it is newer | Integration | ServerDeviceTest |
+| D5-175 | A file edited on both sides goes to the device's copy when it is newer | Integration | ServerDeviceTest |
+| D5-176 | A file a device edited is not deleted by the server's deletion of its older copy | Integration | ServerDeviceTest |
+| D5-177 | A missing share folder changes nothing and is reported | Integration | ServerDeviceTest |
+| D5-178 | Without the folder marker nothing is deleted but new files are sent | Integration | ServerDeviceTest |
+| D5-179 | A marker holding another share id stops deletions too | Integration | ServerDeviceTest |
+| D5-180 | An emptied share folder without its marker deletes nothing | Integration | ServerDeviceTest |
+| D5-181 | A folder that cannot be read is not taken for deleted | Integration | ServerDeviceTest |
+| D5-182 | A name the share does not take is reported and not sent | Integration | ServerDeviceTest |
+| D5-183 | A second look with nothing changed sends nothing | Integration | ServerDeviceTest |
+| D5-184 | A share that is being moved is left alone | Integration | ServerDeviceTest |
+| D5-185 | Pausing a share is kept across restarts | Integration | ServerDeviceTest |
+| D5-186 | A new file made in the share folder is sent with no command | Integration | ShareWatchersTest |
+| D5-187 | An edit made in the share folder is sent with no command | Integration | ShareWatchersTest |
+| D5-188 | A delete made in the share folder is sent after the hold with no command | Integration | ShareWatchersTest |
+| D5-189 | An edit made while the server was not watching is found when it starts | Integration | ShareWatchersTest |
+| D5-190 | A paused share is not watched until it is resumed, then it is scanned | Integration | ShareWatchersTest |
+| D5-191 | Pausing an unknown share is refused | Integration | ShareWatchersTest |
+| D5-192 | `admin status` shows each share and its watcher, running or not | Integration | ShareWatchersTest |
+| D5-304 | A file made, edited and deleted in the share folder on the server reaches the devices with no command typed | System | run.sh |
+
+### Review fixes: the server ignores its own writes and checks versions cheaply
+
+6 automated cases `D5-193` to `D5-198` (Unit). The server no longer looks at a whole share again after its own write for a device's push: the share writer remembers what it wrote or removed and the share worker skips a look whose only cause is changes to those paths. A version check reads the version from memory on both sides instead of parsing the whole manifest. The worker and supervisor code the client and the server shared is now one set of classes in `core.watch` (no case changed). D5 in all: 198 cases; the plan holds 889. `mvn test`: 1375 runs, 0 failures, 40 skipped.
+
+| Id | Case | Layer | Test |
+|---|---|---|---|
+| D5-193 | What the share writer wrote is its own write until someone changes it | Unit | ShareWriterTest |
+| D5-194 | A removal the share writer made is its own write while the path stays absent | Unit | ShareWriterTest |
+| D5-195 | After a look every path counts as foreign again | Unit | ShareWriterTest |
+| D5-196 | The manifest version follows the stored manifest without reading it | Unit | ShareWriterTest |
+| D5-197 | A waited-out change is the only reason for a sync when nothing else is due | Unit | FolderScheduleTest |
+| D5-198 | A change is not the only reason when a rescan or a requested sync is due | Unit | FolderScheduleTest |
+
+### Manual checks (autostart, status and logs)
+
+Run on the user's own machines; does not count toward the totals.
+
+| Id | Check | Expected |
+|---|---|---|
+| D5-M10 | On Windows run `nodefilesync install`, restart the PC, log on, run `nodefilesync status` | `agent: running`; the task `NodeFileSync` is in Task Scheduler |
+| D5-M11 | On Linux run `nodefilesync install` and `loginctl enable-linger`, reboot without logging in, then log in and run `nodefilesync status` | `agent: running` |
+| D5-M12 | Run `nodefilesync stop` with the agent running, then again | `stopped`, then `not running` |
+| D5-M13 | Run `nodefilesync uninstall`, restart | The agent does not start by itself; `uninstall` stopped the running one |
+| D5-M14 | While the agent runs, `nodefilesync folder add ..\saves --name saves` from another folder, and `nodefilesync folder remove saves --yes` | Both go through the agent; the relative path means the folder you typed it in |
+| D5-M15 | Delete a file on the laptop, then on the PC run `nodefilesync logs` | A line `deleted <file> (by device <id>)` |
+| D5-M16 | On Windows, as another user, run `nodefilesync status` and `nodefilesync stop` against the first user's running agent | Both are refused (the named pipe is the owner's only) and the agent keeps running |
+| D5-M17 | Add a share at a drive root (`D:\`) and save a file | The share syncs; the marker file is created at the root and nothing outside the share is touched |
+| D5-M18 | With `run` going on the laptop, suspend it for 10 minutes, wake it, change a file on the PC | The laptop catches up within the check interval without restarting `run` |
+| D5-M19 | On Windows, put a junction inside a synced folder pointing outside it | The junction is not followed and nothing outside the share is sent |
+
+### Game saves end-to-end acceptance (NFILESYNC-17)
+
+2 new System cases (`system-test/run.sh`: 36 passed, 0 failed with them; `mvn test` unchanged at 1319 runs, 0 failures, 47 skipped; not counted in the totals, like D2-301 and following): `D5-302` a game save written on the PC while both agents run reaches the second device with no command, then a session on the second device (changed save, new slot) comes back to the PC, and both copies equal the server's by hash; `D5-303` the release jars run alone (the install folders hold only `nodefilesync.jar`) and answer `--help` and an admin command. The system test now runs the release jars, so every system case runs against them. No new unit or integration case: the in-process version of the game-save run is D5-151 to D5-157. The release jars are `nodefilesync-client-cli/target/release/nodefilesync-client.jar` and `nodefilesync-server-cli/target/release/nodefilesync-server.jar` (`mvn -DskipTests package`).
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-302 | A game saved on one device continues on the other and comes back, with no command typed | System | run.sh |
+| D5-303 | The release jars run alone, without a lib folder | System | run.sh |
+
+### Manual check: continue a game between Windows and Linux
+
+Run on the user's own machines, with copies of real saves (never the only copy); follow the setup in `README.md` ("Set up game saves on two devices"). Does not count toward the totals.
+
+| Id | Check | Expected |
+|---|---|---|
+| D5-M20 | Build the jars (`mvn -DskipTests package`), copy each to its machine, run `java -jar nodefilesync-client.jar --help` on Windows and Linux | Help shows on both with no extra Java option |
+| D5-M21 | Set up the server, the Windows PC and the Linux laptop as in the README; on each device `nodefilesync status` | `agent: running` on both, the folder `game-saves` listed on both |
+| D5-M22 | On the PC play a short session in the real game, quit it, wait 15 seconds | `nodefilesync status` on the PC shows `idle`; the save files on the server equal the PC's |
+| D5-M23 | On the laptop (no command typed) start the game | The game loads the save from the PC session; the file sizes and times match the PC |
+| D5-M24 | Play on the laptop, quit, wait 15 seconds, then start the game on the PC | The PC continues from the laptop's session; `nodefilesync logs` on the PC shows the received files |
+| D5-M25 | Shut the laptop down, play on the PC, start the laptop | The laptop's agent catches up on its own and the game continues from the PC's last save |

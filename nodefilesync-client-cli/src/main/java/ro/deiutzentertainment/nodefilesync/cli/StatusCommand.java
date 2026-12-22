@@ -5,6 +5,10 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
+import ro.deiutzentertainment.nodefilesync.cli.agent.ActivityLog;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
+import ro.deiutzentertainment.nodefilesync.cli.agent.RunningAgent;
+import ro.deiutzentertainment.nodefilesync.cli.agent.SyncAgent;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderLookup;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemovalState;
@@ -31,7 +35,9 @@ import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
@@ -40,9 +46,12 @@ import java.util.concurrent.TimeUnit;
  * {@code status [name]}: a local scan of one registered folder (files, chunks, skipped links, refused
  * names with a rename hint), then this device's clock against the server when it is enrolled.
  */
-@Command(name = "status", description = "Shows this device's clock against the server and, with a folder name, a local scan"
-        + " of that folder: files, chunks, skipped links, refused names.")
+@Command(name = "status", description = "Shows whether the agent runs, what it does per folder, recent errors and this"
+        + " device's clock against the server; with a folder name also a local scan of that folder: files, chunks,"
+        + " skipped links, refused names.")
 public final class StatusCommand implements Callable<Integer> {
+
+    private static final int RECENT_ERRORS = 5;
 
     @Parameters(index = "0", arity = "0..1", description = "Registered folder name; leave out for the server only.")
     String name;
@@ -56,12 +65,55 @@ public final class StatusCommand implements Callable<Integer> {
         if (deleted) {
             return reportDeleted();
         }
+        reportAgent();
         int exit = name == null ? 0 : scanFolder();
         if (exit != 0) {
             return exit;
         }
         reportRemovals();
         return reportServer();
+    }
+
+    /**
+     * Prints whether the agent runs here and, per folder, what it is doing: the state, files not ready, files
+     * changing for long, downloads waiting for an open file and the reason the last sync failed; then the latest
+     * errors from the activity log.
+     */
+    private void reportAgent() {
+        Optional<SyncAgent> agent = RunningAgent.get();
+        if (agent.isPresent()) {
+            System.out.println("agent: running (process " + ProcessHandle.current().pid() + ")");
+        } else {
+            System.out.println("agent: not running");
+        }
+        Map<String, FolderStatus> states = new HashMap<>();
+        agent.ifPresent(a -> a.status().forEach(st -> states.put(st.name(), st)));
+        for (FolderRecord f : FolderRegistryLocator.open().findAll()) {
+            if (name != null && !f.name().equalsIgnoreCase(name)) {
+                continue;
+            }
+            FolderStatus st = states.get(f.name());
+            if (st == null) {
+                System.out.println("folder: " + f.name() + ": " + (f.enabled() ? "not synced now" : "paused"));
+                continue;
+            }
+            System.out.println("folder: " + f.name() + ": " + st.state()
+                    + (st.lastSync() == null ? "" : ", last sync " + st.lastSync()));
+            st.notReady().forEach(p -> System.out.println("  not ready: " + p));
+            st.changing().forEach(p -> System.out.println("  changing: " + p));
+            st.waiting().forEach(p -> System.out.println("  waiting: " + p));
+            if (!st.watching()) {
+                System.out.println("  not watched: changes are found by the checks and the rescan");
+            }
+            if (!st.problem().isEmpty()) {
+                System.out.println("  problem: " + st.problem());
+            }
+        }
+        List<String> errors = ActivityLog.forState(ClientStateRoot.get()).recent(ActivityLog.ERROR, RECENT_ERRORS);
+        if (!errors.isEmpty()) {
+            System.out.println("recent errors:");
+            errors.forEach(e -> System.out.println("  " + e));
+        }
     }
 
     /** Lists the folders being removed from this device, and the files a partial removal kept. */

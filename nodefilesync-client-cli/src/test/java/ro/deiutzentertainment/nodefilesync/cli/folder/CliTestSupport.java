@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.cli.folder;
 
-import picocli.CommandLine;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.cli.NodeFileSyncCli;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
@@ -37,8 +36,7 @@ public final class CliTestSupport {
         System.setOut(new PrintStream(out, true));
         System.setErr(new PrintStream(err, true));
         try {
-            CommandLine cli = new CommandLine(new NodeFileSyncCli());
-            int exitCode = cli.execute(args);
+            int exitCode = NodeFileSyncCli.execute(java.util.List.of(args), false, null);
             return new Result(exitCode, out.toString(), err.toString());
         } finally {
             System.setOut(originalOut);

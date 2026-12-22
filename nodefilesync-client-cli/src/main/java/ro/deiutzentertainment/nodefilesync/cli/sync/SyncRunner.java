@@ -84,57 +84,17 @@ public final class SyncRunner {
                 }
 
                 @Override
+                public void deleted(String relativePath, String byDevice) {
+                    out.println(name + ": deleted " + relativePath + " (" + deletedBy(byDevice) + ")");
+                }
+
+                @Override
                 public void holding(int deletions, Duration hold) {
                     out.println(name + ": holding " + deletions + " deletions for " + hold.toSeconds()
                             + " s; they are sent if no further deletion appears");
                 }
             });
-            if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.deletionsSent() == 0
-                    && o.deletionsApplied() == 0 && o.refusedByServer().isEmpty()) {
-                out.println(name + ": up to date (server version " + o.version() + ")");
-            } else {
-                if (o.entriesReceived() > 0) {
-                    out.println(name + ": received " + o.entriesReceived() + " entries");
-                }
-                out.println(name + ": sent " + o.entriesSent() + " entries, server version " + o.version());
-                if (o.deletionsSent() > 0) {
-                    out.println(name + ": sent " + o.deletionsSent() + " deletions");
-                }
-                if (o.deletionsApplied() > 0) {
-                    out.println(name + ": removed " + o.deletionsApplied() + " entries deleted on another device");
-                }
-            }
-            for (RefusedEntry r : o.kept()) {
-                out.println(name + ": kept: " + r.relativePath() + " (" + r.reason() + ")");
-            }
-            if (!o.deletionsStopped().isEmpty()) {
-                out.println(name + ": deletions stopped: " + o.deletionsStopped());
-            }
-            for (RefusedEntry r : o.refusedHere()) {
-                out.println(name + ": not sent: " + r.relativePath() + " (" + r.reason() + ")");
-            }
-            for (RefusedEntry r : o.refusedByServer()) {
-                out.println(name + ": refused by the server: " + r.relativePath() + " (" + r.reason() + ")");
-            }
-            for (RefusedEntry r : o.notTaken()) {
-                out.println(name + ": not taken: " + r.relativePath() + " (" + r.reason() + ")");
-            }
-            for (String p : o.notReady()) {
-                out.println(name + ": not ready: " + p + " (locked or still changing; tried again next sync)");
-            }
-            for (String p : o.waiting()) {
-                out.println(name + ": waiting: " + p + " (the file is open; replaced on a later sync)");
-            }
-            if (o.pausedForSpace()) {
-                out.println(name + ": paused: not enough free space to download; free space, then sync again");
-            }
-            if (o.clockWarning()) {
-                out.println(name + ": warning: this device's clock is " + ClockOffset.describe(o.clockOffsetMillis())
-                        + "; set the clock right so the newest change wins");
-            }
-            if (o.serverCopyIncomplete()) {
-                out.println(name + ": the server has not written every file yet; sync again later");
-            }
+            report(name, o, out, true);
             return true;
         } catch (FolderSync.ShareEndedException e) {
             try {
@@ -153,6 +113,63 @@ public final class SyncRunner {
             err.println(name + ": sync failed: " + e.getMessage());
         }
         return false;
+    }
+
+    /** Prints what a sync did; a sync that changed nothing prints "up to date" only when asked to. */
+    public static void report(String name, FolderSync.Outcome o, PrintStream out, boolean announceUpToDate) {
+        if (o.entriesSent() == 0 && o.entriesReceived() == 0 && o.deletionsSent() == 0
+                && o.deletionsApplied() == 0 && o.refusedByServer().isEmpty()) {
+            if (announceUpToDate) {
+                out.println(name + ": up to date (server version " + o.version() + ")");
+            }
+        } else {
+            if (o.entriesReceived() > 0) {
+                out.println(name + ": received " + o.entriesReceived() + " entries");
+            }
+            out.println(name + ": sent " + o.entriesSent() + " entries, server version " + o.version());
+            if (o.deletionsSent() > 0) {
+                out.println(name + ": sent " + o.deletionsSent() + " deletions");
+            }
+            if (o.deletionsApplied() > 0) {
+                out.println(name + ": removed " + o.deletionsApplied() + " entries deleted on another device");
+            }
+        }
+        for (RefusedEntry r : o.kept()) {
+            out.println(name + ": kept: " + r.relativePath() + " (" + r.reason() + ")");
+        }
+        if (!o.deletionsStopped().isEmpty()) {
+            out.println(name + ": deletions stopped: " + o.deletionsStopped());
+        }
+        for (RefusedEntry r : o.refusedHere()) {
+            out.println(name + ": not sent: " + r.relativePath() + " (" + r.reason() + ")");
+        }
+        for (RefusedEntry r : o.refusedByServer()) {
+            out.println(name + ": refused by the server: " + r.relativePath() + " (" + r.reason() + ")");
+        }
+        for (RefusedEntry r : o.notTaken()) {
+            out.println(name + ": not taken: " + r.relativePath() + " (" + r.reason() + ")");
+        }
+        for (String p : o.notReady()) {
+            out.println(name + ": not ready: " + p + " (locked or still changing; tried again next sync)");
+        }
+        for (String p : o.waiting()) {
+            out.println(name + ": waiting: " + p + " (the file is open; replaced on a later sync)");
+        }
+        if (o.pausedForSpace()) {
+            out.println(name + ": paused: not enough free space to download; free space, then sync again");
+        }
+        if (o.clockWarning()) {
+            out.println(name + ": warning: this device's clock is " + ClockOffset.describe(o.clockOffsetMillis())
+                    + "; set the clock right so the newest change wins");
+        }
+        if (o.serverCopyIncomplete()) {
+            out.println(name + ": the server has not written every file yet; sync again later");
+        }
+    }
+
+    /** Who deleted an entry, in words: this device when no name is given. */
+    public static String deletedBy(String deviceName) {
+        return deviceName == null || deviceName.isEmpty() ? "by this device" : "by device " + deviceName;
     }
 
     /** A server error in plain words. */

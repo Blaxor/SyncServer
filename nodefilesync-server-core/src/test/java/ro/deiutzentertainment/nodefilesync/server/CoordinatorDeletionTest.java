@@ -3,6 +3,7 @@ package ro.deiutzentertainment.nodefilesync.server;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceApplied;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderDevices;
@@ -262,5 +263,53 @@ class CoordinatorDeletionTest {
         pushDeletion("pc", deleted(a));
 
         assertTrue(alerts.list().isEmpty());
+    }
+
+    @Test
+    void anEntryDeletedAndCreatedAgainAtTheSamePathInOnePushEndsAsTheNewEntry() {
+        TFileMetadata a = file("x", "c1");
+        push("pc", a);
+        laptopJoins();
+
+        push("pc", deleted(a), dir("x"));
+
+        assertEquals(EEntryType.E_ENTRY_TYPE_DIRECTORY, entry("x").orElseThrow().getEntryType());
+        assertFalse(entry("x").orElseThrow().getDeleted());
+    }
+
+    @Test
+    void theNewEntryIsKeptWhenItIsListedBeforeTheDeleteOfTheSamePath() {
+        TFileMetadata a = file("x", "c1");
+        push("pc", a);
+        laptopJoins();
+
+        push("pc", dir("x"), deleted(a));
+
+        assertEquals(EEntryType.E_ENTRY_TYPE_DIRECTORY, entry("x").orElseThrow().getEntryType());
+    }
+
+    @Test
+    void aNameThatDiffersOnlyInCaseIsAcceptedWhenTheOldNameIsDeletedInTheSamePush() {
+        TFileMetadata old = file("Readme.md", "c1");
+        push("pc", old);
+        laptopJoins();
+
+        PushResult r = coordinator.push("f1", "pc", coordinator.currentVersion("f1"),
+                manifest(deleted(old), file("README.md", "c1")), ALL_CHUNKS);
+
+        assertEquals(PushResult.Outcome.ACCEPTED, r.outcome());
+        assertTrue(r.refusedEntries().isEmpty());
+        assertTrue(entry("Readme.md").orElseThrow().getDeleted());
+        assertFalse(entry("README.md").orElseThrow().getDeleted());
+    }
+
+    @Test
+    void aNameThatDiffersOnlyInCaseIsStillRefusedWhileTheOldNameIsLive() {
+        push("pc", file("Readme.md", "c1"));
+
+        PushResult r = coordinator.push("f1", "pc", coordinator.currentVersion("f1"),
+                manifest(file("README.md", "c1")), ALL_CHUNKS);
+
+        assertEquals(1, r.refusedEntries().size());
     }
 }

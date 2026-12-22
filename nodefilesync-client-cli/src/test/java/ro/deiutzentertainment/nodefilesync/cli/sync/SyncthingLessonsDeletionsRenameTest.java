@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
@@ -68,65 +67,6 @@ class SyncthingLessonsDeletionsRenameTest extends SyncDevicesTestBase {
     }
 
     @Test
-    void aCaseOnlyRenameIsRefusedAndNoFileIsLostOnAnyDevice() throws Exception {
-        synced("Readme.md", "text");
-        Files.move(pc.file("Readme.md"), pc.file("README.md"));
-
-        FolderSync.Outcome o = pc.sync();
-        laptop.sync();
-
-        assertEquals(1, o.refusedByServer().size());
-        assertEquals(0, o.deletionsSent());
-        assertEquals("text", pc.read("README.md"));
-        assertEquals("text", laptop.read("Readme.md"));
-        assertEquals(List.of("Readme.md"), namesUnder(server.files.resolve("Docs")).stream()
-                .filter(n -> !n.startsWith(".nodefilesync")).toList());
-    }
-
-    @Test
-    void aFileReplacedByAFolderOfTheSameNameIsReportedAndKeepsEveryFileOnTheSendingDevice() throws Exception {
-        synced("x", "was a file");
-        Files.delete(pc.file("x"));
-        write(pc.file("x/y.txt"), "inside", now() - 1000);
-
-        FolderSync.Outcome o = pc.sync();
-
-        assertEquals(1, o.notTaken().size());
-        assertEquals("inside", pc.read("x/y.txt"));
-        assertEquals("was a file", Files.readString(onServer("x")));
-        assertEquals(0, o.deletionsSent());
-    }
-
-    @Test
-    void aFolderReplacedByAFileOfTheSameNameIsReportedAndTheFileIsKeptOnTheSendingDevice() throws Exception {
-        synced("x/a.txt", "a");
-        deleteTree(pc.file("x"));
-        write(pc.file("x"), "now a file", now() - 1000);
-
-        FolderSync.Outcome o = pc.sync();
-
-        assertEquals(1, o.notTaken().size());
-        assertEquals("now a file", pc.read("x"));
-        assertTrue(Files.isDirectory(onServer("x")));
-    }
-
-    @Test
-    void aFileReplacedByALinkIsReportedAndTheLinkAndItsTargetAreKept() throws Exception {
-        synced("a.txt", "file");
-        synced("other.txt", "other");
-        Files.delete(pc.file("a.txt"));
-        Files.createSymbolicLink(pc.file("a.txt"), Path.of("other.txt"));
-
-        FolderSync.Outcome o = pc.sync();
-        laptop.sync();
-
-        assertEquals(1, o.notTaken().size());
-        assertTrue(Files.isSymbolicLink(pc.file("a.txt")));
-        assertEquals("file", laptop.read("a.txt"));
-        assertEquals("other", laptop.read("other.txt"));
-    }
-
-    @Test
     void aFolderDeletedAndAFileRenamedOntoItsNameKeepsTheFileAndStillSendsTheDeletes() throws Exception {
         synced("b/inner.txt", "inner");
         synced("a.txt", "moved");
@@ -134,9 +74,12 @@ class SyncthingLessonsDeletionsRenameTest extends SyncDevicesTestBase {
         Files.move(pc.file("a.txt"), pc.file("b"));
 
         FolderSync.Outcome o = pc.sync();
+        laptop.sync();
 
         assertEquals("moved", pc.read("b"));
-        assertEquals(1, o.notTaken().size());
+        assertEquals("moved", laptop.read("b"));
+        assertEquals("moved", Files.readString(onServer("b")));
+        assertEquals(0, o.notTaken().size());
         assertTrue(o.deletionsSent() >= 1);
     }
 
@@ -148,13 +91,14 @@ class SyncthingLessonsDeletionsRenameTest extends SyncDevicesTestBase {
         Files.move(pc.file("g"), pc.file("f/g"));
 
         FolderSync.Outcome o = pc.sync();
+        laptop.sync();
 
-        assertEquals(1, o.notTaken().size());
+        assertEquals(0, o.notTaken().size());
         assertEquals("payload", pc.read("f/g"));
-        assertEquals("payload", Files.readString(onServer("f")));
+        assertEquals("payload", laptop.read("f/g"));
+        assertEquals("payload", Files.readString(onServer("f/g")));
     }
 
-    @Disabled("Bug: a case-only rename is refused by the server and the old name is never deleted, so the rename never syncs")
     @Test
     void aCaseOnlyRenameReachesEveryDeviceAsOneFile() throws Exception {
         synced("Readme.md", "text");
@@ -167,7 +111,6 @@ class SyncthingLessonsDeletionsRenameTest extends SyncDevicesTestBase {
         assertEquals("text", laptop.read("README.md"));
     }
 
-    @Disabled("Bug: a type change of a path (file to folder, folder to file, file to link, link to folder) is never applied: the entry stays not taken on both sides, and a device that holds the old file fails with a raw I/O error when it receives a child of the new folder")
     @Test
     void aFileReplacedByAFolderOfTheSameNameReachesEveryDevice() throws Exception {
         synced("x", "was a file");
@@ -181,7 +124,6 @@ class SyncthingLessonsDeletionsRenameTest extends SyncDevicesTestBase {
         assertEquals("inside", laptop.read("x/y.txt"));
     }
 
-    @Disabled("Bug: a type change of a path (file to folder, folder to file, file to link, link to folder) is never applied: the entry stays not taken on both sides, and a device that holds the old file fails with a raw I/O error when it receives a child of the new folder")
     @Test
     void aFolderReplacedByAFileOfTheSameNameReachesEveryDevice() throws Exception {
         synced("x/a.txt", "a");
@@ -194,7 +136,6 @@ class SyncthingLessonsDeletionsRenameTest extends SyncDevicesTestBase {
         assertEquals("now a file", laptop.read("x"));
     }
 
-    @Disabled("Bug: a type change of a path (file to folder, folder to file, file to link, link to folder) is never applied: the entry stays not taken on both sides, and a device that holds the old file fails with a raw I/O error when it receives a child of the new folder")
     @Test
     void aFileReplacedByALinkReachesEveryDevice() throws Exception {
         synced("a.txt", "file");
@@ -208,7 +149,6 @@ class SyncthingLessonsDeletionsRenameTest extends SyncDevicesTestBase {
         assertTrue(Files.isSymbolicLink(laptop.file("a.txt")));
     }
 
-    @Disabled("Bug: renaming a folder uploads every file under it again because the server does not offer chunks it already holds")
     @Test
     void renamingAFolderDoesNotUploadItsFilesAgain() throws Exception {
         byte[] big = new byte[300_000];

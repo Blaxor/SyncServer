@@ -30,6 +30,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TPushResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TQueryMissingChunksRequest;
@@ -175,6 +176,12 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
             return;
         }
+        if (request.getVersionOnly()) {
+            response.onNext(TGetManifestResponse.newBuilder().setManifest(TMetadata.newBuilder()
+                    .setId(request.getFolderId()).setVersion(state.manifestVersion(request.getFolderId()))).build());
+            response.onCompleted();
+            return;
+        }
         if (request.getReportsState() && coordinator.reportState(request.getFolderId(),
                 request.getHeader().getDeviceId(), request.getAppliedVersion(), request.getRejoining())
                 == Coordinator.StateCheck.LOST_STATE) {
@@ -185,8 +192,16 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         }
         long offset = registry.device(request.getHeader().getDeviceId())
                 .map(d -> d.getClockOffsetMillis()).orElse(0L);
-        response.onNext(TGetManifestResponse.newBuilder().setManifest(state.manifest(request.getFolderId()))
-                .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis()).build());
+        TMetadata manifest = state.manifest(request.getFolderId());
+        TGetManifestResponse.Builder answer = TGetManifestResponse.newBuilder().setManifest(manifest)
+                .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis());
+        for (TFileMetadata entry : manifest.getFilesList()) {
+            String by = entry.getDeletedBy();
+            if (entry.getDeleted() && !by.isEmpty() && !answer.containsDeviceNames(by)) {
+                answer.putDeviceNames(by, registry.device(by).map(d -> d.getName()).orElse(by));
+            }
+        }
+        response.onNext(answer.build());
         response.onCompleted();
     }
 

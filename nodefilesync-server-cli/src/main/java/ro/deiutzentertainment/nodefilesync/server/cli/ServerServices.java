@@ -6,6 +6,7 @@ import ro.deiutzentertainment.nodefilesync.server.Coordinator;
 import ro.deiutzentertainment.nodefilesync.server.DeviceRegistry;
 import ro.deiutzentertainment.nodefilesync.server.FolderMover;
 import ro.deiutzentertainment.nodefilesync.server.FreeSpace;
+import ro.deiutzentertainment.nodefilesync.server.ServerDevice;
 import ro.deiutzentertainment.nodefilesync.server.ServerFolderPathRules;
 import ro.deiutzentertainment.nodefilesync.server.ServerIndex;
 import ro.deiutzentertainment.nodefilesync.server.ServerState;
@@ -31,12 +32,16 @@ public final class ServerServices implements AutoCloseable {
     private final Clock clock;
     private final SyncServiceImpl syncService;
     private final Duration clockWarning;
+    private final ServerDevice device;
+    private volatile ShareWatchers watchers;
 
     /** The environment setting holding the device clock offset, in whole minutes, that raises a warning. */
     static final String CLOCK_WARNING_VARIABLE = "NODEFILESYNC_CLOCK_WARNING_MINUTES";
 
     private ServerServices(ServerState state, DeviceRegistry registry, Coordinator coordinator, FolderMover mover,
-                           ShareRetirer retirer, Clock clock, SyncServiceImpl syncService, Duration clockWarning) {
+                           ShareRetirer retirer, Clock clock, SyncServiceImpl syncService, Duration clockWarning,
+                           ServerDevice device) {
+        this.device = device;
         this.clockWarning = clockWarning;
         this.state = state;
         this.registry = registry;
@@ -73,17 +78,31 @@ public final class ServerServices implements AutoCloseable {
         ServerFolderPathRules rules = new ServerFolderPathRules(filesDir, stateDir, Set.of());
         FolderMover mover = new FolderMover(state, coordinator, rules);
         ChunkStore store = new ChunkStore(rules, FreeSpace.DISK);
-        ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts,
-                FreeSpace.DISK);
+        ServerIndex index = new ServerIndex(state);
+        ShareWriter writer = new ShareWriter(state, index, store, coordinator, rules, alerts, FreeSpace.DISK);
         SyncServiceImpl sync = new SyncServiceImpl(registry, state, coordinator, new ShareJoiner(state, rules, alerts),
                 store, writer, clockWarning);
         return new ServerServices(state, registry, coordinator, mover, new ShareRetirer(state, coordinator, store, clock),
-                clock, sync, clockWarning);
+                clock, sync, clockWarning, new ServerDevice(state, index, writer, coordinator));
     }
 
     /** The sync protocol service devices talk to. */
     public SyncServiceImpl syncService() {
         return syncService;
+    }
+
+    /** The server as a device of its own shares: it finds edits made directly in the shares' folders. */
+    public ServerDevice device() {
+        return device;
+    }
+
+    /** The running server's share watchers, or null when this is not the running server. */
+    ShareWatchers watchers() {
+        return watchers;
+    }
+
+    void watchers(ShareWatchers running) {
+        this.watchers = running;
     }
 
     public ServerState state() {

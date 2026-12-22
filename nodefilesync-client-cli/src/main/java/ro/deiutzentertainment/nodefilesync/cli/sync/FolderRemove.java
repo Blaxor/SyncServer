@@ -4,6 +4,9 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateDirectory;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
 import ro.deiutzentertainment.nodefilesync.core.folder.CaseSensitivity;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
@@ -23,6 +26,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -64,6 +68,7 @@ public final class FolderRemove {
     private final PrintStream out;
     private final PrintStream err;
     private Consumer<String> beforeDelete = path -> { };
+    private Duration syncWait = StateLock.DEFAULT_WAIT;
 
     public FolderRemove(FolderSync sync, FolderRegistry registry, Path stateRoot, PrintStream out, PrintStream err) {
         this.sync = sync;
@@ -71,6 +76,11 @@ public final class FolderRemove {
         this.stateRoot = stateRoot;
         this.out = out;
         this.err = err;
+    }
+
+    /** How long to wait for a sync that is still running before giving up. */
+    void syncWait(Duration wait) {
+        this.syncWait = wait;
     }
 
     /** Called with a file's path just before it is re-checked and deleted. */
@@ -157,16 +167,26 @@ public final class FolderRemove {
 
         FolderRemovalState.write(stateRoot, folder.id(), TFolderRemoval.newBuilder().setKeepFiles(keep).build());
         registry.update(folder.withEnabled(false));
-        Scan finalScan = deleting ? scan(folder, lastSent) : null;
-        if (deleting && finalScan == null) {
+        Scan finalScan;
+        try (StateLock ignored = waitForRunningSync(folder)) {
+            finalScan = deleting ? scan(folder, lastSent) : null;
+            if (deleting && finalScan == null) {
+                return 1;
+            }
+            if (contact != Contact.ENDED) {
+                PendingLeaves.add(stateRoot, folder.id());
+            }
+            PendingLeaves.flush(stateRoot, sync);
+            if (PendingLeaves.ids(stateRoot).contains(folder.id())) {
+                out.println("warning: the server was not told yet; it is told on the next contact");
+            }
+            if (deleting) {
+                deleteCopy(folder, lastSent, finalScan);
+            }
+        } catch (LockTimeoutException e) {
+            err.println("folder remove: a sync of '" + name + "' is still running; the folder is paused and marked"
+                    + " as being removed. Run 'nodefilesync folder remove " + name + "' again to finish");
             return 1;
-        }
-        if (contact != Contact.ENDED) {
-            PendingLeaves.add(stateRoot, folder.id());
-        }
-        PendingLeaves.flush(stateRoot, sync);
-        if (PendingLeaves.ids(stateRoot).contains(folder.id())) {
-            out.println("warning: the server was not told yet; it is told on the next contact");
         }
 
         if (!deleting) {
@@ -175,7 +195,6 @@ public final class FolderRemove {
                     : "Left folder '" + name + "'; its files are kept at " + root);
             return 0;
         }
-        deleteCopy(folder, lastSent, finalScan);
         List<String> kept = remaining(root);
         if (kept.isEmpty()) {
             FolderLeave.dropLocal(folder, registry, stateRoot);
@@ -195,6 +214,11 @@ public final class FolderRemove {
         kept.forEach(p -> out.println("  " + p));
         out.println("Run 'nodefilesync folder remove " + name + "' again to finish, or delete them yourself first.");
         return 0;
+    }
+
+    /** Waits for a sync of the folder that is still running; the agent ends its own as soon as the folder is paused. */
+    private StateLock waitForRunningSync(FolderRecord folder) throws IOException, LockTimeoutException {
+        return StateLock.acquire(new StateDirectory(stateRoot).folderDir(folder.id()), syncWait);
     }
 
     /** Why the folder is only left, not deleted: it or its marker is missing or wrong; null when both are fine. */

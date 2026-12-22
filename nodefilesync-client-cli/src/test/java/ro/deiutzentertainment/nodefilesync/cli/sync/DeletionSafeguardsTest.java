@@ -393,4 +393,76 @@ class DeletionSafeguardsTest extends SyncDevicesTestBase {
         assertEquals("again", pc.read("a.txt"));
         assertFalse(entry("a.txt").orElseThrow().getDeleted());
     }
+
+    @Test
+    void aDeleteThatCouldNotBeAppliedIsShownAsNotReadyAndTheServerKeepsTheNote() throws Exception {
+        synced("sub/b.txt", "b");
+        Files.delete(pc.file("sub/b.txt"));
+        pc.sync();
+        Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            FolderSync.Outcome first = laptop.sync();
+            FolderSync.Outcome second = laptop.sync();
+
+            assertEquals(List.of("sub/b.txt"), first.notReady());
+            assertEquals(List.of("sub/b.txt"), second.notReady());
+            assertEquals(0, second.deletionsApplied());
+            assertTrue(Files.exists(laptop.file("sub/b.txt")));
+            assertTrue(entry("sub/b.txt").orElseThrow().getDeleted());
+        } finally {
+            Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+
+        FolderSync.Outcome applied = laptop.sync();
+        laptop.sync();
+
+        assertEquals(1, applied.deletionsApplied());
+        assertTrue(applied.notReady().isEmpty());
+        assertFalse(Files.exists(laptop.file("sub/b.txt")));
+        assertTrue(entry("sub/b.txt").isEmpty());
+    }
+
+    @Test
+    void aDeleteUnderAFolderThatCannotBeListedStaysPendingAndIsAppliedOnceItCan() throws Exception {
+        synced("sub/b.txt", "b");
+        Files.delete(pc.file("sub/b.txt"));
+        pc.sync();
+        Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("---------"));
+        try {
+            laptop.sync();
+            laptop.sync();
+
+            assertTrue(entry("sub/b.txt").orElseThrow().getDeleted());
+        } finally {
+            Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+
+        FolderSync.Outcome applied = laptop.sync();
+        laptop.sync();
+
+        assertEquals(1, applied.deletionsApplied());
+        assertFalse(Files.exists(laptop.file("sub/b.txt")));
+        assertTrue(entry("sub/b.txt").isEmpty());
+    }
+
+    @Test
+    void aFileEditedWhileItsDeleteIsPendingWinsAsAnEdit() throws Exception {
+        synced("sub/b.txt", "b");
+        Files.delete(pc.file("sub/b.txt"));
+        pc.sync();
+        Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            laptop.sync();
+        } finally {
+            Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+        write(laptop.file("sub/b.txt"), "edited here", now() - 1000);
+
+        laptop.sync();
+        pc.sync();
+
+        assertEquals("edited here", Files.readString(onServer("sub/b.txt")));
+        assertEquals("edited here", pc.read("sub/b.txt"));
+        assertEquals("edited here", laptop.read("sub/b.txt"));
+    }
 }
