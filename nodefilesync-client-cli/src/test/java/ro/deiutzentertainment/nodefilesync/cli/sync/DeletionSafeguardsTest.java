@@ -423,6 +423,29 @@ class DeletionSafeguardsTest extends SyncDevicesTestBase {
     }
 
     @Test
+    void aDeleteUnderAFolderThatCannotBeListedStaysPendingAndIsAppliedOnceItCan() throws Exception {
+        synced("sub/b.txt", "b");
+        Files.delete(pc.file("sub/b.txt"));
+        pc.sync();
+        Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("---------"));
+        try {
+            laptop.sync();
+            laptop.sync();
+
+            assertTrue(entry("sub/b.txt").orElseThrow().getDeleted());
+        } finally {
+            Files.setPosixFilePermissions(laptop.file("sub"), PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+
+        FolderSync.Outcome applied = laptop.sync();
+        laptop.sync();
+
+        assertEquals(1, applied.deletionsApplied());
+        assertFalse(Files.exists(laptop.file("sub/b.txt")));
+        assertTrue(entry("sub/b.txt").isEmpty());
+    }
+
+    @Test
     void aFileEditedWhileItsDeleteIsPendingWinsAsAnEdit() throws Exception {
         synced("sub/b.txt", "b");
         Files.delete(pc.file("sub/b.txt"));
