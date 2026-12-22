@@ -70,14 +70,10 @@ final class ServerRuntime implements AutoCloseable {
                     AgentSettings.fromEnvironment(System::getenv), FolderRecord.DEFAULT_SEND_DELAY, System.out,
                     System.err);
             services.watchers(watchers);
-            Server grpc = NettyServerBuilder.forAddress(listen)
-                    .addService(SyncServiceImpl.withAuthentication(services.syncService(),
-                            services.registry()))
-                    .build()
-                    .start();
+            Server grpc = startGrpc(listen, services);
             watchers.start();
             return new ServerRuntime(lock, services, control, grpc);
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | StartException e) {
             if (control != null) {
                 control.close();
             }
@@ -85,10 +81,19 @@ final class ServerRuntime implements AutoCloseable {
                 services.close();
             }
             lock.close();
-            if (e instanceof IOException io && io.getMessage() != null && io.getMessage().toLowerCase(java.util.Locale.ROOT).contains("address")) {
-                throw new StartException("cannot listen on " + listen + ": " + io.getMessage());
-            }
             throw e;
+        }
+    }
+
+    /** Starts the gRPC server; starting only binds the address, so a failure here means it cannot be listened on. */
+    private static Server startGrpc(InetSocketAddress listen, ServerServices services) throws StartException {
+        try {
+            return NettyServerBuilder.forAddress(listen)
+                    .addService(SyncServiceImpl.withAuthentication(services.syncService(), services.registry()))
+                    .build()
+                    .start();
+        } catch (IOException e) {
+            throw new StartException("cannot listen on " + listen + ": " + e.getMessage());
         }
     }
 

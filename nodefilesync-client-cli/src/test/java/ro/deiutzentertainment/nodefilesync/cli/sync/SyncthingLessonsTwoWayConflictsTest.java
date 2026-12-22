@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
 import io.grpc.ClientInterceptors;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;

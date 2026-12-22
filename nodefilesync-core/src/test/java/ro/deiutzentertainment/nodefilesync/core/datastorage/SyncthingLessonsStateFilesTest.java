@@ -36,7 +36,8 @@ class SyncthingLessonsStateFilesTest {
             try {
                 resolved = StateDirectory.resolveDefaultRoot();
             } catch (RuntimeException clearError) {
-                assertTrue(clearError.getMessage() != null && !clearError.getMessage().isBlank());
+                assertTrue(clearError.getMessage() != null && clearError.getMessage().endsWith("Set XDG_DATA_HOME or the user home."),
+                        clearError.getMessage());
                 return;
             }
             assertTrue(resolved.isAbsolute(), "resolved to " + resolved);

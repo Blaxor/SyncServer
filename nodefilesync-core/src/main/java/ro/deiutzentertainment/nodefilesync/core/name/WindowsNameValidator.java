@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.name;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 
@@ -29,6 +30,17 @@ public final class WindowsNameValidator {
             "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"
     );
 
+    /** True if the name is over the byte limit in UTF-8; only counts bytes when the length leaves it unclear. */
+    private static boolean isLongerThanLimit(String component) {
+        if (component.length() > MAX_NAME_BYTES) {
+            return true;
+        }
+        if (component.length() * 3 <= MAX_NAME_BYTES) {
+            return false;
+        }
+        return component.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES;
+    }
+
     /**
      * @return null if {@code component} is a valid path component; otherwise a short reason
      *         why it is refused (suitable for a {@code status} rename hint).
@@ -40,7 +52,7 @@ public final class WindowsNameValidator {
         if (component.equals(".") || component.equals("..")) {
             return "'" + component + "' is not a valid name";
         }
-        if (component.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_NAME_BYTES) {
+        if (isLongerThanLimit(component)) {
             return "longer than " + MAX_NAME_BYTES + " bytes in UTF-8";
         }
         for (int i = 0; i < component.length(); i++) {

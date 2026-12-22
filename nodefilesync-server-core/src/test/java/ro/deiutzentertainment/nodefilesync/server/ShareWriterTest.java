@@ -356,4 +356,61 @@ class ShareWriterTest {
 
         assertEquals(1_600_000_000_000L, Files.getLastModifiedTime(share.resolve("a.txt"), LinkOption.NOFOLLOW_LINKS).toMillis());
     }
+
+    @Test
+    void whatTheWriterWroteIsItsOwnWriteUntilSomeoneChangesIt() throws IOException {
+        Files.createDirectories(device.resolve("slot1"));
+        Files.writeString(device.resolve("slot1/save.dat"), "first");
+        publish();
+        writer.materialize(FOLDER_ID);
+
+        assertTrue(writer.isOwnWrite(FOLDER_ID, "slot1"));
+        assertTrue(writer.isOwnWrite(FOLDER_ID, "slot1/save.dat"));
+        assertFalse(writer.isOwnWrite(FOLDER_ID, "other.dat"));
+
+        Files.writeString(share.resolve("slot1/save.dat"), "edited by hand");
+
+        assertFalse(writer.isOwnWrite(FOLDER_ID, "slot1/save.dat"));
+    }
+
+    @Test
+    void aRemovalTheWriterMadeIsItsOwnWriteWhileThePathStaysAbsent() throws IOException {
+        Files.writeString(device.resolve("old.dat"), "old");
+        TMetadata first = publish();
+        writer.materialize(FOLDER_ID);
+        TFileMetadata old = first.getFilesList().get(0);
+        TMetadata noted = first.toBuilder().setVersion(2).clearFiles()
+                .addFiles(old.toBuilder().setDeleted(true)).build();
+        state.putManifest(FOLDER_ID, noted);
+        writer.materialize(FOLDER_ID);
+
+        assertFalse(Files.exists(share.resolve("old.dat")));
+        assertTrue(writer.isOwnWrite(FOLDER_ID, "old.dat"));
+
+        Files.writeString(share.resolve("old.dat"), "back");
+
+        assertFalse(writer.isOwnWrite(FOLDER_ID, "old.dat"));
+    }
+
+    @Test
+    void forgettingOwnWritesMakesEveryPathForeign() throws IOException {
+        Files.writeString(device.resolve("a.dat"), "a");
+        publish();
+        writer.materialize(FOLDER_ID);
+
+        writer.forgetOwnWrites(FOLDER_ID);
+
+        assertFalse(writer.isOwnWrite(FOLDER_ID, "a.dat"));
+    }
+
+    @Test
+    void theManifestVersionFollowsTheStoredManifest() throws IOException {
+        assertEquals(0, state.manifestVersion(FOLDER_ID));
+
+        Files.writeString(device.resolve("a.txt"), "a");
+        publish();
+
+        assertEquals(1, state.manifestVersion(FOLDER_ID));
+        assertEquals(1, new ServerState(tmp.resolve("state")).manifestVersion(FOLDER_ID));
+    }
 }

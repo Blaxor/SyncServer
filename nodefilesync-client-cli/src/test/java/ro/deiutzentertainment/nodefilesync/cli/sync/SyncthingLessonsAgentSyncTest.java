@@ -431,6 +431,26 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
     }
 
     @Test
+    void anExcludedFolderThatCannotBeReadIsNeverListedOrRetried() throws Exception {
+        FolderRegistry registry = registryFor(pc, QUICK, "cache/");
+        SyncAgent agent = run(pc, registry, settings(), pc.channel);
+        awaitFirstSync(agent);
+
+        Files.createDirectory(pc.file("cache"));
+        Files.setPosixFilePermissions(pc.file("cache"), PosixFilePermissions.fromString("---------"));
+        try {
+            writeNow(pc.file("real.sav"), "y");
+
+            await(() -> Files.exists(onServer("real.sav")), "the real file");
+            Thread.sleep(1_500);
+            assertEquals(List.of(), status(agent).notReady());
+            assertEquals("idle", status(agent).state());
+        } finally {
+            Files.setPosixFilePermissions(pc.file("cache"), PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
     void aFileWrittenInSlowStepsArrivesOnceCompleteAndLeavesNoCopyBehind() throws Exception {
         runSettled(pc, Duration.ofMillis(600));
         runSettled(laptop, Duration.ofMillis(600));
@@ -513,8 +533,9 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
 
         Files.writeString(pc.file("b.sav"), "a much longer text through the second name");
 
-        await(() -> "a much longer text through the second name".equals(readOrNull(laptop.file("a.sav"))),
-                "the other name changed too");
+        await(() -> "a much longer text through the second name".equals(readOrNull(laptop.file("a.sav")))
+                && "a much longer text through the second name".equals(readOrNull(laptop.file("b.sav"))),
+                "both names changed on the laptop");
         assertEquals("a much longer text through the second name", laptop.read("b.sav"));
     }
 
@@ -626,7 +647,7 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
         await(() -> Files.exists(onServer("big.sav")), "big.sav after the resets");
         assertEquals(content, Files.readString(onServer("big.sav")));
         assertTrue(faults.uploadFailures.get() >= 1);
-        assertEquals("idle", status(agent).state());
+        await(() -> "idle".equals(status(agent).state()), "idle after the retried upload");
     }
 
     @Test
