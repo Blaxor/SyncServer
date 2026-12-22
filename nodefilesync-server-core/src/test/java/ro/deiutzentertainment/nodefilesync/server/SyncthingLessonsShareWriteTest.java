@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;

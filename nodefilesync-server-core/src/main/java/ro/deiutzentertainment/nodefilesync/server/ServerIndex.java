@@ -31,7 +31,7 @@ public final class ServerIndex {
                 return TMetadata.parseFrom(bytes);
             }
         } catch (IOException e) {
-            return rescan(folderId);
+            // The cache could not be read for any reason; the folder is scanned instead.
         }
         return rescan(folderId);
     }

@@ -3,7 +3,8 @@ package ro.deiutzentertainment.nodefilesync.cli.agent;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
 import ro.deiutzentertainment.nodefilesync.core.watch.NotReadyFiles;
-import ro.deiutzentertainment.nodefilesync.core.watch.FolderWatcher;
+import ro.deiutzentertainment.nodefilesync.core.watch.WatchKeeper;
+import ro.deiutzentertainment.nodefilesync.core.watch.WatchedFolderWorker;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 
 import io.grpc.Channel;
@@ -23,7 +24,6 @@ import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -36,34 +36,24 @@ import java.util.Set;
  * rescan interval and tries again, with growing waits, when the server cannot be reached or files are not ready.
  * The sync's own writes are not taken for changes.
  */
-final class FolderWorker implements Runnable {
-
-    private static final Duration LONGEST_WAIT = Duration.ofSeconds(30);
-    private static final Duration HOLD_SLICE = Duration.ofMillis(500);
+final class FolderWorker extends WatchedFolderWorker {
 
     private final FolderRegistry registry;
     private final Path stateRoot;
     private final AgentSettings settings;
     private final PrintStream out;
     private final PrintStream err;
-    private final Clock clock = Clock.systemUTC();
     private final String folderId;
     private final String name;
     private final String address;
-    private final FolderSync sync;
+    private final FolderSync syncer;
     private final OwnWrites own;
     private final NotReadyFiles notReady = new NotReadyFiles();
-    private final Object lock = new Object();
     private final Set<String> duringSync = new LinkedHashSet<>();
-    private final FolderSchedule schedule;
-    private final Thread thread;
 
     private volatile FolderRecord folder;
     private volatile ExcludeMatcher excludes;
-    private volatile boolean stopped;
     private boolean syncing;
-    private FolderWatcher watcher;
-    private boolean watchWarned;
     private String problem = "";
     private String lastPrinted = "";
     private List<String> waiting = List.of();
@@ -72,6 +62,8 @@ final class FolderWorker implements Runnable {
 
     FolderWorker(FolderRecord folder, FolderRegistry registry, Path stateRoot, Channel channel,
                  TDeviceCredentials credentials, AgentSettings settings, PrintStream out, PrintStream err) {
+        super("folder-" + folder.name(), new FolderSchedule(folder.sendDelay(), settings.versionCheck(),
+                settings.rescan(), Instant.now()), new WatchKeeper(folder.name(), out, err));
         this.folder = folder;
         this.folderId = folder.id();
         this.name = folder.name();
@@ -83,15 +75,7 @@ final class FolderWorker implements Runnable {
         this.err = err;
         this.excludes = compile(folder);
         this.own = new OwnWrites(folder.localPath());
-        this.schedule = new FolderSchedule(folder.sendDelay(), settings.versionCheck(), settings.rescan(),
-                Instant.now(clock));
-        this.sync = new FolderSync(channel, credentials, stateRoot, settings.deletionHold(), this::hold);
-        this.thread = new Thread(this, "folder-" + name);
-        this.thread.setDaemon(true);
-    }
-
-    void start() {
-        thread.start();
+        this.syncer = new FolderSync(channel, credentials, stateRoot, settings.deletionHold(), this::hold);
     }
 
     /** Takes a changed record of the folder: another send delay or other excludes. */
@@ -107,64 +91,21 @@ final class FolderWorker implements Runnable {
         }
     }
 
-    /** Stops watching and syncing; a deletion hold in progress ends at once. */
-    void stop() {
-        stopped = true;
-        synchronized (lock) {
-            lock.notifyAll();
-        }
-        closeWatcher();
-    }
-
-    boolean join(Duration time) throws InterruptedException {
-        thread.join(time.toMillis());
-        return !thread.isAlive();
-    }
-
     FolderStatus status() {
         synchronized (lock) {
-            Instant now = Instant.now(clock);
+            Instant now = Instant.now();
             String state = syncing ? "syncing" : schedule.hasChange() ? "changing" : retrying ? "retrying" : "idle";
             return new FolderStatus(name, state, notReady.all(), notReady.changing(now, settings.changingAfter()),
-                    waiting, problem, watcher != null, lastSync);
+                    waiting, problem, watch.watching(), lastSync);
         }
     }
 
     @Override
-    public void run() {
+    protected void check() {
         try {
-            while (!stopped) {
-                FolderSchedule.Due due;
-                synchronized (lock) {
-                    due = schedule.due(Instant.now(clock));
-                    if (due == FolderSchedule.Due.NONE) {
-                        lock.wait(waitMillis());
-                        continue;
-                    }
-                }
-                if (due == FolderSchedule.Due.CHECK) {
-                    check();
-                } else {
-                    syncOnce();
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            closeWatcher();
-        }
-    }
-
-    private long waitMillis() {
-        long until = Duration.between(Instant.now(clock), schedule.nextWake()).toMillis();
-        return Math.max(1, Math.min(until, LONGEST_WAIT.toMillis()));
-    }
-
-    private void check() {
-        try {
-            boolean differs = sync.serverVersion(folderId) != sync.syncedVersion(folderId);
+            boolean differs = syncer.serverVersion(folderId) != syncer.syncedVersion(folderId);
             synchronized (lock) {
-                schedule.checked(Instant.now(clock), differs);
+                schedule.checked(Instant.now(), differs);
                 clearProblem();
             }
         } catch (Exception e) {
@@ -172,9 +113,10 @@ final class FolderWorker implements Runnable {
         }
     }
 
-    private void syncOnce() {
+    @Override
+    protected void sync() {
         FolderRecord current = folder;
-        ensureWatching(current);
+        watch.ensure(current.localPath(), this::onChange);
         synchronized (lock) {
             schedule.syncStarted();
             syncing = true;
@@ -183,7 +125,7 @@ final class FolderWorker implements Runnable {
         FolderSync.Outcome outcome = null;
         Exception failure = null;
         try {
-            outcome = sync.sync(current, progress());
+            outcome = syncer.sync(current, progress());
         } catch (Exception e) {
             failure = e;
         }
@@ -192,7 +134,7 @@ final class FolderWorker implements Runnable {
             syncing = false;
             for (String path : duringSync) {
                 if (path.isEmpty() || !own.isOwn(path)) {
-                    schedule.changed(Instant.now(clock));
+                    schedule.changed(Instant.now());
                 }
             }
             duringSync.clear();
@@ -206,7 +148,7 @@ final class FolderWorker implements Runnable {
 
     private void finished(FolderSync.Outcome o) {
         synchronized (lock) {
-            Instant now = Instant.now(clock);
+            Instant now = Instant.now();
             notReady.update(Set.copyOf(o.notReady()), now);
             lastSync = now;
             waiting = o.waiting();
@@ -224,12 +166,12 @@ final class FolderWorker implements Runnable {
 
     /** Remembers why a sync or check failed and schedules the next try; a share that ended ends the worker. */
     private void failed(Exception e) {
-        if (stopped) {
+        if (stopped()) {
             return;
         }
         if (!active()) {
             synchronized (lock) {
-                schedule.failed(Instant.now(clock));
+                schedule.failed(Instant.now());
             }
             return;
         }
@@ -249,7 +191,7 @@ final class FolderWorker implements Runnable {
         synchronized (lock) {
             problem = message;
             retrying = true;
-            schedule.failed(Instant.now(clock));
+            schedule.failed(Instant.now());
         }
         if (!message.equals(lastPrinted)) {
             lastPrinted = message;
@@ -292,19 +234,10 @@ final class FolderWorker implements Runnable {
         };
     }
 
-    /** Waits out a deletion hold, ending at once when the agent stops or the folder is paused or being removed. */
-    private void hold(Duration time) throws InterruptedException {
-        long end = System.nanoTime() + time.toNanos();
-        while (true) {
-            if (stopped || !active()) {
-                throw new InterruptedException("the folder is no longer synced");
-            }
-            long left = end - System.nanoTime();
-            if (left <= 0) {
-                return;
-            }
-            Thread.sleep(Math.min(HOLD_SLICE.toMillis(), Math.max(1, left / 1_000_000)));
-        }
+    /** The hold ends when the agent stops or the folder is paused or being removed. */
+    @Override
+    protected boolean wanted() {
+        return !stopped() && active();
     }
 
     /** True while the folder is still registered, not paused and not being removed. */
@@ -318,14 +251,14 @@ final class FolderWorker implements Runnable {
     }
 
     private void onChange(String relative) {
-        if (stopped || (!relative.isEmpty() && excluded(relative))) {
+        if (stopped() || (!relative.isEmpty() && excluded(relative))) {
             return;
         }
         synchronized (lock) {
             if (syncing) {
                 duringSync.add(relative);
             } else if (relative.isEmpty() || !own.isOwn(relative)) {
-                schedule.changed(Instant.now(clock));
+                schedule.changed(Instant.now());
                 lock.notifyAll();
             }
         }
@@ -335,42 +268,6 @@ final class FolderWorker implements Runnable {
         Path path = folder.localPath().resolve(relative);
         return excludes.isExcluded(relative, Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS),
                 Files.isSymbolicLink(path));
-    }
-
-    private void ensureWatching(FolderRecord current) {
-        synchronized (lock) {
-            if (watcher != null && !watcher.broken()) {
-                return;
-            }
-        }
-        closeWatcher();
-        try {
-            FolderWatcher started = FolderWatcher.start(current.localPath(), this::onChange);
-            synchronized (lock) {
-                watcher = started;
-            }
-            if (watchWarned) {
-                out.println(name + ": watching again");
-            }
-            watchWarned = false;
-        } catch (IOException | RuntimeException e) {
-            if (!watchWarned) {
-                err.println(name + ": cannot watch " + current.localPath() + " (" + e.getMessage()
-                        + "); changes are found by the checks and the rescan");
-            }
-            watchWarned = true;
-        }
-    }
-
-    private void closeWatcher() {
-        FolderWatcher old;
-        synchronized (lock) {
-            old = watcher;
-            watcher = null;
-        }
-        if (old != null) {
-            old.close();
-        }
     }
 
     private static ExcludeMatcher compile(FolderRecord folder) {

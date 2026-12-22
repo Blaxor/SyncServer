@@ -1,7 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.apply;
 
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.chunk.Chunk;
