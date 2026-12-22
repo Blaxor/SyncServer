@@ -20,9 +20,9 @@ Source: all GitHub issues labelled `bug` at https://github.com/syncthing/syncthi
 | D9 server rebuild | 0 | |
 | Not applicable (no equivalent feature) | 1,249 | [not-applicable.md](not-applicable.md) |
 
-Of the 686 tested now: 507 tested and passing, 10 where NodeFileSync has the same bug (test disabled), and
-169 duplicates of another issue's lesson. In all: **517 new test methods in 57 classes** named `SyncthingLessons*Test`,
-1 to 4 per lesson; 510 pass and 7 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
+Of the 686 tested now: 513 tested and passing, 5 where NodeFileSync has the same bug (test disabled), and
+169 duplicates of another issue's lesson. In all: **518 new test methods in 57 classes** named `SyncthingLessons*Test`,
+1 to 4 per lesson; 515 pass and 3 are `@Disabled` until the bugs below are fixed. The D3 lessons (72 issues) were tested with D3 and live in
 `SyncthingLessonsTwoWay*Test`, `SyncthingLessonsJoinTest` and `SyncthingLessonsHashReuseTest`. The D4 lessons (120 issues) live in `SyncthingLessonsDeletionsRootTest`, `SyncthingLessonsDeletionsApplyTest`, `SyncthingLessonsDeletionsRenameTest`, `SyncthingLessonsDeletionsRemoveTest` (client-cli) and `SyncthingLessonsDeletionsChunksTest` (server-core); some are also covered by the D4 test cases in TEST-PLAN. The D5 lessons (121 issues) live in `SyncthingLessonsAgentScheduleTest`, `SyncthingLessonsAgentWatcherTest`, `SyncthingLessonsAgentSyncTest` and `SyncthingLessonsAutostartTest` (client-cli).
 
 Tracking: [by-test.md](by-test.md) lists the Syncthing issues each test covers (check it before changing or removing a test);
@@ -39,7 +39,8 @@ Each has a disabled test with the reason in `@Disabled("Bug: ...")`. Fix the cod
 |---|---|---|
 | NFILESYNC-59 | Server share safety | index cache trusted over the files (may be intended; needs a decision) |
 | NFILESYNC-62 | Scan speed (D3) | every scan rehashes every file (no size and mtime reuse); conflicts with the test that a same-size, same-time change is caught, so it needs a decision first |
-| NFILESYNC-64 | Agent (D5) | the retry wait can grow to an hour (may be intended); the own-writes list is never pruned; status says idle while a change waits for the send delay; an excluded file that cannot be read is listed as not ready; the watcher thread ends silently when its listener throws once |
+
+Fixed: of the five agent bugs listed under NFILESYNC-64, three were fixed by NFILESYNC-64 (the own-writes list was never pruned; an excluded file that cannot be read was listed as not ready and kept the folder retrying; the watcher thread ended silently when its listener threw) and two were already fixed: the retry wait is capped at 5 minutes and the status shows `changing` while a change waits for the send delay, both since NFILESYNC-67; their tests are enabled.
 
 Fixed: the two-way name and type clash bugs under NFILESYNC-61 (a file received into a folder whose path is a local file failed the whole sync with a raw I/O error; a received file whose local name differs only by Unicode form was written as a second file) were fixed by NFILESYNC-61. A name that differs only by Unicode form is one file: the newest wins and nothing is reported.
 

@@ -25,6 +25,8 @@ import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
  */
 public final class FolderWatcher implements AutoCloseable {
 
+    private static final System.Logger LOG = System.getLogger(FolderWatcher.class.getName());
+
     private final Path root;
     private final WatchService service;
     private final Consumer<String> listener;
@@ -78,7 +80,12 @@ public final class FolderWatcher implements AutoCloseable {
                     dir = directories.get(key);
                 }
                 for (WatchEvent<?> event : key.pollEvents()) {
-                    handle(dir, event);
+                    try {
+                        handle(dir, event);
+                    } catch (RuntimeException e) {
+                        LOG.log(System.Logger.Level.WARNING, "the watch listener failed for " + root, e);
+                        reportFullRescan();
+                    }
                 }
                 if (!key.reset()) {
                     synchronized (directories) {
@@ -92,6 +99,14 @@ public final class FolderWatcher implements AutoCloseable {
             }
         } catch (ClosedWatchServiceException | InterruptedException e) {
             // stopped on purpose
+        }
+    }
+
+    private void reportFullRescan() {
+        try {
+            listener.accept("");
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "the watch listener failed again for " + root, e);
         }
     }
 

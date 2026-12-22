@@ -415,7 +415,6 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
     }
 
     @Test
-    @Disabled("Bug: an excluded file that cannot be read is still listed as not ready and keeps the folder retrying")
     void anExcludedFileThatCannotBeReadIsNeverListedOrRetried() throws Exception {
         FolderRegistry registry = registryFor(pc, QUICK, "*.tmp");
         SyncAgent agent = run(pc, registry, settings(), pc.channel);
@@ -429,6 +428,26 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
         Thread.sleep(1_500);
         assertEquals(List.of(), status(agent).notReady());
         assertEquals("idle", status(agent).state());
+    }
+
+    @Test
+    void anExcludedFolderThatCannotBeReadIsNeverListedOrRetried() throws Exception {
+        FolderRegistry registry = registryFor(pc, QUICK, "cache/");
+        SyncAgent agent = run(pc, registry, settings(), pc.channel);
+        awaitFirstSync(agent);
+
+        Files.createDirectory(pc.file("cache"));
+        Files.setPosixFilePermissions(pc.file("cache"), PosixFilePermissions.fromString("---------"));
+        try {
+            writeNow(pc.file("real.sav"), "y");
+
+            await(() -> Files.exists(onServer("real.sav")), "the real file");
+            Thread.sleep(1_500);
+            assertEquals(List.of(), status(agent).notReady());
+            assertEquals("idle", status(agent).state());
+        } finally {
+            Files.setPosixFilePermissions(pc.file("cache"), PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test

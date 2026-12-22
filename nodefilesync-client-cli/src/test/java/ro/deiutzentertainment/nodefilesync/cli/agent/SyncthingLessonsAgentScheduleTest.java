@@ -4,7 +4,6 @@ import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
 import ro.deiutzentertainment.nodefilesync.core.watch.NotReadyFiles;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -167,8 +166,6 @@ class SyncthingLessonsAgentScheduleTest {
     }
 
     @Test
-    @Disabled("Bug: a folder that failed many times waits up to the hourly rescan before it tries again, "
-            + "so it can stay behind for an hour after the server is back (the design says retries double up to the rescan)")
     void aLongOutageDoesNotLeaveTheNextTryAnHourAway() {
         FolderSchedule s = settled();
         Instant t = at(100);
@@ -234,8 +231,6 @@ class SyncthingLessonsAgentScheduleTest {
     }
 
     @Test
-    @Disabled("Bug: the list of the sync's own writes keeps an entry for every path forever, "
-            + "even after the person changed the file, so a long-running agent grows without bound")
     void theOwnWritesListForgetsPathsThatNoLongerLookAsTheSyncLeftThem() throws Exception {
         OwnWrites own = new OwnWrites(root);
         for (int i = 0; i < 2000; i++) {

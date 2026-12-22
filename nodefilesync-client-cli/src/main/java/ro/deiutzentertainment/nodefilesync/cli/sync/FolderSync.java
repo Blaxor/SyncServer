@@ -424,6 +424,9 @@ public final class FolderSync {
         List<RefusedEntry> refusedHere = new ArrayList<>();
         Set<String> blocked = new HashSet<>(waiting.keySet());
         for (RefusedEntry r : builder.refusedEntries()) {
+            if (isExcludedOnDisk(root, r.relativePath(), excludes)) {
+                continue;
+            }
             blocked.add(r.relativePath());
             if (r.reason().startsWith("could not be read")) {
                 tally.notReady.add(r.relativePath());
@@ -431,8 +434,12 @@ public final class FolderSync {
                 refusedHere.add(r);
             }
         }
-        blocked.addAll(builder.changingFiles());
-        tally.notReady.addAll(builder.changingFiles());
+        for (String changing : builder.changingFiles()) {
+            if (!isExcludedOnDisk(root, changing, excludes)) {
+                blocked.add(changing);
+                tally.notReady.add(changing);
+            }
+        }
         blocked.addAll(builder.skippedLinks());
 
         Map<String, TFileMetadata> onServer = new HashMap<>();
@@ -776,6 +783,13 @@ public final class FolderSync {
         BasicFileAttributes now = Files.readAttributes(target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         return now.isRegularFile() && now.size() == wanted.getSize()
                 && now.lastModifiedTime().toMillis() == scanned.getModifiedTimeMillis();
+    }
+
+    /** Whether an entry that has no type yet is excluded, taking its kind (folder, link or file) from the disk. */
+    private static boolean isExcludedOnDisk(Path root, String path, ExcludeMatcher excludes) {
+        Path onDisk = root.resolve(path);
+        return excludes.isExcluded(path, Files.isDirectory(onDisk, LinkOption.NOFOLLOW_LINKS),
+                Files.isSymbolicLink(onDisk));
     }
 
     private static boolean isExcluded(String path, TFileMetadata f, ExcludeMatcher excludes) {

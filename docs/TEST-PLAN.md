@@ -31,7 +31,7 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 
 ## Syncthing lesson tests (2026-12-04)
 
-Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 517 methods in 57 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
+Extra regression tests drawn from every Syncthing bug report (`SyncthingLessons*Test`, 518 methods in 57 classes). They do not count toward the 50 per deliverable and have no case ids; the map from issue to test is in `docs/syncthing-lessons/`.
 42 of them found the same bug in NodeFileSync; 35 of those are fixed and 7 are still `@Disabled("Bug: ...")`. A fix must remove `@Disabled`. This is the one exception to "never disabled": the tests are new and show bugs that are not fixed yet, they do not hide a regression.
 Later deliverables take their rows from `docs/syncthing-lessons/later-deliverables.md` (D4 is done).
 
@@ -1249,6 +1249,8 @@ Run on the user's own machines; does not count toward the totals.
 ### Game saves end-to-end acceptance (NFILESYNC-17)
 
 2 new System cases (`system-test/run.sh`: 36 passed, 0 failed with them; `mvn test` unchanged at 1319 runs, 0 failures, 47 skipped; not counted in the totals, like D2-301 and following): `D5-302` a game save written on the PC while both agents run reaches the second device with no command, then a session on the second device (changed save, new slot) comes back to the PC, and both copies equal the server's by hash; `D5-303` the release jars run alone (the install folders hold only `nodefilesync.jar`) and answer `--help` and an admin command. The system test now runs the release jars, so every system case runs against them. No new unit or integration case: the in-process version of the game-save run is D5-151 to D5-157. The release jars are `nodefilesync-client-cli/target/release/nodefilesync-client.jar` and `nodefilesync-server-cli/target/release/nodefilesync-server.jar` (`mvn -DskipTests package`).
+
+No new case. Five agent lesson tests are no longer `@Disabled` (no case ids; the plan count is unchanged): the retry wait capped at 5 minutes and the `changing` status while a change waits for the send delay already held; the own-writes list now forgets a path as soon as it no longer looks as the sync left it, an excluded file that cannot be read is no longer listed as not ready, and a listener that throws makes the watcher report a full rescan instead of ending. 3 lesson tests stay `@Disabled`.
 
 | Id | Case | Type | Class |
 |---|---|---|---|

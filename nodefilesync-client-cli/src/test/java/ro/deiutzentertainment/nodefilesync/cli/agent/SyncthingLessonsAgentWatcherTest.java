@@ -3,7 +3,6 @@ package ro.deiutzentertainment.nodefilesync.cli.agent;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderWatcher;
 
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -253,8 +252,6 @@ class SyncthingLessonsAgentWatcherTest {
     }
 
     @Test
-    @Disabled("Bug: when the change listener throws, the watcher thread ends without a word and broken() stays false, "
-            + "so the folder is never watched again until the agent restarts")
     void aListenerThatThrowsOnceDoesNotEndTheWatching() throws Exception {
         AtomicInteger calls = new AtomicInteger();
         watcher = FolderWatcher.start(root, path -> {
