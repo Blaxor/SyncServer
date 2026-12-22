@@ -8,6 +8,7 @@ import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkIndex;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.manifest.DeletedVersion;
+import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
@@ -70,6 +71,8 @@ public final class ShareWriter {
     private final FileAssembler assembler = new FileAssembler();
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
     private final Set<String> paused = ConcurrentHashMap.newKeySet();
+    /** Shares that are stopped because their folder or marker is gone, so the alert is raised once per stop. */
+    private final Set<String> stopped = ConcurrentHashMap.newKeySet();
     /** For each share, the entries this writer wrote or removed, by path; absent means it removed the path. */
     private final Map<String, Map<String, Optional<TFileMetadata>>> ownWrites = new ConcurrentHashMap<>();
 
@@ -91,7 +94,7 @@ public final class ShareWriter {
 
     /** Whether the share's files already hold a chunk, according to the index. */
     public boolean filesHoldChunk(String folderId, String chunkId) {
-        return chunkIds(index.loadOrRebuild(folderId)).contains(chunkId);
+        return chunkIds(indexOrEmpty(folderId)).contains(chunkId);
     }
 
     /**
@@ -104,7 +107,7 @@ public final class ShareWriter {
             return Optional.empty();
         }
         Path root = Path.of(folder.get().getPath()).toAbsolutePath().normalize();
-        return find(folderId, root, chunkIndexOf(index.loadOrRebuild(folderId)), chunkId);
+        return find(folderId, root, chunkIndexOf(indexOrEmpty(folderId)), chunkId);
     }
 
     /**
@@ -164,10 +167,13 @@ public final class ShareWriter {
     private Result write(String folderId, TServerFolder folder) {
         Path root = Path.of(folder.getPath()).toAbsolutePath().normalize();
         if (!rootIntact(folderId, root)) {
-            alerts.add("Share '" + folder.getName() + "' is stopped: its folder or folder marker is missing at "
-                    + root + ". Nothing was written.");
+            if (stopped.add(folderId)) {
+                alerts.add("Share '" + folder.getName() + "' is stopped: its folder or folder marker is missing"
+                        + " or does not belong to this share at " + root + ". Nothing was written.");
+            }
             return new Result(false, false, List.of());
         }
+        stopped.remove(folderId);
         TMetadata manifest = state.manifest(folderId);
         TMetadata current = index.loadOrRebuild(folderId);
         ChunkIndex serverChunks = chunkIndexOf(current);
@@ -241,6 +247,15 @@ public final class ShareWriter {
             store.prune(folderId, Set.of(), ORPHAN_CHUNK_AGE);
         }
         return new Result(complete, false, List.copyOf(missing));
+    }
+
+    /** The index, or an empty one when the share's folder is gone and there is no cache to read. */
+    private TMetadata indexOrEmpty(String folderId) {
+        try {
+            return index.loadOrRebuild(folderId);
+        } catch (UnreadableRootException e) {
+            return TMetadata.getDefaultInstance();
+        }
     }
 
     /** Whether the share's folder exists and its marker file holds the share's id. */
