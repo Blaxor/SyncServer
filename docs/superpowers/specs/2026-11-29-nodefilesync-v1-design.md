@@ -137,7 +137,7 @@ Applies to every path component, files and folders, in every share, including Li
 - Only the offending entry is not synced (a refused folder includes its content). `status` shows the reason and a rename hint; everything else syncs.
 - **Nothing is deleted because of a refused name.** If a synced path is renamed to a refused name, no delete is sent: other devices keep the old file until the name is fixed, then the rename syncs normally.
 - Case clash, compared per component with Unicode simple case folding: the name already synced wins. If both are new in one scan, the first in byte order of the full path wins.
-- Names are stored in Unicode NFC (composed) form; two siblings whose names differ only in case or Unicode form are a clash and are handled by the rule above. A folder excluded by the exclude list is listed but its contents are not read.
+- Names are stored in Unicode NFC (composed) form; two siblings whose names differ only in case or Unicode form are a clash and are handled by the rule above. A folder excluded by the exclude list is listed but its contents are not read. A name longer than 255 bytes in UTF-8 is refused like any other name that breaks the Windows rules; case clashes compare names letter by letter (the sharp s stays one letter).
 - Refused entries are checked again on every scan. A received entry that breaks the rule is skipped, neither written nor deleted, and listed in `status`.
 
 ### Server folder locations
@@ -202,7 +202,7 @@ Other devices enroll again, are granted access again and join into empty folders
 - **Send delay:** a changed file is sent after 5 seconds without further writes, configurable per folder.
 - **Excludes:** one list per folder per client, `.gitignore` style, applying to send and receive. An excluded file is never touched by sync. Excludes can be given when adding or joining (`--exclude`, `--exclude-file`), so they apply before the first transfer.
   - The last matching pattern wins; `!` re-includes; a file cannot be re-included if a parent folder is excluded (use `dir/*` then `!dir/keep`). A trailing `/` matches folders only. Symlinks are matched as links.
-  - `\` typed in a pattern is stored as `/`; a gitignore escape such as `\#` or `\!` is kept.
+  - `\` typed in a pattern is stored as `/`; a gitignore escape such as `\#`, `\!`, `\[` or `\]` is kept. Patterns and paths are compared in NFC form, so a pattern typed in either Unicode form matches either form of a name.
   - Stored per device, never synced. Case-insensitive on Windows, case-sensitive on Linux; `check <path>` prints the case mode and the winning rule.
   - The server has no excludes in v1.
   - Excluding a synced file changes nothing on other devices. On un-exclude, a missing file is downloaded; a differing local copy is settled by newest wins, with no conflict copy.

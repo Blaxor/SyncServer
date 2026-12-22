@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.folder;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -22,7 +21,6 @@ class SyncthingLessonsNamesExcludeTest {
     }
 
     @Test
-    @Disabled("Bug: exclude matching compares raw characters, so a decomposed name does not match a composed pattern")
     void decomposedNameMatchesComposedPattern() {
         ExcludeMatcher m = matcher(CaseSensitivity.CASE_SENSITIVE, "bäd");
         assertTrue(m.isExcluded("bäd", false, false));

@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.name;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Set;
 
@@ -16,6 +17,8 @@ import java.util.Set;
  */
 public final class WindowsNameValidator {
 
+    private static final int MAX_NAME_BYTES = 255;
+
     private WindowsNameValidator() {
     }
 
@@ -27,6 +30,17 @@ public final class WindowsNameValidator {
             "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"
     );
 
+    /** True if the name is over the byte limit in UTF-8; only counts bytes when the length leaves it unclear. */
+    private static boolean isLongerThanLimit(String component) {
+        if (component.length() > MAX_NAME_BYTES) {
+            return true;
+        }
+        if (component.length() * 3 <= MAX_NAME_BYTES) {
+            return false;
+        }
+        return component.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES;
+    }
+
     /**
      * @return null if {@code component} is a valid path component; otherwise a short reason
      *         why it is refused (suitable for a {@code status} rename hint).
@@ -37,6 +51,9 @@ public final class WindowsNameValidator {
         }
         if (component.equals(".") || component.equals("..")) {
             return "'" + component + "' is not a valid name";
+        }
+        if (isLongerThanLimit(component)) {
+            return "longer than " + MAX_NAME_BYTES + " bytes in UTF-8";
         }
         for (int i = 0; i < component.length(); i++) {
             char c = component.charAt(i);
@@ -68,11 +85,12 @@ public final class WindowsNameValidator {
 
     /** Unicode simple case folding of a path component, used to detect case-only clashes
      * between sibling names (design doc: "case-only clashes ... Unicode simple case
-     * folding"). Java's {@link String#toUpperCase(Locale)} with {@link Locale#ROOT} is a
-     * simple (1:1, locale-independent) case mapping, which is what simple case folding
-     * requires -- not full/special folding (e.g. German sharp s) or a locale-sensitive one. */
+     * folding"). Each code point gets its simple (1:1, locale-independent) upper-case
+     * mapping, so the sharp s stays a single character instead of becoming SS. */
     public static String caseFold(String component) {
-        return component.toUpperCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder(component.length());
+        component.codePoints().forEach(cp -> out.appendCodePoint(Character.toUpperCase(cp)));
+        return out.toString();
     }
 
     /**

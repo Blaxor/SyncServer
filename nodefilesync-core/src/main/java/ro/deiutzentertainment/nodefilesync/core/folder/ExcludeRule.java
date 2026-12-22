@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.folder;
 
+import java.text.Normalizer;
 import java.util.regex.Pattern;
 
 /**
@@ -22,7 +23,7 @@ final class ExcludeRule {
     }
 
     static ExcludeRule compile(String storedPattern, CaseSensitivity caseSensitivity) {
-        String pattern = storedPattern;
+        String pattern = Normalizer.normalize(storedPattern, Normalizer.Form.NFC);
         boolean negate = false;
         if (pattern.startsWith("!")) {
             negate = true;
