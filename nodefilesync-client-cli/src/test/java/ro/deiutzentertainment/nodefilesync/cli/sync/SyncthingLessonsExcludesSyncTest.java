@@ -3,7 +3,6 @@ package ro.deiutzentertainment.nodefilesync.cli.sync;
 import io.grpc.ManagedChannel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
@@ -185,7 +184,6 @@ class SyncthingLessonsExcludesSyncTest {
         assertEquals("r2", Files.readString(onServer("sub/real.txt")));
     }
 
-    @Disabled("Bug: excluded folders are still walked, so an unreadable excluded folder is reported as a local problem")
     @Test
     void unreadableExcludedFolderCausesNoReportedProblem() throws Exception {
         write("secret/inner/data.bin", "d");

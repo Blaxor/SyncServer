@@ -1,9 +1,9 @@
 package ro.deiutzentertainment.nodefilesync.core.manifest;
 
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
@@ -144,7 +144,6 @@ class SyncthingLessonsManifestScanTest {
     }
 
     @Test
-    @Disabled("Bug: ManifestBuilder walks folders recursively and overflows the stack on a 1200-level deep tree")
     void deepFolderTreeScansWithoutStackOverflow() throws IOException {
         StringBuilder rel = new StringBuilder();
         for (int i = 0; i < 1200; i++) {
@@ -216,28 +215,64 @@ class SyncthingLessonsManifestScanTest {
     }
 
     @Test
-    @Disabled("Bug: a file deleted during the scan is reported as a refused entry instead of being skipped")
     void filesDeletedWhileScanningAreNotReportedAsRefused() throws Exception {
-        int count = 4000;
-        for (int i = 0; i < count; i++) {
-            Files.writeString(root.resolve("f" + String.format("%05d", i)), "v");
-        }
-        Thread deleter = new Thread(() -> {
-            for (int i = count - 1; i >= 0; i--) {
-                try {
-                    Files.deleteIfExists(root.resolve("f" + String.format("%05d", i)));
-                } catch (IOException ignored) {
-                    // deletion race is the point of the test
-                }
-            }
+        Files.createDirectory(root.resolve("a-folder"));
+        Files.writeString(root.resolve("b-file"), "v");
+        Files.createSymbolicLink(root.resolve("c-link"), Path.of("a-folder"));
+        // Entries are visited in name order, so these are removed after the folder entry and before their own turn.
+        ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), Set.of(), folder -> {
+            deleteQuietly(root.resolve("b-file"));
+            deleteQuietly(root.resolve("c-link"));
+            return false;
         });
-        ManifestBuilder builder = new ManifestBuilder(root);
-        deleter.start();
         TMetadata manifest = assertDoesNotThrow(builder::build);
-        deleter.join();
 
-        List<RefusedEntry> refused = builder.refusedEntries();
-        assertTrue(refused.isEmpty(), "vanished files were reported as refused: " + refused.size()
-                + " (" + manifest.getFilesCount() + " indexed)");
+        assertTrue(builder.refusedEntries().isEmpty(), "vanished entries were reported as refused");
+        assertEquals(Set.of("a-folder"), paths(manifest));
+    }
+
+    @Test
+    void folderDeletedBeforeItIsListedIsNotReportedAsRefused() throws Exception {
+        Files.createDirectory(root.resolve("a-folder"));
+        Files.createDirectory(root.resolve("b-folder"));
+        Files.writeString(root.resolve("b-folder/inner.txt"), "v");
+        ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), Set.of(), folder -> {
+            if (folder.equals("a-folder")) {
+                deleteQuietly(root.resolve("b-folder/inner.txt"));
+                deleteQuietly(root.resolve("b-folder"));
+            }
+            return false;
+        });
+        TMetadata manifest = assertDoesNotThrow(builder::build);
+
+        assertTrue(builder.refusedEntries().isEmpty(), "vanished folder was reported as refused");
+        assertTrue(paths(manifest).contains("a-folder"));
+        assertTrue(!paths(manifest).contains("b-folder/inner.txt"));
+    }
+
+    @Test
+    void nameWrittenInTwoUnicodeFormsKeepsTheFirstInByteOrderEveryScan() throws Exception {
+        String composed = "caf\u00e9.txt";
+        String decomposed = "cafe\u0301.txt";
+        Files.writeString(root.resolve(composed), "composed form");
+        Files.writeString(root.resolve(decomposed), "decomposed");
+
+        for (int scan = 0; scan < 3; scan++) {
+            ManifestBuilder builder = new ManifestBuilder(root);
+            TMetadata manifest = builder.build();
+
+            assertEquals(1, manifest.getFilesCount());
+            // The decomposed name starts with the byte 0x65 and the composed one with 0xC3, so it wins.
+            assertEquals("decomposed".length(), manifest.getFiles(0).getSize());
+            assertEquals(1, builder.refusedEntries().size());
+        }
+    }
+
+    private static void deleteQuietly(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // the entry may already be gone
+        }
     }
 }

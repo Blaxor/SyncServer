@@ -12,18 +12,28 @@ import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.text.Normalizer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Walks a folder root and builds a {@code TMetadata} manifest: FastCDC chunks every regular
@@ -42,6 +52,7 @@ public final class ManifestBuilder {
     private final List<RefusedEntry> refused = new ArrayList<>();
     private final List<String> retriedAndGaveUp = new ArrayList<>();
     private final List<String> skippedLinks = new ArrayList<>();
+    private final Predicate<String> skipContentsOf;
     private static final int CHANGING_FILE_MAX_ATTEMPTS = 3;
 
     public ManifestBuilder(Path root) {
@@ -55,10 +66,20 @@ public final class ManifestBuilder {
      *                                    already synced (design doc §2)
      */
     public ManifestBuilder(Path root, ChunkerVersion chunkerVersion, Set<String> alreadySyncedRelativePaths) {
+        this(root, chunkerVersion, alreadySyncedRelativePaths, path -> false);
+    }
+
+    /**
+     * @param skipContentsOf decides, from a folder's relative path, whether its contents are
+     *                       left unread (the folder entry itself is still listed)
+     */
+    public ManifestBuilder(Path root, ChunkerVersion chunkerVersion, Set<String> alreadySyncedRelativePaths,
+                           Predicate<String> skipContentsOf) {
         this.root = root;
         this.chunkerVersion = chunkerVersion;
         this.chunker = new FastCdcChunker(chunkerVersion);
         this.alreadySyncedRelativePaths = alreadySyncedRelativePaths;
+        this.skipContentsOf = skipContentsOf;
     }
 
     /** Entries left out of the last {@link #build()} call, and why. Only the offending
@@ -91,7 +112,7 @@ public final class ManifestBuilder {
         }
         List<TFileMetadata> entries = new ArrayList<>();
         try {
-            walk(root, "", entries);
+            walkAll(entries);
         } catch (IOException e) {
             throw new UnreadableRootException(root, e);
         }
@@ -111,7 +132,22 @@ public final class ManifestBuilder {
                 .build();
     }
 
-    private void walk(Path dir, String relativeDir, List<TFileMetadata> out) throws IOException {
+    /** A folder still to be listed: where it is on disk and its normalized path from the root. */
+    private record PendingDir(Path dir, String relativeDir) {
+    }
+
+    /** Lists folders one after the other from an explicit work list, so tree depth is not limited by the call stack. */
+    private void walkAll(List<TFileMetadata> out) throws IOException {
+        Deque<PendingDir> pending = new ArrayDeque<>();
+        pending.push(new PendingDir(root, ""));
+        while (!pending.isEmpty()) {
+            PendingDir next = pending.pop();
+            walk(next.dir(), next.relativeDir(), out, pending);
+        }
+    }
+
+    private void walk(Path dir, String relativeDir, List<TFileMetadata> out,
+                      Deque<PendingDir> pending) throws IOException {
         List<Path> children = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             for (Path p : stream) {
@@ -121,57 +157,75 @@ public final class ManifestBuilder {
             if (relativeDir.isEmpty()) {
                 throw new UnreadableRootException(root, e);
             }
+            if (e instanceof NoSuchFileException) {
+                return; // the folder vanished after it was listed
+            }
             refused.add(new RefusedEntry(relativeDir, "folder could not be listed: " + e.getMessage()));
             return;
         }
 
-        // Case-clash detection among siblings of this directory.
-        resolveCaseClashes(children, relativeDir);
+        // Fixed order: when two names are the same after Unicode normalisation, the first in byte order wins.
+        children.sort(Comparator.comparing(ManifestBuilder::rawNameBytes, Arrays::compareUnsigned));
+        Set<Path> caseClashLosers = resolveCaseClashes(children, relativeDir);
 
         for (Path child : children) {
-            String name = child.getFileName().toString();
+            String name = normalizedName(child);
             String refusalReason = WindowsNameValidator.validate(name);
             if (refusalReason != null) {
                 refused.add(new RefusedEntry(join(relativeDir, name), refusalReason));
                 continue;
             }
             if (caseClashLosers.contains(child)) {
-                refused.add(new RefusedEntry(join(relativeDir, name), "case-only clash with a sibling name"));
+                refused.add(new RefusedEntry(join(relativeDir, name), CLASH_REASON));
                 continue;
             }
 
             try {
-                processEntry(child, relativeDir, name, out);
+                processEntry(child, relativeDir, name, out, pending);
+            } catch (NoSuchFileException e) {
+                // The entry disappeared while it was being scanned: it is simply not there.
             } catch (IOException e) {
-                refused.add(new RefusedEntry(join(relativeDir, name), "could not be read: " + e.getMessage()));
+                if (Files.exists(child, LinkOption.NOFOLLOW_LINKS)) {
+                    refused.add(new RefusedEntry(join(relativeDir, name), "could not be read: " + e.getMessage()));
+                }
             }
         }
     }
 
-    private final Set<Path> caseClashLosers = new java.util.HashSet<>();
+    private static final String CLASH_REASON =
+            "clash with a sibling name that differs only in case or Unicode form";
 
-    private void resolveCaseClashes(List<Path> children, String relativeDir) {
-        caseClashLosers.clear();
-        java.util.Map<String, List<Path>> byFold = new java.util.LinkedHashMap<>();
+    private static byte[] rawNameBytes(Path child) {
+        return child.getFileName().toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String normalizedName(Path child) {
+        return Normalizer.normalize(child.getFileName().toString(), Normalizer.Form.NFC);
+    }
+
+    private Set<Path> resolveCaseClashes(List<Path> children, String relativeDir) {
+        Set<Path> caseClashLosers = new HashSet<>();
+        Map<String, List<Path>> byFold = new LinkedHashMap<>();
         for (Path child : children) {
-            String name = child.getFileName().toString();
-            byFold.computeIfAbsent(WindowsNameValidator.caseFold(name), k -> new ArrayList<>()).add(child);
+            byFold.computeIfAbsent(WindowsNameValidator.caseFold(normalizedName(child)), k -> new ArrayList<>())
+                    .add(child);
         }
         for (List<Path> group : byFold.values()) {
             if (group.size() < 2) {
                 continue;
             }
             Path winner = group.get(0);
-            String winnerRel = join(relativeDir, winner.getFileName().toString());
+            String winnerRel = join(relativeDir, normalizedName(winner));
             boolean winnerSynced = alreadySyncedRelativePaths.contains(winnerRel);
             for (int i = 1; i < group.size(); i++) {
                 Path candidate = group.get(i);
-                String candidateRel = join(relativeDir, candidate.getFileName().toString());
+                String candidateRel = join(relativeDir, normalizedName(candidate));
                 boolean candidateSynced = alreadySyncedRelativePaths.contains(candidateRel);
                 String winnerName = WindowsNameValidator.pickCaseClashWinner(
-                        winner.getFileName().toString(), winnerSynced,
-                        candidate.getFileName().toString(), candidateSynced);
-                if (winnerName.equals(candidate.getFileName().toString())) {
+                        normalizedName(winner), winnerSynced,
+                        normalizedName(candidate), candidateSynced);
+                if (!normalizedName(candidate).equals(normalizedName(winner))
+                        && winnerName.equals(normalizedName(candidate))) {
                     caseClashLosers.add(winner);
                     winner = candidate;
                     winnerSynced = candidateSynced;
@@ -180,9 +234,11 @@ public final class ManifestBuilder {
                 }
             }
         }
+        return caseClashLosers;
     }
 
-    private void processEntry(Path child, String relativeDir, String name, List<TFileMetadata> out) throws IOException {
+    private void processEntry(Path child, String relativeDir, String name, List<TFileMetadata> out,
+                              Deque<PendingDir> pending) throws IOException {
         String relativePath = join(relativeDir, name);
 
         if (Files.isSymbolicLink(child)) {
@@ -198,7 +254,9 @@ public final class ManifestBuilder {
                     .setEntryType(EEntryType.E_ENTRY_TYPE_DIRECTORY)
                     .setCheckSum(ByteString.EMPTY);
             out.add(dirEntry.build());
-            walk(child, relativePath, out);
+            if (!skipContentsOf.test(relativePath)) {
+                pending.push(new PendingDir(child, relativePath));
+            }
             return;
         }
 
@@ -210,7 +268,9 @@ public final class ManifestBuilder {
             return;
         }
 
-        refused.add(new RefusedEntry(relativePath, "not a regular file, directory or symlink"));
+        if (Files.exists(child, LinkOption.NOFOLLOW_LINKS)) {
+            refused.add(new RefusedEntry(relativePath, "not a regular file, directory or symlink"));
+        }
     }
 
     private void handleSymlink(Path link, String relativeDir, String name, String relativePath, List<TFileMetadata> out) throws IOException {
@@ -218,7 +278,9 @@ public final class ManifestBuilder {
         try {
             target = link.toRealPath();
         } catch (IOException e) {
-            refused.add(new RefusedEntry(relativePath, "broken symlink: " + e.getMessage()));
+            if (Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
+                refused.add(new RefusedEntry(relativePath, "broken symlink: " + e.getMessage()));
+            }
             return;
         }
         Path realRoot = root.toRealPath();

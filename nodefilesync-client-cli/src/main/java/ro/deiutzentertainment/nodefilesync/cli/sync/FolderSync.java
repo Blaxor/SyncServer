@@ -66,6 +66,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
+import java.nio.file.DirectoryStream;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -74,6 +75,7 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -389,14 +391,15 @@ public final class FolderSync {
 
         retryWaiting(folder, temp, server.getVersion(), offset, waiting, tally);
 
-        ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), lastSent.keySet());
+        ExcludeMatcher excludes = ExcludeMatcher.compile(folder.excludes(), CaseSensitivity.forCurrentOs());
+        ManifestBuilder builder = new ManifestBuilder(root, ChunkerVersion.current(), lastSent.keySet(),
+                dir -> excludes.isExcluded(dir, true, false));
         TMetadata scanned;
         try {
             scanned = builder.build();
         } catch (UnreadableRootException e) {
             throw new SyncException(e.getMessage());
         }
-        ExcludeMatcher excludes = ExcludeMatcher.compile(folder.excludes(), CaseSensitivity.forCurrentOs());
         Map<String, TFileMetadata> local = new LinkedHashMap<>();
         Map<String, TFileMetadata> onDisk = new HashMap<>();
         Set<String> excludedParents = new HashSet<>();
@@ -1249,7 +1252,7 @@ public final class FolderSync {
             if (f.getEntryType() != EEntryType.E_ENTRY_TYPE_FILE) {
                 continue;
             }
-            Path file = root.resolve(relativePath(f));
+            Path file = onDisk(root, relativePath(f));
             long offset = 0;
             for (TFileChunkMetadata c : f.getChunksList()) {
                 sources.putIfAbsent(c.getId(), new ChunkSource(file, offset, (int) c.getLength()));
@@ -1257,6 +1260,33 @@ public final class FolderSync {
             }
         }
         return sources;
+    }
+
+    /** The file for a relative path whose names are in composed Unicode form, found under whichever form the disk uses. */
+    private static Path onDisk(Path root, String relative) {
+        Path exact = root.resolve(relative);
+        if (Files.exists(exact, LinkOption.NOFOLLOW_LINKS)) {
+            return exact;
+        }
+        Path current = root;
+        for (String part : relative.split("/")) {
+            Path next = current.resolve(part);
+            if (!Files.exists(next, LinkOption.NOFOLLOW_LINKS)) {
+                try (DirectoryStream<Path> names = Files.newDirectoryStream(current)) {
+                    for (Path candidate : names) {
+                        String name = candidate.getFileName().toString();
+                        if (Normalizer.normalize(name, Normalizer.Form.NFC).equals(part)) {
+                            next = candidate;
+                            break;
+                        }
+                    }
+                } catch (IOException e) {
+                    return exact;
+                }
+            }
+            current = next;
+        }
+        return current;
     }
 
     private static byte[] read(ChunkSource s) throws IOException {

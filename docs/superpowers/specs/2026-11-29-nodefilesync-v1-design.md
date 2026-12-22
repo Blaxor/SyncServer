@@ -137,6 +137,7 @@ Applies to every path component, files and folders, in every share, including Li
 - Only the offending entry is not synced (a refused folder includes its content). `status` shows the reason and a rename hint; everything else syncs.
 - **Nothing is deleted because of a refused name.** If a synced path is renamed to a refused name, no delete is sent: other devices keep the old file until the name is fixed, then the rename syncs normally.
 - Case clash, compared per component with Unicode simple case folding: the name already synced wins. If both are new in one scan, the first in byte order of the full path wins.
+- Names are stored in Unicode NFC (composed) form; two siblings whose names differ only in case or Unicode form are a clash and are handled by the rule above. A folder excluded by the exclude list is listed but its contents are not read.
 - Refused entries are checked again on every scan. A received entry that breaks the rule is skipped, neither written nor deleted, and listed in `status`.
 
 ### Server folder locations
