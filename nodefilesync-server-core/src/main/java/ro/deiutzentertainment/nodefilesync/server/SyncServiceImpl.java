@@ -177,10 +177,8 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
             return;
         }
         if (request.getVersionOnly()) {
-            TMetadata current = state.manifest(request.getFolderId());
-            response.onNext(TGetManifestResponse.newBuilder()
-                    .setManifest(TMetadata.newBuilder().setId(current.getId()).setVersion(current.getVersion()))
-                    .build());
+            response.onNext(TGetManifestResponse.newBuilder().setManifest(TMetadata.newBuilder()
+                    .setId(request.getFolderId()).setVersion(state.manifestVersion(request.getFolderId()))).build());
             response.onCompleted();
             return;
         }

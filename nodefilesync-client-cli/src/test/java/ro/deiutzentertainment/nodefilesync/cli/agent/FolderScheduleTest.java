@@ -278,4 +278,23 @@ class FolderScheduleTest {
 
         assertEquals(at(15), s.nextWake());
     }
+
+    @Test
+    void aWaitedOutChangeIsTheOnlyReasonForASyncWhenNothingElseIsDue() {
+        FolderSchedule s = settled();
+        s.changed(at(10));
+
+        assertFalse(s.onlyChangeDue(at(14)));
+        assertTrue(s.onlyChangeDue(at(15)));
+    }
+
+    @Test
+    void aChangeIsNotTheOnlyReasonWhenARescanOrARequestedSyncIsDue() {
+        FolderSchedule s = settled();
+        s.changed(at(10));
+        assertFalse(s.onlyChangeDue(T0.plus(Duration.ofHours(1))));
+
+        s.syncNow();
+        assertFalse(s.onlyChangeDue(at(15)));
+    }
 }
