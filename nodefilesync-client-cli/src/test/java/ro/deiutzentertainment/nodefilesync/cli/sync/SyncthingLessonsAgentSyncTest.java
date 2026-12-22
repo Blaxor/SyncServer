@@ -514,8 +514,9 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
 
         Files.writeString(pc.file("b.sav"), "a much longer text through the second name");
 
-        await(() -> "a much longer text through the second name".equals(readOrNull(laptop.file("a.sav"))),
-                "the other name changed too");
+        await(() -> "a much longer text through the second name".equals(readOrNull(laptop.file("a.sav")))
+                && "a much longer text through the second name".equals(readOrNull(laptop.file("b.sav"))),
+                "both names changed on the laptop");
         assertEquals("a much longer text through the second name", laptop.read("b.sav"));
     }
 
@@ -627,7 +628,7 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
         await(() -> Files.exists(onServer("big.sav")), "big.sav after the resets");
         assertEquals(content, Files.readString(onServer("big.sav")));
         assertTrue(faults.uploadFailures.get() >= 1);
-        assertEquals("idle", status(agent).state());
+        await(() -> "idle".equals(status(agent).state()), "idle after the retried upload");
     }
 
     @Test

@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.folder;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -54,7 +55,10 @@ public final class ExcludeMatcher {
      * excluded it).
      */
     public Decision decide(String relativePath, boolean isDirectory, boolean isSymlink) {
-        String[] parts = java.text.Normalizer.normalize(relativePath, java.text.Normalizer.Form.NFC).split("/");
+        String nfcPath = Normalizer.isNormalized(relativePath, Normalizer.Form.NFC)
+                ? relativePath
+                : Normalizer.normalize(relativePath, Normalizer.Form.NFC);
+        String[] parts = nfcPath.split("/");
         StringBuilder cur = new StringBuilder();
         for (int i = 0; i < parts.length; i++) {
             if (i > 0) {

@@ -1,6 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
+import ro.deiutzentertainment.nodefilesync.core.watch.FolderSupervisor;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 import ro.deiutzentertainment.nodefilesync.server.ServerDevice;
@@ -23,18 +24,13 @@ import java.util.Set;
  */
 final class ShareWatchers implements AutoCloseable {
 
-    private static final Duration STOP_WAIT = Duration.ofSeconds(10);
-
     private final ServerState state;
     private final ServerDevice device;
     private final AgentSettings settings;
     private final Duration sendDelay;
     private final PrintStream out;
     private final PrintStream err;
-    private final Object wake = new Object();
-    private final Map<String, ShareWorker> workers = new HashMap<>();
-    private final Thread thread = new Thread(this::supervise, "share-watchers");
-    private volatile boolean closing;
+    private final FolderSupervisor<ShareWorker> workers;
 
     ShareWatchers(ServerState state, ServerDevice device, AgentSettings settings, Duration sendDelay,
                   PrintStream out, PrintStream err) {
@@ -44,26 +40,22 @@ final class ShareWatchers implements AutoCloseable {
         this.settings = settings;
         this.out = out;
         this.err = err;
-        this.thread.setDaemon(true);
+        this.workers = new FolderSupervisor<>("share-watchers", settings.poll(), w -> reconcile());
     }
 
     void start() {
-        thread.start();
+        workers.start();
     }
 
     /** Reads the share list and the paused shares again now instead of at the next poll. */
     void refresh() {
-        synchronized (wake) {
-            wake.notifyAll();
-        }
+        workers.refresh();
     }
 
     /** What the server knows about each share's folder: a paused share shows as {@code paused}. */
     List<FolderStatus> status() {
         Map<String, FolderStatus> running = new HashMap<>();
-        synchronized (workers) {
-            workers.forEach((id, w) -> running.put(id, w.status()));
-        }
+        workers.running().forEach(w -> running.put(w.folderId(), w.status()));
         List<FolderStatus> all = new ArrayList<>();
         for (TServerFolder share : state.folders()) {
             FolderStatus s = running.get(share.getFolderId());
@@ -76,75 +68,27 @@ final class ShareWatchers implements AutoCloseable {
 
     @Override
     public void close() {
-        closing = true;
-        refresh();
-        try {
-            thread.join(STOP_WAIT.toMillis());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        List<ShareWorker> running;
-        synchronized (workers) {
-            running = new ArrayList<>(workers.values());
-            workers.clear();
-        }
-        running.forEach(ShareWorker::stop);
-        for (ShareWorker w : running) {
-            try {
-                w.join(STOP_WAIT);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        workers.close();
     }
 
-    private void supervise() {
-        while (!closing) {
-            try {
-                reconcile();
-            } catch (RuntimeException e) {
-                err.println("could not read the share list: " + e.getMessage());
-            }
-            synchronized (wake) {
-                if (closing) {
-                    break;
-                }
-                try {
-                    wake.wait(settings.poll().toMillis());
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
-        }
-    }
-
+    /** Starts workers for shares that became watched and stops those that are paused or ended. */
     private void reconcile() {
         Set<String> wanted = new HashSet<>();
-        for (TServerFolder share : state.folders()) {
-            if (state.watchPaused(share.getFolderId())) {
-                continue;
-            }
-            wanted.add(share.getFolderId());
-            synchronized (workers) {
-                if (!workers.containsKey(share.getFolderId()) && !closing) {
-                    ShareWorker worker = new ShareWorker(share, state, device, settings, sendDelay, out, err);
-                    workers.put(share.getFolderId(), worker);
+        try {
+            for (TServerFolder share : state.folders()) {
+                if (state.watchPaused(share.getFolderId())) {
+                    continue;
+                }
+                wanted.add(share.getFolderId());
+                if (workers.get(share.getFolderId()) == null && workers.add(share.getFolderId(),
+                        new ShareWorker(share, state, device, settings, sendDelay, out, err))) {
                     out.println(share.getName() + ": watching " + share.getPath());
-                    worker.start();
                 }
             }
+        } catch (RuntimeException e) {
+            err.println("could not read the share list: " + e.getMessage());
+            return;
         }
-        List<ShareWorker> dropped = new ArrayList<>();
-        synchronized (workers) {
-            workers.entrySet().removeIf(e -> {
-                if (wanted.contains(e.getKey())) {
-                    return false;
-                }
-                dropped.add(e.getValue());
-                return true;
-            });
-        }
-        dropped.forEach(ShareWorker::stop);
+        workers.retainOnly(wanted);
     }
 }
