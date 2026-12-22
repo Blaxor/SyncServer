@@ -1,6 +1,5 @@
 package ro.deiutzentertainment.nodefilesync.core.datastorage;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -8,7 +7,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -138,10 +139,43 @@ class SyncthingLessonsAtomicWriteTest {
     void leftoverTempFileFromEarlierRunIsRemovedByTheNextWrite() throws IOException {
         Path leftover = tmp.resolve("state.pb-123456.tmp");
         Files.writeString(leftover, "half written");
+        Files.setLastModifiedTime(leftover, FileTime.from(Instant.now().minusSeconds(300)));
 
         AtomicFiles.writeAtomic(tmp.resolve("state.pb"), bytes("fresh"));
 
         assertFalse(Files.exists(leftover));
+    }
+
+    @Test
+    void youngTempFileOfAnotherWriterIsNotRemoved() throws IOException {
+        Path other = tmp.resolve("state.pb-123456.tmp");
+        Files.writeString(other, "being written");
+
+        AtomicFiles.writeAtomic(tmp.resolve("state.pb"), bytes("fresh"));
+
+        assertEquals("being written", Files.readString(other));
+    }
+
+    @Test
+    void concurrentWritesOfOneTargetAllSucceed() throws Exception {
+        Path target = tmp.resolve("state.pb");
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<?>> results = new ArrayList<>();
+            for (int i = 0; i < 40; i++) {
+                int n = i;
+                results.add(pool.submit(() -> {
+                    AtomicFiles.writeAtomic(target, bytes("v" + n));
+                    return null;
+                }));
+            }
+            for (Future<?> f : results) {
+                f.get();
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(List.of("state.pb"), names(tmp));
     }
 
     @Test
