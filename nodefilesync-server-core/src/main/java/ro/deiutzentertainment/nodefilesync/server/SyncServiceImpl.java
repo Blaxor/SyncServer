@@ -6,6 +6,7 @@ import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
+import ro.deiutzentertainment.nodefilesync.core.ShareStopped;
 import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
@@ -209,6 +210,10 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     @Override
     public void downloadChunk(TDownloadChunkRequest request, StreamObserver<TDownloadChunkResponse> response) {
         if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        if (writer.isStopped(request.getFolderId())) {
+            response.onError(Status.FAILED_PRECONDITION.withDescription(ShareStopped.DESCRIPTION).asRuntimeException());
             return;
         }
         Optional<byte[]> raw = writer.readChunk(request.getFolderId(), request.getChunkId());
