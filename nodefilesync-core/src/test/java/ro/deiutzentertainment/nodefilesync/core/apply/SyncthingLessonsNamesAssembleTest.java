@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -110,8 +111,17 @@ class SyncthingLessonsNamesAssembleTest {
             FileStillOpenException e = assertThrows(FileStillOpenException.class,
                     () -> assembler.apply(root, tmp.resolve("t"), "locked/a.txt", List.of(chunk("x")), PreviousFileState.none()));
             assertTrue(e.getMessage().contains("after 1 attempts"), e.getMessage());
+            assertTrue(e.getMessage().contains("permission denied"), e.getMessage());
+            assertFalse(e.getMessage().contains("held open"), e.getMessage());
         } finally {
             locked.toFile().setWritable(true);
         }
+    }
+
+    @Test
+    void aSharingViolationStillSaysTheFileIsHeldOpen() {
+        FileStillOpenException e = new FileStillOpenException("a.txt", 5,
+                new java.nio.file.FileSystemException("a.txt", null, "being used by another process"));
+        assertTrue(e.getMessage().contains("still held open"), e.getMessage());
     }
 }

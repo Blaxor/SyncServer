@@ -1212,6 +1212,15 @@ System case:
 | D5-192 | `admin status` shows each share and its watcher, running or not | Integration | ShareWatchersTest |
 | D5-304 | A file made, edited and deleted in the share folder on the server reaches the devices with no command typed | System | run.sh |
 
+### Clearer messages for permission errors and stopped shares (NFILESYNC-69)
+
+2 automated cases `D5-199` and `D5-200` (Unit, Integration). A refused file write that is a plain access-denied error now says "permission denied"; only a sharing violation keeps "still held open" (the waiting and retry logic did not change; the existing permission case also checks the new wording). A device that asks for a chunk of a share the server stopped (folder or marker missing) is told "the server stopped this share, ask the server owner" instead of "the server copy is incomplete". D5 in all: 200 cases; the plan holds 891. `mvn test`: 1394 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-199 | A sharing violation on a file write still says the file is held open | Unit | SyncthingLessonsNamesAssembleTest |
+| D5-200 | Download from a stopped share tells the device to ask the server owner | Integration | SyncServiceFilesTest |
+
 ### Review fixes: the server ignores its own writes and checks versions cheaply
 
 6 automated cases `D5-193` to `D5-198` (Unit). The server no longer looks at a whole share again after its own write for a device's push: the share writer remembers what it wrote or removed and the share worker skips a look whose only cause is changes to those paths. A version check reads the version from memory on both sides instead of parsing the whole manifest. The worker and supervisor code the client and the server shared is now one set of classes in `core.watch` (no case changed). D5 in all: 198 cases; the plan holds 889. `mvn test`: 1375 runs, 0 failures, 40 skipped.

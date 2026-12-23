@@ -258,6 +258,13 @@ public final class ShareWriter {
         }
     }
 
+    /** True when the share exists but its folder or folder marker is missing or does not belong to it. */
+    public boolean isStopped(String folderId) {
+        return state.folder(folderId)
+                .map(f -> !rootIntact(folderId, Path.of(f.getPath()).toAbsolutePath().normalize()))
+                .orElse(false);
+    }
+
     /** Whether the share's folder exists and its marker file holds the share's id. */
     private static boolean rootIntact(String folderId, Path root) {
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {

@@ -410,6 +410,19 @@ class SyncServiceFilesTest {
     }
 
     @Test
+    void downloadFromAStoppedShareTellsTheDeviceToAskTheServerOwner() throws Exception {
+        createFolder("Saves");
+        Files.write(device.resolve("a.dat"), random(50_000, 17));
+        Scan s = pushAll();
+        Files.delete(files.resolve("Saves").resolve(ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile.FILE_NAME));
+
+        String id = s.chunks().keySet().iterator().next();
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> download(id));
+        assertEquals(Status.Code.FAILED_PRECONDITION, e.getStatus().getCode());
+        assertEquals("the server stopped this share, ask the server owner", e.getStatus().getDescription());
+    }
+
+    @Test
     void downloadFromAnUnknownShareIsNotFound() {
         StatusRuntimeException e = assertThrows(StatusRuntimeException.class,
                 () -> download(ChunkStore.sha256Hex(random(10, 16))));

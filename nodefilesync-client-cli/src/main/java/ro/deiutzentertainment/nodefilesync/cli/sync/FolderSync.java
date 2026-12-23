@@ -9,6 +9,7 @@ import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.cli.ClientClock;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
+import ro.deiutzentertainment.nodefilesync.core.ShareStopped;
 import ro.deiutzentertainment.nodefilesync.core.apply.AssembledFileHashMismatchException;
 import ro.deiutzentertainment.nodefilesync.core.apply.ChunkHashMismatchException;
 import ro.deiutzentertainment.nodefilesync.core.apply.FileAssembler;
@@ -309,6 +310,9 @@ public final class FolderSync {
             if (isRetired(e)) {
                 throw new ShareEndedException(folder.name());
             }
+            if (isStopped(e)) {
+                throw new SyncException("'" + folder.name() + "': " + ShareStopped.DESCRIPTION);
+            }
             throw e;
         }
     }
@@ -342,6 +346,11 @@ public final class FolderSync {
     /** Tells the server this device no longer holds the folder; the server stops counting it as a member. */
     public void leave(String folderId) {
         stub().leaveFolder(TLeaveFolderRequest.newBuilder().setHeader(header()).setFolderId(folderId).build());
+    }
+
+    private static boolean isStopped(StatusRuntimeException e) {
+        return e.getStatus().getCode() == Status.Code.FAILED_PRECONDITION
+                && ShareStopped.DESCRIPTION.equals(e.getStatus().getDescription());
     }
 
     private static boolean isRetired(StatusRuntimeException e) {

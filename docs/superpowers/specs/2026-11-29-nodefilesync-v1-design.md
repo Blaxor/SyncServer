@@ -307,7 +307,7 @@ Decisions taken while building this:
 - **Ended share found during `folder remove`:** the files are kept whatever was asked, since the share no longer exists to hold them.
 - **A retired id** is answered with a precondition failure carrying a fixed text; the client reads it as "share ended" and drops marker, index and state, keeping files. Joining a retired id is refused the same way.
 - **Refusal while other devices use the share:** the server has no per-device folder use before the device list (D7); `folder remove` on any device is allowed, so only the server host removing its own share needs the admin command. Not built yet.
-- **Stopping the watcher:** `folder remove` records the removal state and disables the folder in the registry; the running agent sees either within half a second, ends a deletion hold in progress and stops watching, and `folder remove` then waits for the folder lock before its final scan, so the agent and the removal never work on the folder together.
+- **Stopping the watcher:** `folder remove` records the removal state and disables the folder in the registry; the running agent sees either within a second, ends a deletion hold in progress and stops watching, and `folder remove` then waits for the folder lock before its final scan, so the agent and the removal never work on the folder together.
 
 **`admin folder unshare`:** confirm; the server retires the folder id, never reused and never read as empty; each device, offline ones on reconnect, removes marker, index and state, keeping files. Sharing again creates a new share from one copy.
 
