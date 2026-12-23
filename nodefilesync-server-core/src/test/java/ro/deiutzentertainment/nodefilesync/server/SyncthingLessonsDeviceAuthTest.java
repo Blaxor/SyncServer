@@ -1,5 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -74,7 +76,7 @@ class SyncthingLessonsDeviceAuthTest {
 
         for (String token : new String[]{null, "", " ", "unknown", used.token(), expiring.token()}) {
             EnrollmentException e = assertThrows(EnrollmentException.class, () -> registry.enroll(token, "Second"));
-            assertEquals(EnrollmentException.Reason.INVALID_TOKEN, e.reason());
+            assertEquals(ErrorCode.TOKEN_REFUSED, e.code());
         }
         assertEquals(1, registry.devices().size());
     }

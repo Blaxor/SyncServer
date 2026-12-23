@@ -3,6 +3,7 @@ package ro.deiutzentertainment.nodefilesync.cli.agent;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -17,7 +18,7 @@ public final class LogsCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         if (lines < 1) {
-            System.err.println("logs: --lines must be at least 1");
+            System.err.println(ErrorCode.BAD_OPTION.in("logs: --lines must be at least 1"));
             return 1;
         }
         List<String> found = ActivityLog.forState(ClientStateRoot.get()).tail(lines);

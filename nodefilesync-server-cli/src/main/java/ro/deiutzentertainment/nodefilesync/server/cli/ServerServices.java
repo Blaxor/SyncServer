@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
+import ro.deiutzentertainment.nodefilesync.core.error.SettingException;
 import ro.deiutzentertainment.nodefilesync.server.AlertLog;
 import ro.deiutzentertainment.nodefilesync.server.ChunkStore;
 import ro.deiutzentertainment.nodefilesync.server.Coordinator;
@@ -66,7 +67,7 @@ public final class ServerServices implements AutoCloseable {
         } catch (NumberFormatException e) {
             // reported below
         }
-        throw new IllegalArgumentException(CLOCK_WARNING_VARIABLE + " must be a whole number of minutes, not " + value);
+        throw new SettingException(CLOCK_WARNING_VARIABLE + " must be a whole number of minutes, not " + value);
     }
 
     public static ServerServices open(Path stateDir, Path filesDir, Clock clock) {

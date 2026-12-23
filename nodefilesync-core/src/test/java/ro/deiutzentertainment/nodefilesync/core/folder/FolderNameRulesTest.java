@@ -46,7 +46,7 @@ class FolderNameRulesTest {
     @Test
     void windowsRulesApplyToEveryPart() {
         for (String bad : List.of("a/CON", "CON/a", "a/docs./b", "a/what?/b", "a/b:c", "a/trail /b")) {
-            String reason = FolderNameRules.validate(bad, List.of());
+            String reason = FolderNameRules.validate(bad, List.of()).reason();
             assertNotNull(reason, bad);
             assertTrue(reason.startsWith("the share name"), reason);
         }
@@ -68,14 +68,14 @@ class FolderNameRulesTest {
 
     @Test
     void nameInsideAnExistingShareIsRefused() {
-        String reason = FolderNameRules.validate("saves/rimworld/save1", List.of("saves/rimworld"));
+        String reason = FolderNameRules.validate("saves/rimworld/save1", List.of("saves/rimworld")).reason();
         assertNotNull(reason);
         assertTrue(reason.contains("inside"), reason);
     }
 
     @Test
     void nameContainingAnExistingShareIsRefused() {
-        String reason = FolderNameRules.validate("saves", List.of("saves/rimworld"));
+        String reason = FolderNameRules.validate("saves", List.of("saves/rimworld")).reason();
         assertNotNull(reason);
         assertTrue(reason.contains("contains"), reason);
         assertNotNull(FolderNameRules.validate("saves/rimworld", List.of("saves/rimworld/save1")));
@@ -103,14 +103,14 @@ class FolderNameRulesTest {
 
     @Test
     void deepNameDifferingOnlyInCaseIsRefused() {
-        String reason = FolderNameRules.validate("Project/In-Sky", List.of("project/in-sky"));
+        String reason = FolderNameRules.validate("Project/In-Sky", List.of("project/in-sky")).reason();
         assertNotNull(reason);
         assertTrue(reason.contains("already exists"), reason);
     }
 
     @Test
     void deepNameEqualAfterNfcIsRefused() {
-        String reason = FolderNameRules.validate("project/caf\u00e9", List.of("project/cafe\u0301"));
+        String reason = FolderNameRules.validate("project/caf\u00e9", List.of("project/cafe\u0301")).reason();
         assertNotNull(reason);
         assertTrue(reason.contains("already exists"), reason);
     }

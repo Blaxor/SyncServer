@@ -5,10 +5,11 @@ import io.grpc.Channel;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
+import ro.deiutzentertainment.nodefilesync.core.error.CodedError;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.cli.ClientClock;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
-import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
 import ro.deiutzentertainment.nodefilesync.core.ShareStopped;
 import ro.deiutzentertainment.nodefilesync.core.apply.AssembledFileHashMismatchException;
 import ro.deiutzentertainment.nodefilesync.core.apply.ChunkHashMismatchException;
@@ -182,17 +183,26 @@ public final class FolderSync {
     }
 
     /** A sync that could not finish; the message is meant for the person running it. */
-    public static class SyncException extends Exception {
-        public SyncException(String message) {
+    public static class SyncException extends Exception implements CodedError {
+
+        private final ErrorCode code;
+
+        public SyncException(ErrorCode code, String message) {
             super(message);
+            this.code = code;
+        }
+
+        @Override
+        public ErrorCode code() {
+            return code;
         }
     }
 
     /** The server ended the share; this device keeps its files and stops syncing the folder. */
     public static final class ShareEndedException extends SyncException {
         public ShareEndedException(String folderName) {
-            super("the server ended the share '" + folderName + "' for every device; this device stops syncing it"
-                    + " and keeps its files");
+            super(ErrorCode.SHARE_ENDED, "the server ended the share '" + folderName
+                    + "' for every device; this device stops syncing it and keeps its files");
         }
     }
 
@@ -282,15 +292,9 @@ public final class FolderSync {
     }
 
     public Outcome sync(FolderRecord folder, Progress progress) throws SyncException, IOException {
-        if (FolderRemovalState.read(state.root(), folder.id()).isPresent()) {
-            throw new SyncException("'" + folder.name() + "' is being removed from this device; run"
-                    + " 'nodefilesync folder remove " + folder.name() + "' again to finish");
-        }
+        refuseWhileRemoving(folder);
         try (StateLock ignored = StateLock.acquire(state.folderDir(folder.id()), Duration.ZERO)) {
-            if (FolderRemovalState.read(state.root(), folder.id()).isPresent()) {
-                throw new SyncException("'" + folder.name() + "' is being removed from this device; run"
-                        + " 'nodefilesync folder remove " + folder.name() + "' again to finish");
-            }
+            refuseWhileRemoving(folder);
             Tally tally = new Tally(progress);
             for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; ) {
                 Outcome o = attempt(folder, progress, tally);
@@ -303,17 +307,26 @@ public final class FolderSync {
                     attempt++;
                 }
             }
-            throw new SyncException("the server kept changing while '" + folder.name() + "' was synced; sync again");
+            throw new SyncException(ErrorCode.SERVER_KEPT_CHANGING,
+                    "the server kept changing while '" + folder.name() + "' was synced; sync again");
         } catch (LockTimeoutException e) {
-            throw new SyncException("a sync of '" + folder.name() + "' is already running");
+            throw new SyncException(ErrorCode.SYNC_ALREADY_RUNNING,
+                    "a sync of '" + folder.name() + "' is already running");
         } catch (StatusRuntimeException e) {
-            if (isRetired(e)) {
-                throw new ShareEndedException(folder.name());
+            switch (SyncRunner.code(e)) {
+                case SHARE_ENDED -> throw new ShareEndedException(folder.name());
+                case SHARE_STOPPED -> throw new SyncException(ErrorCode.SHARE_STOPPED,
+                        "'" + folder.name() + "': " + ShareStopped.DESCRIPTION);
+                default -> throw e;
             }
-            if (isStopped(e)) {
-                throw new SyncException("'" + folder.name() + "': " + ShareStopped.DESCRIPTION);
-            }
-            throw e;
+        }
+    }
+
+    private void refuseWhileRemoving(FolderRecord folder) throws SyncException, IOException {
+        if (FolderRemovalState.read(state.root(), folder.id()).isPresent()) {
+            throw new SyncException(ErrorCode.FOLDER_BEING_REMOVED, "'" + folder.name()
+                    + "' is being removed from this device; run 'nodefilesync folder remove " + folder.name()
+                    + "' again to finish");
         }
     }
 
@@ -323,11 +336,12 @@ public final class FolderSync {
             return stub().getManifest(TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folderId)
                     .setVersionOnly(true).build()).getManifest().getVersion();
         } catch (StatusRuntimeException e) {
-            if (isRetired(e)) {
+            if (SyncRunner.code(e) == ErrorCode.SHARE_ENDED) {
                 throw new ShareEndedException(folderId);
             }
             if (e.getStatus().getCode() == Status.Code.NOT_FOUND) {
-                throw new SyncException("the server has no shared folder with id " + folderId);
+                throw new SyncException(ErrorCode.SHARE_NOT_FOUND,
+                        "the server has no shared folder with id " + folderId);
             }
             throw e;
         }
@@ -348,16 +362,6 @@ public final class FolderSync {
         stub().leaveFolder(TLeaveFolderRequest.newBuilder().setHeader(header()).setFolderId(folderId).build());
     }
 
-    private static boolean isStopped(StatusRuntimeException e) {
-        return e.getStatus().getCode() == Status.Code.FAILED_PRECONDITION
-                && ShareStopped.DESCRIPTION.equals(e.getStatus().getDescription());
-    }
-
-    private static boolean isRetired(StatusRuntimeException e) {
-        return e.getStatus().getCode() == Status.Code.FAILED_PRECONDITION
-                && ShareRetired.DESCRIPTION.equals(e.getStatus().getDescription());
-    }
-
     /**
      * The server's manifest of a folder, with this device's clock offset.
      *
@@ -368,11 +372,12 @@ public final class FolderSync {
             return stub().getManifest(TGetManifestRequest.newBuilder().setHeader(header()).setFolderId(folderId)
                     .build());
         } catch (StatusRuntimeException e) {
-            if (isRetired(e)) {
+            if (SyncRunner.code(e) == ErrorCode.SHARE_ENDED) {
                 throw new ShareEndedException(folderId);
             }
             if (e.getStatus().getCode() == Status.Code.NOT_FOUND) {
-                throw new SyncException("the server has no shared folder with id " + folderId);
+                throw new SyncException(ErrorCode.SHARE_NOT_FOUND,
+                        "the server has no shared folder with id " + folderId);
             }
             throw e;
         }
@@ -382,7 +387,8 @@ public final class FolderSync {
     private Outcome attempt(FolderRecord folder, Progress progress, Tally tally) throws SyncException, IOException {
         Path root = folder.localPath();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-            throw new SyncException("the folder " + root + " is missing or is not a folder; nothing was synced");
+            throw new SyncException(ErrorCode.LOCAL_FOLDER_MISSING,
+                    "the folder " + root + " is missing or is not a folder; nothing was synced");
         }
         Path lastSentFile = state.folderFile(folder.id(), LAST_SENT_FILE);
         TMetadata lastSentManifest = readManifest(lastSentFile);
@@ -410,7 +416,7 @@ public final class FolderSync {
         try {
             scanned = builder.build();
         } catch (UnreadableRootException e) {
-            throw new SyncException(e.getMessage());
+            throw new SyncException(e.code(), e.getMessage());
         }
         Map<String, TFileMetadata> local = new LinkedHashMap<>();
         Map<String, TFileMetadata> onDisk = new HashMap<>();
@@ -616,7 +622,8 @@ public final class FolderSync {
                 pause.sleep(deletionHold);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new SyncException("interrupted while the deletions were held back");
+                throw new SyncException(ErrorCode.SYNC_INTERRUPTED,
+                        "interrupted while the deletions were held back");
             }
             tally.holding = true;
             return null;
@@ -839,7 +846,8 @@ public final class FolderSync {
             tally.uploaded += upload(folder, response.getMissingChunkIdsList(), sources, progress);
             base = response.getAccepted() ? response.getNewVersion() : base;
         }
-        throw new SyncException("the server kept asking for chunks of '" + folder.name() + "'; sync again");
+        throw new SyncException(ErrorCode.SERVER_KEPT_ASKING,
+                "the server kept asking for chunks of '" + folder.name() + "'; sync again");
     }
 
     /**
@@ -994,7 +1002,7 @@ public final class FolderSync {
             return Placed.SKIPPED;
         } catch (StatusRuntimeException e) {
             deleteTree(dir);
-            if (e.getStatus().getCode() != Status.Code.NOT_FOUND) {
+            if (SyncRunner.code(e) != ErrorCode.CHUNK_NOT_ON_SERVER) {
                 throw e;
             }
             tally.serverCopyIncomplete = true;
@@ -1204,7 +1212,8 @@ public final class FolderSync {
         for (String id : ids) {
             ChunkSource s = sources.get(id);
             if (s == null) {
-                throw new SyncException("the server asked for a chunk '" + folder.name() + "' does not have; sync again");
+                throw new SyncException(ErrorCode.CHUNK_NOT_HELD,
+                        "the server asked for a chunk '" + folder.name() + "' does not have; sync again");
             }
             total += s.length();
         }
@@ -1214,8 +1223,8 @@ public final class FolderSync {
             ChunkSource s = sources.get(id);
             byte[] bytes = read(s);
             if (!sha256Hex(bytes).equals(id)) {
-                throw new SyncException(folder.localPath().relativize(s.file()) + " changed while '" + folder.name()
-                        + "' was being sent; sync again");
+                throw new SyncException(ErrorCode.FILE_CHANGED_WHILE_SENT, folder.localPath().relativize(s.file())
+                        + " changed while '" + folder.name() + "' was being sent; sync again");
             }
             send(folder.id(), id, TransitCodec.compress(bytes));
             done += s.length();
@@ -1224,7 +1233,7 @@ public final class FolderSync {
         return done;
     }
 
-    private void send(String folderId, String chunkId, byte[] compressed) throws IOException {
+    private void send(String folderId, String chunkId, byte[] compressed) throws SyncException, IOException {
         CompletableFuture<TUploadChunkResponse> done = new CompletableFuture<>();
         StreamObserver<TUploadChunkRequest> out = async.withDeadlineAfter(CALL_SECONDS, TimeUnit.SECONDS)
                 .uploadChunk(new StreamObserver<>() {
@@ -1257,7 +1266,7 @@ public final class FolderSync {
             throw new StatusRuntimeException(Status.DEADLINE_EXCEEDED);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("interrupted while sending a chunk", e);
+            throw new SyncException(ErrorCode.SYNC_INTERRUPTED, "interrupted while sending a chunk");
         }
     }
 

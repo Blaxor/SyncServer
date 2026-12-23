@@ -3,6 +3,8 @@ package ro.deiutzentertainment.nodefilesync.server;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFileException;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrolledDevice;
 
 import java.nio.charset.StandardCharsets;
@@ -64,7 +66,7 @@ class DeviceRegistryTest {
         registry.enroll(token, "laptop");
 
         EnrollmentException ex = assertThrows(EnrollmentException.class, () -> registry.enroll(token, "desktop"));
-        assertEquals(EnrollmentException.Reason.INVALID_TOKEN, ex.reason());
+        assertEquals(ErrorCode.TOKEN_REFUSED, ex.code());
         assertEquals(1, registry.devices().size());
     }
 
@@ -74,13 +76,13 @@ class DeviceRegistryTest {
         clock.advance(Duration.ofMinutes(10));
 
         EnrollmentException ex = assertThrows(EnrollmentException.class, () -> registry.enroll(token, "laptop"));
-        assertEquals(EnrollmentException.Reason.INVALID_TOKEN, ex.reason());
+        assertEquals(ErrorCode.TOKEN_REFUSED, ex.code());
     }
 
     @Test
     void anUnknownTokenIsRefused() {
         EnrollmentException ex = assertThrows(EnrollmentException.class, () -> registry.enroll("made-up", "laptop"));
-        assertEquals(EnrollmentException.Reason.INVALID_TOKEN, ex.reason());
+        assertEquals(ErrorCode.TOKEN_REFUSED, ex.code());
     }
 
     @Test
@@ -89,7 +91,7 @@ class DeviceRegistryTest {
         String token = registry.createToken(Duration.ofHours(1)).token();
 
         EnrollmentException ex = assertThrows(EnrollmentException.class, () -> registry.enroll(token, "LAPTOP"));
-        assertEquals(EnrollmentException.Reason.INVALID_NAME, ex.reason());
+        assertEquals(ErrorCode.DEVICE_NAME_TAKEN, ex.code());
         assertTrue(ex.getMessage().contains("--name"), ex.getMessage());
         assertTrue(ex.getMessage().contains("admin device remove"), ex.getMessage());
 
@@ -252,7 +254,7 @@ class DeviceRegistryTest {
 
         assertTrue(registry.tokens().isEmpty());
         EnrollmentException e = assertThrows(EnrollmentException.class, () -> registry.enroll(t.token(), "laptop"));
-        assertEquals(EnrollmentException.Reason.INVALID_TOKEN, e.reason());
+        assertEquals(ErrorCode.TOKEN_REFUSED, e.code());
     }
 
     @Test
@@ -261,5 +263,18 @@ class DeviceRegistryTest {
         assertFalse(registry.revokeToken("nope"));
         assertEquals(1, registry.tokens().size());
         assertEquals(t.id(), registry.tokens().get(0).getTokenId());
+    }
+
+    @Test
+    void aDamagedDeviceFileIsReportedWithItsNameAndCode() throws Exception {
+        registry.enroll(registry.createToken(Duration.ofHours(1)).token(), "laptop");
+        Path damaged = state.resolve("enrolled-devices.pb");
+        assertTrue(Files.exists(damaged));
+        Files.write(damaged, new byte[]{(byte) 0xff, (byte) 0xff});
+
+        StateFileException e = assertThrows(StateFileException.class,
+                () -> new DeviceRegistry(state, clock).devices());
+        assertEquals(ErrorCode.STATE_FILE_UNREADABLE, e.code());
+        assertTrue(e.getMessage().contains(damaged.toString()), e.getMessage());
     }
 }

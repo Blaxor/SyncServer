@@ -1212,6 +1212,49 @@ System case:
 | D5-192 | `admin status` shows each share and its watcher, running or not | Integration | ShareWatchersTest |
 | D5-304 | A file made, edited and deleted in the share folder on the server reaches the devices with no command typed | System | run.sh |
 
+### A code for every error (NFILESYNC-70)
+
+36 automated cases `D5-201` to `D5-236` (Unit, Integration). Every error has its own code, shown at the end of its message (`[SYNC-201]`) and listed in `docs/TROUBLESHOOTING.md`. The server sends the code with a failed call and the device decides by the code, never by the text. The existing cases that check a refusal now read it as a code with a reason; what they check did not change. The lesson test `SyncthingLessonsAgentSyncTest` that failed now and then waits for the idle state instead of reading it once. D5 in all: 236 cases; the plan holds 927. `mvn test`: 1430 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D5-201 | No two errors share a code | Unit | ErrorCodeTest |
+| D5-202 | The number of a code fits its area | Unit | ErrorCodeTest |
+| D5-203 | The troubleshooting page lists every code with its meaning and advice, and no other code | Unit | ErrorCodeTest |
+| D5-204 | Every reason to refuse a share name has its own code | Unit | ErrorCodeTest |
+| D5-205 | A code sent with a server error arrives at the caller | Unit | ErrorCodeTest |
+| D5-206 | A server error without a code, or with an unknown one, has none | Unit | ErrorCodeTest |
+| D5-207 | A message ends with its code in brackets | Unit | ErrorCodeTest |
+| D5-208 | An exception that carries a code gives it; any other gets the fallback | Unit | ErrorCodeTest |
+| D5-209 | Every reason to refuse a server path has its own code | Unit | ServerFolderPathRulesTest |
+| D5-210 | A server path that cannot be written to has its own code | Unit | ServerFolderPathRulesTest |
+| D5-211 | Every reason to refuse a new share has its own code | Integration | ShareJoinerTest |
+| D5-212 | A removed device gets another code than an unknown one | Integration | AuthInterceptorTest |
+| D5-213 | Every reason to refuse an enrollment has its own code | Integration | SyncServiceImplTest |
+| D5-214 | A refused call carries the code of its reason | Integration | SyncServiceFilesTest |
+| D5-215 | A refused upload carries the code of its reason | Integration | SyncServiceFilesTest |
+| D5-216 | The code of the server wins over the status | Unit | ServerErrorCodesTest |
+| D5-217 | A server error without a code gets one by its status | Unit | ServerErrorCodesTest |
+| D5-218 | Every server error is shown with exactly its own code | Unit | ServerErrorCodesTest |
+| D5-219 | An ended share is recognized whatever text the server writes | Integration | ServerErrorCodesTest |
+| D5-220 | A stopped share is recognized whatever text the server writes | Integration | ServerErrorCodesTest |
+| D5-221 | The text alone does not end a share | Integration | ServerErrorCodesTest |
+| D5-222 | A refused token is shown with its code | Integration | EnrollCommandTest |
+| D5-223 | An unreachable server is shown with its code | Integration | EnrollCommandTest |
+| D5-224 | Wrong arguments are shown with their code and the usage | Integration | EnrollCommandTest |
+| D5-225 | A state folder that cannot be used is shown with its code | Integration | EnrollCommandTest |
+| D5-226 | A damaged device file is reported with its name and code | Unit | DeviceRegistryTest |
+| D5-227 | A damaged share list is reported with its name and code | Unit | SyncthingLessonsServerStateTest |
+| D5-228 | A state file that cannot be written is reported with its name and code | Unit | SyncthingLessonsServerStateTest |
+| D5-229 | Moving a share that is already being moved is refused with its own code | Integration | FolderMoverTest |
+| D5-230 | A state folder path too long for the control socket has its own code | Integration | ControlChannelTest |
+| D5-231 | A code the server sends with a refused enrollment is shown | Integration | EnrollCommandTest |
+| D5-232 | A refused enrollment without a reason shows the meaning of its code | Integration | EnrollCommandTest |
+| D5-233 | A piece missing on the server leaves the file for a later sync | Integration | ServerErrorCodesTest |
+| D5-234 | A share that disappears during a download stops the sync | Integration | ServerErrorCodesTest |
+| D5-235 | A share the server does not know is reported with its code | Integration | ServerErrorCodesTest |
+| D5-236 | Adding a folder with an unusable exclude pattern is refused with its code | Integration | FolderAddCommandTest |
+
 ### Clearer messages for permission errors and stopped shares (NFILESYNC-69)
 
 2 automated cases `D5-199` and `D5-200` (Unit, Integration). A refused file write that is a plain access-denied error now says "permission denied"; only a sharing violation keeps "still held open" (the waiting and retry logic did not change; the existing permission case also checks the new wording). A device that asks for a chunk of a share the server stopped (folder or marker missing) is told "the server stopped this share, ask the server owner" instead of "the server copy is incomplete". D5 in all: 200 cases; the plan holds 891. `mvn test`: 1394 runs, 0 failures, 0 skipped.

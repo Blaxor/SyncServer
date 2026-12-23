@@ -3,6 +3,7 @@ package ro.deiutzentertainment.nodefilesync.server;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 
 import java.io.IOException;
@@ -163,5 +164,22 @@ class ShareJoinerTest {
         Files.writeString(files.resolve("project/in-sky/left-over.txt"), "kept");
         assertNotNull(joiner.join("project/in-sky", "pc").refusal());
         assertTrue(state.folders().isEmpty());
+    }
+
+    @Test
+    void everyReasonToRefuseANewShareHasItsOwnCode() throws IOException {
+        String endedId = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        joiner.join("Ended", "pc", endedId);
+        new Coordinator(state).retire(endedId, 1);
+        joiner.join("Taken", "pc");
+        Files.writeString(files.resolve("AFile"), "x");
+        Files.writeString(Files.createDirectories(files.resolve("Full")).resolve("old.txt"), "x");
+
+        assertEquals(ErrorCode.SHARE_ID_INVALID, joiner.join("New", "pc", "not-an-id").refusal().code());
+        assertEquals(ErrorCode.SHARE_ENDED, joiner.join("New", "pc", endedId).refusal().code());
+        assertEquals(ErrorCode.SHARE_NAME_TAKEN, joiner.join("taken", "pc").refusal().code());
+        assertEquals(ErrorCode.SHARE_NAME_DOT, joiner.join(".hidden", "pc").refusal().code());
+        assertEquals(ErrorCode.SERVER_FOLDER_IS_FILE, joiner.join("AFile", "pc").refusal().code());
+        assertEquals(ErrorCode.SERVER_FOLDER_NOT_EMPTY, joiner.join("Full", "pc").refusal().code());
     }
 }

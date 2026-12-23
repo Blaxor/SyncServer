@@ -2,6 +2,8 @@ package ro.deiutzentertainment.nodefilesync.core.control;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFolderException;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.proto.TControlResponse;
 
 import java.io.IOException;
@@ -123,5 +125,13 @@ class ControlChannelTest {
 
         assertEquals("late", reply.get(5, java.util.concurrent.TimeUnit.SECONDS).orElseThrow().getStdout());
         assertFalse(Files.exists(socket));
+    }
+
+    @Test
+    void aSocketPathTooLongForTheSystemHasItsOwnCode() {
+        Path socket = dir.resolve("x".repeat(120)).resolve("control.sock");
+        StateFolderException e = assertThrows(StateFolderException.class,
+                () -> ControlServer.start(socket, ControlChannelTest::echo));
+        assertEquals(ErrorCode.STATE_PATH_TOO_LONG, e.code());
     }
 }

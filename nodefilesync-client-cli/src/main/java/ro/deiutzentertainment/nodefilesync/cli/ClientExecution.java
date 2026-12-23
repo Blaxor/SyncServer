@@ -11,6 +11,7 @@ import ro.deiutzentertainment.nodefilesync.cli.agent.StopCommand;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRemoveCommand;
 import ro.deiutzentertainment.nodefilesync.core.control.OneWriter;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -89,13 +90,14 @@ final class ClientExecution implements CommandLine.IExecutionStrategy {
                 }
                 case OneWriter.RanDirect r -> r.exitCode();
                 case OneWriter.NotAnswering n -> {
-                    System.err.println("error: " + n.message());
+                    System.err.println(ErrorCode.STATE_LOCKED.in("error: " + n.message()));
                     yield 1;
                 }
             };
+        } catch (CommandLine.PicocliException e) {
+            throw e;
         } catch (Exception e) {
-            System.err.println("error: " + e.getMessage());
-            return 1;
+            return NodeFileSyncCli.failed(e);
         }
     }
 
@@ -105,7 +107,8 @@ final class ClientExecution implements CommandLine.IExecutionStrategy {
     }
 
     private static int refuseQuestion() {
-        System.err.println("error: the agent is running and cannot ask; run the command again with --yes");
+        System.err.println(ErrorCode.NEEDS_YES.in(
+                "error: the agent is running and cannot ask; run the command again with --yes"));
         return 1;
     }
 

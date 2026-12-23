@@ -11,8 +11,12 @@ import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
+import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
@@ -70,6 +74,7 @@ class SyncServiceFilesTest {
     private Path files;
     private ServerState state;
     private ChunkStore store;
+    private Coordinator coordinator;
     private AtomicLong freeBytes;
     private Server server;
     private ManagedChannel channel;
@@ -89,7 +94,7 @@ class SyncServiceFilesTest {
         freeBytes = new AtomicLong(Long.MAX_VALUE);
         FreeSpace space = path -> freeBytes.get();
         store = new ChunkStore(rules, space);
-        Coordinator coordinator = new Coordinator(state);
+        coordinator = new Coordinator(state);
         ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts, space);
         SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
                 new ShareJoiner(state, rules, alerts), store, writer);
@@ -414,7 +419,7 @@ class SyncServiceFilesTest {
         createFolder("Saves");
         Files.write(device.resolve("a.dat"), random(50_000, 17));
         Scan s = pushAll();
-        Files.delete(files.resolve("Saves").resolve(ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile.FILE_NAME));
+        Files.delete(files.resolve("Saves").resolve(FolderMarkerFile.FILE_NAME));
 
         String id = s.chunks().keySet().iterator().next();
         StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> download(id));
@@ -456,5 +461,43 @@ class SyncServiceFilesTest {
         assertEquals(3_000, r.getFolders(0).getSizeBytes());
         assertEquals(-90_000, r.getClockOffsetMillis());
         assertEquals(Duration.ofMinutes(5).toMillis(), r.getClockWarningMillis());
+    }
+
+    private static ErrorCode codeOf(Executable call) {
+        return RemoteError.code(assertThrows(StatusRuntimeException.class, call)).orElseThrow();
+    }
+
+    @Test
+    void aRefusedCallCarriesTheCodeOfItsReason() throws Exception {
+        String missing = ChunkStore.sha256Hex(random(10, 20));
+        assertEquals(ErrorCode.SHARE_NOT_FOUND, codeOf(this::manifest));
+        assertEquals(ErrorCode.SHARE_NAME_DOT, codeOf(() -> createFolder(".hidden")));
+
+        createFolder("Saves");
+        assertEquals(ErrorCode.CHUNK_NOT_ON_SERVER, codeOf(() -> download(missing)));
+        TMetadata otherChunker = scan().manifest().toBuilder().setChunkerVersion(99).build();
+        assertEquals(ErrorCode.CHUNKER_VERSION, codeOf(() -> push(0, otherChunker)));
+        coordinator.beginMove(FOLDER_ID);
+        TMetadata manifest = scan().manifest();
+        assertEquals(ErrorCode.SHARE_BEING_MOVED, codeOf(() -> push(0, manifest)));
+        coordinator.endMove(FOLDER_ID);
+
+        Files.delete(files.resolve("Saves").resolve(FolderMarkerFile.FILE_NAME));
+        assertEquals(ErrorCode.SHARE_STOPPED, codeOf(() -> download(missing)));
+        coordinator.retire(FOLDER_ID, 1);
+        assertEquals(ErrorCode.SHARE_ENDED, codeOf(this::manifest));
+
+        header = header.toBuilder().setProtocolVersion(999).build();
+        assertEquals(ErrorCode.PROTOCOL_VERSION, codeOf(this::manifest));
+    }
+
+    @Test
+    void aRefusedUploadCarriesTheCodeOfItsReason() {
+        createFolder("Saves");
+        byte[] raw = random(20_000, 21);
+
+        assertEquals(ErrorCode.CHUNK_DAMAGED, codeOf(() -> upload(ChunkStore.sha256Hex(random(10, 22)), raw)));
+        freeBytes.set(0);
+        assertEquals(ErrorCode.SERVER_DISK_FULL, codeOf(() -> upload(ChunkStore.sha256Hex(raw), raw)));
     }
 }

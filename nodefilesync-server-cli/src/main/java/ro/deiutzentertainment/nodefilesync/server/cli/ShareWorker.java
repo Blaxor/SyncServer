@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
@@ -97,7 +98,7 @@ final class ShareWorker extends WatchedFolderWorker {
         try {
             outcome = device.look(folderId);
         } catch (RuntimeException e) {
-            outcome = new ServerDevice.Outcome(0, 0, 0, List.of(), List.of(), "",
+            outcome = ServerDevice.Outcome.problem(ErrorCode.of(e, ErrorCode.SHARE_CHANGES_NOT_TAKEN),
                     "could not look at the folder: " + e.getMessage());
         }
         Thread.interrupted();

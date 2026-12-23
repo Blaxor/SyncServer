@@ -8,6 +8,9 @@ import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
 import io.grpc.Status;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
+import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TRequestHeader;
 
@@ -43,10 +46,11 @@ public final class AuthInterceptor implements ServerInterceptor {
                 if (refused) {
                     return;
                 }
-                String problem = check(message);
-                if (problem != null) {
+                Refusal refusal = check(message);
+                if (refusal != null) {
                     refused = true;
-                    call.close(Status.UNAUTHENTICATED.withDescription(problem), new Metadata());
+                    call.close(Status.UNAUTHENTICATED.withDescription(refusal.reason()),
+                            RemoteError.trailers(refusal.code()));
                     return;
                 }
                 super.onMessage(message);
@@ -62,17 +66,17 @@ public final class AuthInterceptor implements ServerInterceptor {
     }
 
     /** Null if the message carries valid credentials, otherwise the refusal to send back. */
-    private String check(Object message) {
+    private Refusal check(Object message) {
         TRequestHeader header = header(message);
         if (header == null) {
-            return GENERIC_REFUSAL;
+            return new Refusal(ErrorCode.DEVICE_REFUSED, GENERIC_REFUSAL);
         }
         DeviceRegistry.AuthResult result = registry.authenticate(header.getDeviceId(), header.getDeviceSecret(),
                 header.getDeviceTimeMillis());
         return switch (result.outcome()) {
             case OK -> null;
-            case REMOVED -> result.reason();
-            case UNKNOWN -> GENERIC_REFUSAL;
+            case REMOVED -> new Refusal(ErrorCode.DEVICE_REMOVED, result.reason());
+            case UNKNOWN -> new Refusal(ErrorCode.DEVICE_REFUSED, GENERIC_REFUSAL);
         };
     }
 

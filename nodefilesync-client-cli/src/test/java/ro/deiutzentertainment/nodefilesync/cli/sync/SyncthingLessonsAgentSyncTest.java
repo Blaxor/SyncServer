@@ -287,7 +287,7 @@ class SyncthingLessonsAgentSyncTest extends SyncDevicesTestBase {
         Thread.sleep(4_000);
 
         assertTrue(openFiles() - before <= 8, "open files grew from " + before + " to " + openFiles());
-        assertEquals("idle", status(agent).state());
+        await(() -> "idle".equals(status(agent).state()), "idle between rescans");
     }
 
     @Test

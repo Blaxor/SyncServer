@@ -10,7 +10,6 @@ import ro.deiutzentertainment.nodefilesync.proto.TPendingState;
 import ro.deiutzentertainment.nodefilesync.proto.TTargets;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 
 /**
@@ -114,9 +113,9 @@ public class ApplicationDataHelper {
         } catch (InvalidProtocolBufferException e) {
             // A partially written or corrupt file would mean a write was not actually atomic;
             // fail loudly instead of silently losing state.
-            throw new UncheckedIOException("Corrupt state file " + path, e);
+            throw StateFileException.unreadable("Corrupt state file " + path, e);
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not read state file " + path, e);
+            throw StateFileException.unreadable("Could not read state file " + path, e);
         }
     }
 
@@ -126,7 +125,7 @@ public class ApplicationDataHelper {
         } catch (LockTimeoutException e) {
             throw new StateLockedException(e.getMessage(), e);
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not write state file " + path, e);
+            throw StateFileException.notWritable("Could not write state file " + path, e);
         }
     }
 }

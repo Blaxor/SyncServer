@@ -10,6 +10,8 @@ import ro.deiutzentertainment.nodefilesync.cli.sync.FolderJoin;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderSync;
 import ro.deiutzentertainment.nodefilesync.cli.sync.ServerShares;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderNameRules;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
@@ -47,18 +49,24 @@ public final class FolderJoinCommand implements Callable<Integer> {
         try {
             normalizedExcludes = FolderExcludeSupport.collect(excludes, excludeFile);
         } catch (IOException e) {
-            System.err.println("folder join: could not read --exclude-file " + excludeFile + ": " + e.getMessage());
+            System.err.println(ErrorCode.EXCLUDE_FILE_UNREADABLE.in(
+                    "folder join: could not read --exclude-file " + excludeFile + ": " + e.getMessage()));
+            return 1;
+        }
+        if (!FolderExcludeSupport.tryCompile(normalizedExcludes)) {
             return 1;
         }
         Optional<TDeviceCredentials> credentials;
         try {
             credentials = SyncRunner.credentials();
         } catch (IOException e) {
-            System.err.println("folder join: could not read this device's enrollment: " + e.getMessage());
+            System.err.println(ErrorCode.ENROLLMENT_UNREADABLE.in(
+                    "folder join: could not read this device's enrollment: " + e.getMessage()));
             return 1;
         }
         if (credentials.isEmpty()) {
-            System.err.println("folder join: this device is not enrolled; run 'nodefilesync enroll' first");
+            System.err.println(ErrorCode.NOT_ENROLLED.in(
+                    "folder join: this device is not enrolled; run 'nodefilesync enroll' first"));
             return 1;
         }
 
@@ -68,18 +76,20 @@ public final class FolderJoinCommand implements Callable<Integer> {
             Optional<ServerShares.Share> share = ServerShares.list(channel, credentials.get()).shares().stream()
                     .filter(s -> s.name().equalsIgnoreCase(name)).findFirst();
             if (share.isEmpty()) {
-                System.err.println("folder join: the server has no shared folder named '" + name
-                        + "'; see 'nodefilesync folder list --available'");
+                System.err.println(ErrorCode.SHARE_NOT_FOUND.in(
+                        "folder join: the server has no shared folder named '" + name
+                        + "'; see 'nodefilesync folder list --available'"));
                 return 1;
             }
             List<String> existingNames = registry.findAll().stream().map(FolderRecord::name).toList();
             if (FolderLookup.byName(registry, share.get().name()).isPresent()) {
-                System.err.println("folder join: this device already has a folder named '" + share.get().name() + "'");
+                System.err.println(ErrorCode.FOLDER_ALREADY_REGISTERED.in(
+                        "folder join: this device already has a folder named '" + share.get().name() + "'"));
                 return 1;
             }
-            String nameProblem = FolderNameRules.validate(share.get().name(), existingNames);
+            Refusal nameProblem = FolderNameRules.validate(share.get().name(), existingNames);
             if (nameProblem != null) {
-                System.err.println("folder join: " + nameProblem);
+                System.err.println(nameProblem.code().in("folder join: " + nameProblem.reason()));
                 return 1;
             }
             FolderSync sync = new FolderSync(channel, credentials.get(), ClientStateRoot.get());
@@ -97,16 +107,17 @@ public final class FolderJoinCommand implements Callable<Integer> {
             System.out.println("Joined folder '" + shown + "' at " + path.toAbsolutePath().normalize()
                     + ": received " + o.entriesReceived() + " entries, server version " + o.version());
             if (o.pausedForSpace()) {
-                System.out.println(shown + ": paused: not enough free space to download; free space, then run"
-                        + " 'nodefilesync folder join' again");
+                System.out.println(ErrorCode.DEVICE_DISK_FULL.in(
+                        shown + ": paused: not enough free space to download; free space, then run"
+                        + " 'nodefilesync folder join' again"));
             }
             return 0;
         } catch (FolderSync.SyncException e) {
-            System.err.println("folder join: " + e.getMessage());
+            System.err.println(e.code().in("folder join: " + e.getMessage()));
         } catch (StatusRuntimeException e) {
             System.err.println("folder join: " + SyncRunner.describe(e, credentials.get().getServerAddress()));
         } catch (IOException | RuntimeException e) {
-            System.err.println("folder join: failed: " + e.getMessage());
+            System.err.println(ErrorCode.of(e, ErrorCode.COMMAND_FAILED).in("folder join: failed: " + e.getMessage()));
         } finally {
             SyncRunner.close(channel);
         }

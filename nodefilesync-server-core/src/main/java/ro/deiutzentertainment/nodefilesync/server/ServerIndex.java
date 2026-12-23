@@ -1,13 +1,13 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFileException;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Path;
 
 /**
@@ -45,20 +45,21 @@ public final class ServerIndex {
                 .filter(f -> !FolderMarkerFile.isMarkerPath(Coordinator.relativePath(f)))
                 .forEach(b::addFiles);
         TMetadata index = b.build();
-        try {
-            AtomicFiles.writeAtomic(state.indexFile(folderId), index.toByteArray());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        write(folderId, index);
         return index;
     }
 
     /** Replaces the cache with what the server has just written to the share's folder. */
     public void save(String folderId, TMetadata index) {
+        write(folderId, index.toBuilder().setId(folderId).build());
+    }
+
+    private void write(String folderId, TMetadata index) {
+        Path file = state.indexFile(folderId);
         try {
-            AtomicFiles.writeAtomic(state.indexFile(folderId), index.toBuilder().setId(folderId).build().toByteArray());
+            AtomicFiles.writeAtomic(file, index.toByteArray());
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.notWritable("could not write the state file " + file + ": " + e, e);
         }
     }
 

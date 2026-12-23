@@ -2,9 +2,11 @@ package ro.deiutzentertainment.nodefilesync.core.folder;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFileException;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -100,7 +102,9 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
             }
             return result;
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not read folder registry at " + storeFile, e);
+            throw StateFileException.unreadable("Could not read folder registry at " + storeFile, e);
+        } catch (JsonParseException e) {
+            throw StateFileException.unreadable("Could not read folder registry at " + storeFile, new IOException(e));
         }
     }
 
@@ -116,7 +120,7 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
             }
             AtomicFiles.writeAtomic(storeFile, GSON.toJson(stored, RECORD_LIST_TYPE).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not write folder registry at " + storeFile, e);
+            throw StateFileException.notWritable("Could not write folder registry at " + storeFile, e);
         }
     }
 
@@ -150,7 +154,8 @@ public final class JsonFileFolderRegistry implements FolderRegistry {
 
         private static void requirePresent(String value, String field, Path storeFile) {
             if (value == null || value.isBlank()) {
-                throw new IllegalStateException("A folder entry in " + storeFile + " is missing its " + field);
+                String problem = "A folder entry in " + storeFile + " is missing its " + field;
+                throw StateFileException.unreadable(problem, new IOException(problem));
             }
         }
     }

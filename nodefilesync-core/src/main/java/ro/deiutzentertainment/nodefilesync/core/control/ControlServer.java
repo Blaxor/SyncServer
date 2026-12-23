@@ -1,6 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.core.control;
 
 import lombok.extern.slf4j.Slf4j;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFolderException;
 import ro.deiutzentertainment.nodefilesync.proto.TControlRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TControlResponse;
 
@@ -53,7 +54,7 @@ public final class ControlServer implements AutoCloseable {
     public static ControlServer start(Path socket, Handler handler) throws IOException {
         int length = socket.toAbsolutePath().toString().getBytes(StandardCharsets.UTF_8).length;
         if (length > MAX_PATH_BYTES) {
-            throw new IOException("the control socket path is too long (" + length + " bytes, the limit is "
+            throw StateFolderException.pathTooLong("the control socket path is too long (" + length + " bytes, the limit is "
                     + MAX_PATH_BYTES + "): " + socket + ". Use a shorter state folder path.");
         }
         Files.deleteIfExists(socket);

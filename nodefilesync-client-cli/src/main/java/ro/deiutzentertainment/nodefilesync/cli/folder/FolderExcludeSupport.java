@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.cli.folder;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.CaseSensitivity;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludePatternNormalizer;
@@ -35,7 +36,7 @@ final class FolderExcludeSupport {
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> found = FolderLookup.byName(registry, folderName);
         if (found.isEmpty()) {
-            System.err.println("folder exclude add: no folder named '" + folderName + "'");
+            System.err.println(ErrorCode.NO_SUCH_FOLDER.in("folder exclude add: no folder named '" + folderName + "'"));
             return 1;
         }
         String normalized = ExcludePatternNormalizer.normalize(rawPattern);
@@ -56,13 +57,16 @@ final class FolderExcludeSupport {
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> found = FolderLookup.byName(registry, folderName);
         if (found.isEmpty()) {
-            System.err.println("folder exclude remove: no folder named '" + folderName + "'");
+            System.err.println(ErrorCode.NO_SUCH_FOLDER.in(
+                    "folder exclude remove: no folder named '" + folderName + "'"));
             return 1;
         }
         String normalized = ExcludePatternNormalizer.normalize(rawPattern);
         List<String> updated = new ArrayList<>(found.get().excludes());
         if (!updated.remove(normalized)) {
-            System.err.println("folder exclude remove: pattern '" + normalized + "' is not in folder '" + found.get().name() + "'");
+            System.err.println(ErrorCode.EXCLUDE_PATTERN_NOT_FOUND.in(
+                    "folder exclude remove: pattern '" + normalized + "' is not in folder '" + found.get().name()
+                            + "'"));
             return 1;
         }
         registry.update(found.get().withExcludes(updated));
@@ -70,12 +74,14 @@ final class FolderExcludeSupport {
         return 0;
     }
 
-    private static boolean tryCompile(List<String> patterns) {
+    /** Whether every pattern can be used; prints the problem when one cannot. */
+    static boolean tryCompile(List<String> patterns) {
         try {
             ExcludeMatcher.compile(patterns, CaseSensitivity.forCurrentOs());
             return true;
         } catch (RuntimeException e) {
-            System.err.println("folder exclude: pattern rejected: " + e.getMessage());
+            System.err.println(ErrorCode.EXCLUDE_PATTERN_INVALID.in(
+                    "folder exclude: pattern rejected: " + e.getMessage()));
             return false;
         }
     }

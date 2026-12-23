@@ -7,6 +7,7 @@ import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrolledDevice;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollmentToken;
@@ -14,6 +15,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 import ro.deiutzentertainment.nodefilesync.server.DeviceRegistry;
 import ro.deiutzentertainment.nodefilesync.server.FolderMoveException;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
@@ -56,21 +58,21 @@ final class AdminCommand implements Runnable {
             PrintWriter out = spec.commandLine().getOut();
             PrintWriter err = spec.commandLine().getErr();
             if (listen == null || listen.isBlank()) {
-                err.println("error: give the address to listen on with --listen <host:port>");
+                err.println(ErrorCode.BAD_OPTION.in("error: give the address to listen on with --listen <host:port>"));
                 return 2;
             }
             InetSocketAddress address;
             try {
                 address = Addresses.parse(listen);
             } catch (IllegalArgumentException e) {
-                err.println("error: " + e.getMessage());
+                err.println(ErrorCode.BAD_ADDRESS.in("error: " + e.getMessage()));
                 return 2;
             }
             ServerRuntime runtime;
             try {
                 runtime = ServerRuntime.start(where.state(), where.files(), address, AdminExecution.lockWait);
-            } catch (ServerRuntime.StartException e) {
-                err.println("error: " + e.getMessage());
+            } catch (ServerRuntime.StartException | IOException | RuntimeException e) {
+                err.println(ErrorCode.of(e, ErrorCode.COMMAND_FAILED).in("error: " + e.getMessage()));
                 return 1;
             }
             Runtime.getRuntime().addShutdownHook(new Thread(runtime::close));
@@ -103,7 +105,7 @@ final class AdminCommand implements Runnable {
         @Override
         int run(ServerServices services, PrintWriter out, PrintWriter err) {
             if (validHours <= 0) {
-                err.println("error: --valid-hours must be at least 1");
+                err.println(ErrorCode.BAD_OPTION.in("error: --valid-hours must be at least 1"));
                 return 2;
             }
             DeviceRegistry.CreatedToken t = services.registry().createToken(Duration.ofHours(validHours));
@@ -140,7 +142,7 @@ final class AdminCommand implements Runnable {
         @Override
         int run(ServerServices services, PrintWriter out, PrintWriter err) {
             if (!services.registry().revokeToken(id)) {
-                err.println("error: no open token with id " + id);
+                err.println(ErrorCode.NO_OPEN_TOKEN.in("error: no open token with id " + id));
                 return 1;
             }
             out.println("revoked token " + id);
@@ -193,7 +195,7 @@ final class AdminCommand implements Runnable {
         int run(ServerServices services, PrintWriter out, PrintWriter err) {
             Optional<TEnrolledDevice> found = services.registry().deviceByIdOrName(device);
             if (found.isEmpty()) {
-                err.println("error: no enrolled device named or with id " + device);
+                err.println(ErrorCode.NO_SUCH_DEVICE.in("error: no enrolled device named or with id " + device));
                 return 1;
             }
             TEnrolledDevice d = found.get();
@@ -242,11 +244,12 @@ final class AdminCommand implements Runnable {
             Optional<TServerFolder> share = services.state().folders().stream()
                     .filter(f -> f.getName().toLowerCase(Locale.ROOT).equals(folded)).findFirst();
             if (share.isEmpty()) {
-                err.println("error: no share named " + name);
+                err.println(ErrorCode.SHARE_NOT_FOUND.in("error: no share named " + name));
                 return 1;
             }
             if (!services.retirer().retire(share.get().getFolderId())) {
-                err.println("error: the share is being moved; try again when the move is done");
+                err.println(ErrorCode.SHARE_BEING_MOVED.in(
+                        "error: the share is being moved; try again when the move is done"));
                 return 1;
             }
             out.println("ended sharing of " + share.get().getName() + "; the files stay at " + share.get().getPath());
@@ -311,7 +314,7 @@ final class AdminCommand implements Runnable {
         Optional<TServerFolder> share = services.state().folders().stream()
                 .filter(f -> f.getName().toLowerCase(Locale.ROOT).equals(folded)).findFirst();
         if (share.isEmpty()) {
-            err.println("error: no share named " + name);
+            err.println(ErrorCode.SHARE_NOT_FOUND.in("error: no share named " + name));
             return 1;
         }
         services.state().setWatchPaused(share.get().getFolderId(), paused);
@@ -338,7 +341,7 @@ final class AdminCommand implements Runnable {
             Optional<TServerFolder> share = services.state().folders().stream()
                     .filter(f -> f.getName().toLowerCase(Locale.ROOT).equals(folded)).findFirst();
             if (share.isEmpty()) {
-                err.println("error: no share named " + name);
+                err.println(ErrorCode.SHARE_NOT_FOUND.in("error: no share named " + name));
                 return 1;
             }
             if (path == null) {
@@ -349,7 +352,7 @@ final class AdminCommand implements Runnable {
             try {
                 services.mover().move(share.get().getFolderId(), destination);
             } catch (FolderMoveException e) {
-                err.println("error: " + e.getMessage());
+                err.println(e.code().in("error: " + e.getMessage()));
                 return 1;
             }
             out.println("moved " + share.get().getName() + " to " + destination);

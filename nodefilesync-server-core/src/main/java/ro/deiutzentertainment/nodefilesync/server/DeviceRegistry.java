@@ -3,6 +3,9 @@ package ro.deiutzentertainment.nodefilesync.server;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFileException;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrolledDevice;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrolledDevices;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollmentToken;
@@ -11,7 +14,6 @@ import ro.deiutzentertainment.nodefilesync.proto.TRemovedDevice;
 import ro.deiutzentertainment.nodefilesync.proto.TRemovedDevices;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -128,10 +130,10 @@ public final class DeviceRegistry {
      */
     public synchronized Enrollment enroll(String token, String name) throws EnrollmentException {
         List<String> names = devices.values().stream().map(TEnrolledDevice::getName).toList();
-        String nameProblem = DeviceNameRules.validate(name, names);
+        Refusal nameProblem = DeviceNameRules.validate(name, names);
         if (nameProblem != null) {
-            throw new EnrollmentException(EnrollmentException.Reason.INVALID_NAME,
-                    "device name '" + name + "' " + nameProblem
+            throw new EnrollmentException(nameProblem.code(),
+                    "device name '" + name + "' " + nameProblem.reason()
                             + ". Choose another name with --name, or remove the existing device on the"
                             + " server first with 'admin device remove <name>'. The token was not used.");
         }
@@ -151,7 +153,7 @@ public final class DeviceRegistry {
             remaining.addTokens(t);
         }
         if (!found) {
-            throw new EnrollmentException(EnrollmentException.Reason.INVALID_TOKEN,
+            throw new EnrollmentException(ErrorCode.TOKEN_REFUSED,
                     "the enrollment token is unknown, expired or already used; create a new one on the server");
         }
 
@@ -278,28 +280,28 @@ public final class DeviceRegistry {
 
     private TEnrolledDevices readDevices() {
         byte[] bytes = read(devicesFile);
-        return parse(() -> TEnrolledDevices.parseFrom(bytes));
+        return parse(devicesFile, () -> TEnrolledDevices.parseFrom(bytes));
     }
 
     private TEnrollmentTokens readTokens() {
         byte[] bytes = read(tokensFile);
-        return parse(() -> TEnrollmentTokens.parseFrom(bytes));
+        return parse(tokensFile, () -> TEnrollmentTokens.parseFrom(bytes));
     }
 
     private TRemovedDevices readRemoved() {
         byte[] bytes = read(removedFile);
-        return parse(() -> TRemovedDevices.parseFrom(bytes));
+        return parse(removedFile, () -> TRemovedDevices.parseFrom(bytes));
     }
 
     private interface Parser<T> {
         T parse() throws InvalidProtocolBufferException;
     }
 
-    private static <T> T parse(Parser<T> parser) {
+    private static <T> T parse(Path file, Parser<T> parser) {
         try {
             return parser.parse();
         } catch (InvalidProtocolBufferException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.unreadable("the state file " + file + " is damaged: " + e.getMessage(), e);
         }
     }
 
@@ -307,7 +309,7 @@ public final class DeviceRegistry {
         try {
             return AtomicFiles.readOrEmpty(file);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.unreadable("could not read the state file " + file + ": " + e, e);
         }
     }
 
@@ -315,7 +317,7 @@ public final class DeviceRegistry {
         try {
             AtomicFiles.writeAtomic(file, bytes);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.notWritable("could not write the state file " + file + ": " + e, e);
         }
     }
 }

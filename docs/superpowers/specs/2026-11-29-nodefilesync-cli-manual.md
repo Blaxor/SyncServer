@@ -3,6 +3,8 @@
 Companion to `2026-11-29-nodefilesync-v1-design.md`. All output is illustrative.
 Naming: `admin ...` is management, run on the server only. Shared folders are always `folder`. `<x>` is required, `[x]` optional.
 
+Every error message ends with a code such as `[SYNC-201]`; `docs/TROUBLESHOOTING.md` says what each one means and what to do.
+
 ## admin (server only)
 
 Run inside the container: `docker compose exec nodefilesync nodefilesync admin <command>`.

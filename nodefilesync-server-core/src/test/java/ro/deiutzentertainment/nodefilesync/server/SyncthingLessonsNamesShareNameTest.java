@@ -13,7 +13,7 @@ class SyncthingLessonsNamesShareNameTest {
 
     @Test
     void decomposedNameClashesWithExistingComposedName() {
-        String reason = ShareNameRules.validate("café", List.of("café"));
+        String reason = ShareNameRules.validate("café", List.of("café")).reason();
         assertNotNull(reason);
         assertTrue(reason.contains("already exists"), reason);
     }
@@ -35,7 +35,7 @@ class SyncthingLessonsNamesShareNameTest {
     @Test
     void windowsInvalidShareNamesAreRefusedWithTheRule() {
         for (String bad : List.of("a:b", "CON", "docs.", "docs ", "what?", "a/b:c")) {
-            String reason = ShareNameRules.validate(bad, List.of());
+            String reason = ShareNameRules.validate(bad, List.of()).reason();
             assertNotNull(reason, bad);
             assertTrue(reason.startsWith("the share name"), reason);
         }

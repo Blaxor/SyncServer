@@ -2,6 +2,8 @@ package ro.deiutzentertainment.nodefilesync.server.cli;
 
 import io.grpc.Server;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import ro.deiutzentertainment.nodefilesync.core.error.CodedError;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.control.ControlServer;
@@ -15,7 +17,6 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.InetSocketAddress;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -28,9 +29,18 @@ import java.util.concurrent.TimeUnit;
 final class ServerRuntime implements AutoCloseable {
 
     /** The server could not start; nothing was left running. */
-    static final class StartException extends Exception {
-        StartException(String message) {
+    static final class StartException extends Exception implements CodedError {
+
+        private final ErrorCode code;
+
+        StartException(ErrorCode code, String message) {
             super(message);
+            this.code = code;
+        }
+
+        @Override
+        public ErrorCode code() {
+            return code;
         }
     }
 
@@ -49,15 +59,16 @@ final class ServerRuntime implements AutoCloseable {
 
     static ServerRuntime start(Path stateDir, Path filesDir, InetSocketAddress listen, Duration lockWait)
             throws StartException, IOException {
-        Files.createDirectories(stateDir);
         if (OneWriter.agentRunning(stateDir)) {
-            throw new StartException("a NodeFileSync server is already running on " + stateDir);
+            throw new StartException(ErrorCode.SERVER_ALREADY_RUNNING,
+                    "a NodeFileSync server is already running on " + stateDir);
         }
         StateLock lock;
         try {
             lock = StateLock.acquire(stateDir, lockWait);
         } catch (LockTimeoutException e) {
-            throw new StartException("the state folder " + stateDir + " is locked by another process: " + e.getMessage());
+            throw new StartException(ErrorCode.STATE_LOCKED,
+                    "the state folder " + stateDir + " is locked by another process: " + e.getMessage());
         }
         ServerServices services = null;
         ControlServer control = null;
@@ -93,7 +104,7 @@ final class ServerRuntime implements AutoCloseable {
                     .build()
                     .start();
         } catch (IOException e) {
-            throw new StartException("cannot listen on " + listen + ": " + e.getMessage());
+            throw new StartException(ErrorCode.CANNOT_LISTEN, "cannot listen on " + listen + ": " + e.getMessage());
         }
     }
 

@@ -9,6 +9,8 @@ import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
 import ro.deiutzentertainment.nodefilesync.core.ShareStopped;
 import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
@@ -102,9 +104,8 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
             response.onNext(TEnrollResponse.newBuilder().setDeviceId(e.deviceId()).setDeviceSecret(e.secret()).build());
             response.onCompleted();
         } catch (EnrollmentException e) {
-            Status status = e.reason() == EnrollmentException.Reason.INVALID_NAME
-                    ? Status.INVALID_ARGUMENT : Status.PERMISSION_DENIED;
-            response.onError(status.withDescription(e.getMessage()).asRuntimeException());
+            Status status = e.code() == ErrorCode.TOKEN_REFUSED ? Status.PERMISSION_DENIED : Status.INVALID_ARGUMENT;
+            response.onError(RemoteError.of(status, e.code(), e.getMessage()));
         }
     }
 
@@ -165,7 +166,7 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         }
         JoinResult r = joiner.join(request.getName(), request.getHeader().getDeviceId(), request.getFolderId());
         if (r.refusal() != null) {
-            response.onError(Status.FAILED_PRECONDITION.withDescription(r.refusal()).asRuntimeException());
+            response.onError(RemoteError.of(Status.FAILED_PRECONDITION, r.refusal().code(), r.refusal().reason()));
             return;
         }
         response.onNext(TCreateFolderResponse.getDefaultInstance());
@@ -186,9 +187,10 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         if (request.getReportsState() && coordinator.reportState(request.getFolderId(),
                 request.getHeader().getDeviceId(), request.getAppliedVersion(), request.getRejoining())
                 == Coordinator.StateCheck.LOST_STATE) {
-            response.onError(Status.FAILED_PRECONDITION.withDescription("this device lost its state for the share:"
+            response.onError(RemoteError.of(Status.FAILED_PRECONDITION, ErrorCode.DEVICE_STATE_LOST,
+                    "this device lost its state for the share:"
                     + " the server holds a newer version than the one this device reports. Remove the folder here,"
-                    + " then join it again into an empty folder (copy out unsent work first)").asRuntimeException());
+                    + " then join it again into an empty folder (copy out unsent work first)"));
             return;
         }
         long offset = registry.device(request.getHeader().getDeviceId())
@@ -213,13 +215,14 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
             return;
         }
         if (writer.isStopped(request.getFolderId())) {
-            response.onError(Status.FAILED_PRECONDITION.withDescription(ShareStopped.DESCRIPTION).asRuntimeException());
+            response.onError(RemoteError.of(Status.FAILED_PRECONDITION, ErrorCode.SHARE_STOPPED,
+                    ShareStopped.DESCRIPTION));
             return;
         }
         Optional<byte[]> raw = writer.readChunk(request.getFolderId(), request.getChunkId());
         if (raw.isEmpty()) {
-            response.onError(Status.NOT_FOUND.withDescription("the server does not hold chunk " + request.getChunkId()
-                    + " any more; sync again later").asRuntimeException());
+            response.onError(RemoteError.of(Status.NOT_FOUND, ErrorCode.CHUNK_NOT_ON_SERVER,
+                    "the server does not hold chunk " + request.getChunkId() + " any more; sync again later"));
             return;
         }
         byte[] compressed = TransitCodec.compress(raw.get());
@@ -269,11 +272,12 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                     folderId = part.getFolderId();
                     chunkId = part.getChunkId();
                 } else if (!folderId.equals(part.getFolderId()) || !chunkId.equals(part.getChunkId())) {
-                    fail(Status.INVALID_ARGUMENT, "one upload carries one chunk");
+                    fail(Status.INVALID_ARGUMENT, ErrorCode.UPLOAD_INVALID, "one upload carries one chunk");
                     return;
                 }
                 if (data.size() + part.getData().size() > MAX_UPLOAD_BYTES) {
-                    fail(Status.INVALID_ARGUMENT, "chunk " + chunkId + " is larger than any chunk can be");
+                    fail(Status.INVALID_ARGUMENT, ErrorCode.UPLOAD_INVALID,
+                            "chunk " + chunkId + " is larger than any chunk can be");
                     return;
                 }
                 data.writeBytes(part.getData().toByteArray());
@@ -290,7 +294,7 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                     return;
                 }
                 if (folderId == null) {
-                    fail(Status.INVALID_ARGUMENT, "the upload carried no chunk");
+                    fail(Status.INVALID_ARGUMENT, ErrorCode.UPLOAD_INVALID, "the upload carried no chunk");
                     return;
                 }
                 if (refuseUnknown(folderId, response)) {
@@ -300,28 +304,32 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                 try {
                     raw = TransitCodec.decompress(data.toByteArray(), ChunkerVersion.current().maxChunkSize());
                 } catch (TransitCodec.CorruptedTransitDataException | TransitCodec.TransitSizeLimitExceededException e) {
-                    fail(Status.INVALID_ARGUMENT, "chunk " + chunkId + " could not be read: " + e.getMessage());
+                    fail(Status.INVALID_ARGUMENT, ErrorCode.CHUNK_DAMAGED,
+                            "chunk " + chunkId + " could not be read: " + e.getMessage());
                     return;
                 }
                 try {
                     if (!store.put(folderId, chunkId, raw)) {
-                        fail(Status.INVALID_ARGUMENT, "chunk " + chunkId + " does not match its content");
+                        fail(Status.INVALID_ARGUMENT, ErrorCode.CHUNK_DAMAGED,
+                                "chunk " + chunkId + " does not match its content");
                         return;
                     }
                 } catch (InsufficientDiskSpaceException e) {
-                    fail(Status.RESOURCE_EXHAUSTED, "the server disk is full; free space on the server, then sync again");
+                    fail(Status.RESOURCE_EXHAUSTED, ErrorCode.SERVER_DISK_FULL,
+                            "the server disk is full; free space on the server, then sync again");
                     return;
                 } catch (RuntimeException e) {
-                    fail(Status.INTERNAL, "the server could not store chunk " + chunkId + ": " + e.getMessage());
+                    fail(Status.INTERNAL, ErrorCode.SERVER_STORE_FAILED,
+                            "the server could not store chunk " + chunkId + ": " + e.getMessage());
                     return;
                 }
                 response.onNext(TUploadChunkResponse.newBuilder().setStored(true).build());
                 response.onCompleted();
             }
 
-            private void fail(Status status, String message) {
+            private void fail(Status status, ErrorCode code, String message) {
                 failed = true;
-                response.onError(status.withDescription(message).asRuntimeException());
+                response.onError(RemoteError.of(status, code, message));
             }
         };
     }
@@ -351,14 +359,15 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                 return;
             }
             case WRONG_CHUNKER_VERSION -> {
-                response.onError(Status.FAILED_PRECONDITION.withDescription("the manifest was built with chunker version "
+                response.onError(RemoteError.of(Status.FAILED_PRECONDITION, ErrorCode.CHUNKER_VERSION,
+                        "the manifest was built with chunker version "
                         + request.getManifest().getChunkerVersion() + ", which this share does not use;"
-                        + " update NodeFileSync on this device").asRuntimeException());
+                        + " update NodeFileSync on this device"));
                 return;
             }
             case RETRY_LATER -> {
-                response.onError(Status.UNAVAILABLE.withDescription("the share is being moved on the server;"
-                        + " try again in a moment").asRuntimeException());
+                response.onError(RemoteError.of(Status.UNAVAILABLE, ErrorCode.SHARE_BEING_MOVED,
+                        "the share is being moved on the server; try again in a moment"));
                 return;
             }
         }
@@ -380,9 +389,10 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
 
     private RuntimeException unknown(String folderId) {
         if (state.isRetired(folderId)) {
-            return Status.FAILED_PRECONDITION.withDescription(ShareRetired.DESCRIPTION).asRuntimeException();
+            return RemoteError.of(Status.FAILED_PRECONDITION, ErrorCode.SHARE_ENDED, ShareRetired.DESCRIPTION);
         }
-        return Status.NOT_FOUND.withDescription("the server has no share with id " + folderId).asRuntimeException();
+        return RemoteError.of(Status.NOT_FOUND, ErrorCode.SHARE_NOT_FOUND,
+                "the server has no share with id " + folderId);
     }
 
     private static boolean refuseVersion(TRequestHeader header, StreamObserver<?> response) {
@@ -393,9 +403,10 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         if (ProtocolVersion.isSupported(version)) {
             return false;
         }
-        response.onError(Status.FAILED_PRECONDITION.withDescription("protocol version " + version
+        response.onError(RemoteError.of(Status.FAILED_PRECONDITION, ErrorCode.PROTOCOL_VERSION, "protocol version "
+                + version
                 + " is not supported by this server (it speaks " + ProtocolVersion.CURRENT
-                + "); update NodeFileSync on this device").asRuntimeException());
+                + "); update NodeFileSync on this device"));
         return true;
     }
 }

@@ -1,6 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.core.manifest.HashMemory;
 import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
@@ -54,13 +55,14 @@ public final class ServerDevice {
      * @param notReady         files that were locked or still changing
      * @param refused          entries the share does not take, and why
      * @param deletionsStopped why deletions were not sent, or empty
-     * @param problem          why nothing was done (folder missing or unreadable, share moving), or empty
+     * @param problem          why nothing was done (folder missing or unreadable, share moving), with its code, or empty
      */
     public record Outcome(int sent, int deleted, int held, List<String> notReady, List<RefusedEntry> refused,
                           String deletionsStopped, String problem) {
 
-        static Outcome problem(String text) {
-            return new Outcome(0, 0, 0, List.of(), List.of(), "", text);
+        /** An outcome in which nothing was sent because of the problem. */
+        public static Outcome problem(ErrorCode code, String text) {
+            return new Outcome(0, 0, 0, List.of(), List.of(), "", code.in(text));
         }
     }
 
@@ -91,11 +93,12 @@ public final class ServerDevice {
     public Outcome look(String folderId) {
         Optional<TServerFolder> folder = state.folder(folderId);
         if (folder.isEmpty()) {
-            return Outcome.problem("the share no longer exists");
+            return Outcome.problem(ErrorCode.SHARE_NOT_FOUND, "the share no longer exists");
         }
         return writer.exclusive(folderId, () -> {
             writer.forgetOwnWrites(folderId);
-            Outcome last = Outcome.problem("the share is being moved; trying again later");
+            Outcome last = Outcome.problem(ErrorCode.SHARE_BEING_MOVED,
+                    "the share is being moved; trying again later");
             for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
                 if (coordinator.isMoving(folderId)) {
                     return last;
@@ -105,7 +108,8 @@ public final class ServerDevice {
                     return outcome;
                 }
             }
-            return Outcome.problem("devices keep changing the share; trying again later");
+            return Outcome.problem(ErrorCode.SHARE_KEPT_CHANGING,
+                    "devices keep changing the share; trying again later");
         });
     }
 
@@ -113,7 +117,8 @@ public final class ServerDevice {
     private Outcome once(String folderId, TServerFolder folder) {
         Path root = Path.of(folder.getPath()).toAbsolutePath().normalize();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-            return Outcome.problem("the folder " + root + " is missing or is not a folder; nothing was changed");
+            return Outcome.problem(ErrorCode.SHARE_FOLDER_UNREADABLE,
+                    "the folder " + root + " is missing or is not a folder; nothing was changed");
         }
         TMetadata manifest = state.manifest(folderId);
         Map<String, TFileMetadata> indexed = Files.exists(state.indexFile(folderId)) || manifest.getFilesCount() > 0
@@ -124,7 +129,7 @@ public final class ServerDevice {
         try {
             scanned = builder.build();
         } catch (UnreadableRootException e) {
-            return Outcome.problem(e.getMessage());
+            return Outcome.problem(ErrorCode.SHARE_FOLDER_UNREADABLE, e.getMessage());
         }
         Map<String, TFileMetadata> local = new TreeMap<>(Coordinator.BYTE_ORDER);
         for (TFileMetadata f : scanned.getFilesList()) {
@@ -214,7 +219,8 @@ public final class ServerDevice {
                     return null;
                 }
                 default -> {
-                    return Outcome.problem("the share could not take the changes now; trying again later");
+                    return Outcome.problem(ErrorCode.SHARE_CHANGES_NOT_TAKEN,
+                            "the share could not take the changes now; trying again later");
                 }
             }
         }

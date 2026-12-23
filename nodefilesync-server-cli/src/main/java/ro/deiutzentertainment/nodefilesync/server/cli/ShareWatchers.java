@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server.cli;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderSupervisor;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
@@ -86,7 +87,7 @@ final class ShareWatchers implements AutoCloseable {
                 }
             }
         } catch (RuntimeException e) {
-            err.println("could not read the share list: " + e.getMessage());
+            err.println(ErrorCode.SHARE_LIST_UNREADABLE.in("could not read the share list: " + e.getMessage()));
             return;
         }
         workers.retainOnly(wanted);

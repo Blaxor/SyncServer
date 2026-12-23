@@ -3,6 +3,7 @@ package ro.deiutzentertainment.nodefilesync.cli;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.CaseSensitivity;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
@@ -30,7 +31,7 @@ public final class CheckCommand implements Callable<Integer> {
     public Integer call() {
         Path absolute = path.toAbsolutePath().normalize();
         if (!Files.exists(absolute, LinkOption.NOFOLLOW_LINKS)) {
-            System.err.println("check: " + path + " does not exist");
+            System.err.println(ErrorCode.PATH_NOT_FOUND.in("check: " + path + " does not exist"));
             return 1;
         }
 
@@ -39,7 +40,8 @@ public final class CheckCommand implements Callable<Integer> {
                 .filter(f -> absolute.startsWith(f.localPath()))
                 .findFirst();
         if (owner.isEmpty()) {
-            System.err.println("check: " + path + " is not inside any registered folder");
+            System.err.println(ErrorCode.PATH_NOT_IN_FOLDER.in(
+                    "check: " + path + " is not inside any registered folder"));
             return 1;
         }
         FolderRecord folder = owner.get();

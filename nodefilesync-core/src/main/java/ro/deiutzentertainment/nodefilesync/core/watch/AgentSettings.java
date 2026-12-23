@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.core.watch;
 
+import ro.deiutzentertainment.nodefilesync.core.error.SettingException;
 
 import java.time.Duration;
 import java.util.function.UnaryOperator;
@@ -19,10 +20,10 @@ public record AgentSettings(Duration versionCheck, Duration rescan, Duration cha
     public static final String VERSION_CHECK_VARIABLE = "NODEFILESYNC_VERSION_CHECK_SECONDS";
     public static final String RESCAN_VARIABLE = "NODEFILESYNC_RESCAN_SECONDS";
 
-    /** The longest interval accepted for a check or a rescan. */
     /** How long local deletions are held back before they are sent, unless set otherwise. */
     public static final Duration DEFAULT_DELETION_HOLD = Duration.ofSeconds(60);
 
+    /** The longest interval accepted for a check or a rescan. */
     public static final Duration LONGEST_INTERVAL = Duration.ofDays(7);
 
     public static final AgentSettings DEFAULT = new AgentSettings(Duration.ofMinutes(1), Duration.ofHours(1),
@@ -44,10 +45,10 @@ public record AgentSettings(Duration versionCheck, Duration rescan, Duration cha
         try {
             seconds = Long.parseLong(text.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(name + " must be a whole number of seconds, not '" + text + "'");
+            throw new SettingException(name + " must be a whole number of seconds, not '" + text + "'");
         }
         if (seconds < 1 || seconds > LONGEST_INTERVAL.toSeconds()) {
-            throw new IllegalArgumentException(name + " must be between 1 and " + LONGEST_INTERVAL.toSeconds()
+            throw new SettingException(name + " must be between 1 and " + LONGEST_INTERVAL.toSeconds()
                     + " seconds, not " + seconds);
         }
         return Duration.ofSeconds(seconds);

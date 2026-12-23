@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderNameRules;
 
 import java.util.Collection;
@@ -20,9 +21,9 @@ public final class ShareNameRules {
     /**
      * @param name          the proposed share name
      * @param existingNames names of the shares the server already holds
-     * @return null if the name is accepted, otherwise the reason it is refused
+     * @return null if the name is accepted, otherwise why it is refused
      */
-    public static String validate(String name, Collection<String> existingNames) {
+    public static Refusal validate(String name, Collection<String> existingNames) {
         return FolderNameRules.validate(name, existingNames);
     }
 }
