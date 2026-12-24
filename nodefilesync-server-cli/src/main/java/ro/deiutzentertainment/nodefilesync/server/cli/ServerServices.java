@@ -15,6 +15,7 @@ import ro.deiutzentertainment.nodefilesync.server.ShareJoiner;
 import ro.deiutzentertainment.nodefilesync.server.ShareRetirer;
 import ro.deiutzentertainment.nodefilesync.server.ShareWriter;
 import ro.deiutzentertainment.nodefilesync.server.SyncServiceImpl;
+import ro.deiutzentertainment.nodefilesync.server.TicketSigner;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -82,7 +83,7 @@ public final class ServerServices implements AutoCloseable {
         ServerIndex index = new ServerIndex(state);
         ShareWriter writer = new ShareWriter(state, index, store, coordinator, rules, alerts, FreeSpace.DISK);
         SyncServiceImpl sync = new SyncServiceImpl(registry, state, coordinator, new ShareJoiner(state, rules, alerts),
-                store, writer, clockWarning);
+                store, writer, new TicketSigner(stateDir, clock), clockWarning);
         return new ServerServices(state, registry, coordinator, mover, new ShareRetirer(state, coordinator, store, clock),
                 clock, sync, clockWarning, new ServerDevice(state, index, writer, coordinator));
     }

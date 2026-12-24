@@ -172,7 +172,7 @@ Other devices enroll again, are granted access again and join into empty folders
 - The server keeps an index too; it is a cache rebuilt by rescan, and files plus manifest win.
 - Before serving a chunk, size and modified time are checked and the bytes re-hashed. On mismatch the file is rescanned (one rescan at a time per file), the answer is "not available", and the chunk is withdrawn from the held-chunk report.
 - **Temporary space** is outside synced folders and on the same filesystem as the folder, so the replace is a rename. On the server it is a reserved directory on the files mount that no share may use. Where a same-filesystem location is impossible (for example a folder on another Windows drive), a hidden temporary name inside the folder is used; it is never scanned or synced. Assembling a file can need a full-size scratch copy.
-- Verified chunks survive restarts and are removed when superseded. An age or size limit for abandoned chunks is set in D6; reaching it pauses the folder and deletes nothing.
+- Verified chunks survive restarts and are removed when superseded. Abandoned chunks have no age or size limit (decided 2026-12-24, replacing the planned limit that would pause the folder).
 - Subfolders are manifest entries, so empty folders sync and folder deletes and renames propagate.
 - State, outside synced folders:
   - Server: `folders/<id>/manifest.pb`, `index.pb`, `devices.pb` (applied version per device, heartbeat, removal records)
@@ -190,6 +190,7 @@ Other devices enroll again, are granted access again and join into empty folders
   5. A chunk failing its hash is discarded and re-requested. A source failing repeatedly is skipped for that sync and shown in `status`.
   6. A device still downloading serves the verified chunks it has and reports them in batches (at join, after restart, periodically). Temporary chunks are released only after serves in flight finish.
   7. Request counts, timeouts and thresholds are tuned in D6.
+  8. Devices reach each other over one fixed port, 7444 by default and changeable in the settings (decided 2026-12-24). When a device cannot be reached there, for example behind a firewall, its chunks come from the server.
 - Compression is always on, no setting: every chunk and file list is zstd-compressed in transit (`zstd-jni`). Hashes, index and files on disk stay uncompressed.
 - Triggers: file watcher, scheduled metadata version check (every minute), hourly rescan (both configurable), manual CLI.
 - **The server is also a device (decided 2026-12-13, replacing the earlier position that the server does not notice edits made directly in its share files):** as in Syncthing, edits made directly in a share's folder on the server spread like any device's. `admin start` runs one watcher per share with the agent's rules: a change is looked at after the 5 s send delay without further changes, a file that is locked or keeps changing is "not ready" and retried with growing waits, the watch is repaired at every check interval, the whole folder is looked at again every rescan interval (hourly) and on start, so edits made while the server was down are found. A look compares the folder with the share index, which is what the server last wrote there, and sends the difference as a push by the device id `server` through the coordinator, so version, conflict, refusal and deletion-note rules are the ones devices follow. Because the comparison is against what the server wrote itself and runs while no device push is being written, a file written for a device push is never taken for a server edit. A file changed both here and by a device (not yet written) goes to the newer one, as on devices. A file that is gone is held back 60 s and sent as a deletion by `server` only if the same deletions are still gone after the hold; a file a device edited meanwhile is kept. Nothing is deleted while the folder or its marker (holding the share's id) is missing, and an entry that cannot be read, or lies under one that cannot, is neither sent nor deleted. `server` is no member of a share, so it never holds a deletion note back. `admin folder pause <name>` and `resume <name>` stop and restart the watch per share (kept across restarts; resume starts with a look), and `admin status` shows each share's watcher state, the last look, files not ready and the last problem. Not covered: a file renamed on the server to a name the share refuses is reported, but its old name is still deleted after the hold.
@@ -361,6 +362,7 @@ Testing: multi-container Docker environment allowed by the user; see `docs/TEST-
 | Clock offset that raises a warning | 5 min |
 | File listed as "changing" | 5 min |
 | Ticket lifetime | 15 min |
+| Port between devices | 7444 |
 | Access request expiry / reason length | never / 200 characters |
 | Recovery code | 15 min, 5 attempts |
 | Device name length / folder name part length | 63 characters (folder names have no depth limit) |
@@ -370,6 +372,6 @@ Testing: multi-container Docker environment allowed by the user; see `docs/TEST-
 Open, to be settled while building:
 - D1: chunk size limits (measured).
 - D2: Unix socket path length, socket and lock on Docker Desktop mounts.
-- D6: swarm request counts, timeouts and thresholds; limit for abandoned chunks.
+- D6: swarm request counts, timeouts and thresholds.
 - Telling a rename to a refused name apart from a delete (D2/D4); detecting a mountpoint inside the container.
 - Not in v1: device rename, per-device opt-out from serving chunks, `device list --removed` / `forget`.

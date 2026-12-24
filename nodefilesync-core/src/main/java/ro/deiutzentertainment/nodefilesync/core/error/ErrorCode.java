@@ -91,6 +91,12 @@ public enum ErrorCode {
             "Read the rest of the message and sync again. If it stays, report it with the whole message."),
     SERVER_ERROR("SYNC-221", "The server gave an answer the device did not expect.",
             "Look at the server's log and try again. If it stays, report it with the whole message."),
+    TICKET_EXPIRED("SYNC-222", "The permission to get files from another device has expired.",
+            "Nothing is needed; the device asks the server for a new one."),
+    TICKET_REFUSED("SYNC-223", "Another device did not accept the permission to get files from it.",
+            "Nothing is needed; the files come from the server instead."),
+    TICKET_NOT_ISSUED("SYNC-224", "The server does not let these two devices share the folder's files with each other.",
+            "Nothing is needed; the files come from the server. If it stays, check that both devices are enrolled and have joined the share."),
 
     // 3xx: shares, share names and folders on this device
 

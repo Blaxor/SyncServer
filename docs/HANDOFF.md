@@ -1,18 +1,15 @@
-# NodeFileSync — Handoff note — 2026-12-12
+# NodeFileSync — Handoff note — 2026-12-24
 
-Remote: `Blaxor/SyncServer`. Long-lived branches: `develop` (PRs target it) and `master`.
-Current work: `feature/epic/NFILESYNC-21-automatic-sync-for-game-saves` (D5), pushed up to `2d40de5`; bug-fix commits after it are local.
-Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #5 open) ← D4
-`feature/epic/NFILESYNC-20-deletions-and-leaving-folders` (local) ← D5 (local).
+Remote: `Blaxor/SyncServer`. `develop` is the default branch and the PR target; `master` is production (release only when asked).
+Current work: D6 swarm transfer, epic branch `feature/epic/NFILESYNC-22-swarm-transfer`, tasks in the order -40, -39, -16, -41. The tickets between devices (-40) are built; next is the swarm itself (-39).
 
 ## State
-- **D1 and D2 are merged into `develop`.** D3 is pushed as PR #5 (open).
-- **D3, D4 and D5 are In Review By Human** (epics NFILESYNC-19, -20, -21 and all their tasks).
+- **D1 to D5, their bug fixes and the error codes (-70) are merged into `develop`** and in Internal Testing.
   - D4 commits: `a3d5cb2` deletion notes (-33), `2536222` apply deletions with 60 s hold, `status --deleted` (-34),
     `66b3e07` `folder remove` and `admin folder unshare` (-35), `00a6be9` D4 tests and lessons (-36).
   - D5 commits: `cde705a` `run` agent with watcher and checks (-15), `87cf493` control channel, stop, install,
     status, logs (-37), `fd3b403` D5 tests and lessons (-38), `17aac2f` release jars, README setup guide, game-save run (-17).
-- Full suite: 1391 runs, 0 failures, 0 skipped.
+- Full suite: 1454 runs, 0 failures, 0 skipped (2026-12-24, with the D6 tickets).
   System test `system-test/run.sh`: 37 passed.
 - Release jars: `mvn -B -DskipTests package` → `nodefilesync-client-cli/target/release/nodefilesync-client.jar`,
   `nodefilesync-server-cli/target/release/nodefilesync-server.jar`.
@@ -30,7 +27,7 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
 - `docs/reviews/` stays uncommitted.
 
 ## Open
-- Bug fixes 2026-12-18..20 on the D5 branch, local, NOT pushed (all In Review By Human): -56 `e6fea56`, -57 `6b29598`,
+- Bug fixes 2026-12-18..20 (merged): -56 `e6fea56`, -57 `6b29598`,
   -58 `bb6ab6d`, -59 `9f5ecf6`, -60 `7ac2d95`, -61 `4dcdbb3`, -64 `f673ffd`, -62 `ce7c067`; -63 was already fixed by -65/-66.
   Suite 1391 runs, 0 failures, 0 skipped; system test 37 passed. No `@Disabled` tests left.
   User decisions 2026-12-20 (design doc): scan reuses the hash when size and mtime are unchanged; server index cache kept,
@@ -42,7 +39,7 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
   lost state checked against what the device last reported; no journal, deletion notes stay until the device reports the applied version;
   Windows client uses a Unix-domain socket, not a named pipe; `folder remove` needs `--yes` while the agent runs;
   Linux autostart without login needs `loginctl enable-linger` (printed only).
-- User decisions of 2026-12-13, built as follow-ups (all In Review By Human): failed delete stays pending (-65); type changes,
+- User decisions of 2026-12-13, built as follow-ups (merged): failed delete stays pending (-65); type changes,
   case-only and folder renames (-66); retry cap 5 min, "changing" status, device names (-67); server watches its own shares (-68).
 - Open points: a server-side rename to a refused name still deletes the old name after the hold (documented);
   a lost index.pb with a populated manifest makes earlier server edits count as written (not in the design doc yet).
@@ -56,12 +53,12 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
   3. D4: the 60 s deletion hold is undefined for manual `sync` before the agent exists (D5). [`sync` waits out the hold and shows it]
   4. ~~D3-D7: the server does not notice edits made directly in its own share files.~~ RESOLVED 2026-12-13: the server watches its shares like a device (design doc section 4, "The server is also a device").
   5. D2/D7: server `status`, `access`, `sync` are not covered by the D2 admin-only channel. [channel carries every server command]
-  6. D6: peer address and port, and containers or firewalls that block direct connections, are not specified. [configurable port; fall back to server; D6 open question]
+  6. ~~D6: peer address and port.~~ DECIDED 2026-12-24: one fixed port, 7444, changeable; an unreachable device is replaced by the server (design doc section 4).
   7. Small: no `folder remove` before D4; `recover accept` missing from the command table; `-13` lacks a blocker link on `-12`.
 - Commit and push: only when the user asks.
 
 ## Next
-D6 (swarm transfer) after the user reviews D3-D5. Its Syncthing lessons: `docs/syncthing-lessons/later-deliverables.md`, D6 section.
+D6. User decisions 2026-12-24: the port above; no limit on abandoned download data. Syncthing lessons: `docs/syncthing-lessons/later-deliverables.md`, D6 section. Then D7 (agent access).
 
 ## Environment notes
 - No JDK or Maven here; builds run in containers (rules in `/data/CLAUDE.md`; command in TEST-PLAN or the D3 worker brief:

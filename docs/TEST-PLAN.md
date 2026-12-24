@@ -86,7 +86,7 @@ These are the themes; each deliverable's plan lists its 50 or more cases, with a
 | D3 | empty join, non-empty join refused; both edit, newest wins; edit while offline; interrupted join resumes; stale push retried; deletes not sent; clock behind and ahead ordered by corrected UTC; warning beyond 5 minutes, sync completes; append during hashing; replace blocked then local edit before retry (edit survives) |
 | D4 | offline edit against later delete (kept); delete of unchanged file; note removal after all members; lost-state device; 60 s hold; complete `rm -rf`; interrupted `rm -rf` (expected to spread); empty mount; missing and wrong-id marker; scan error subtree; never-indexed file not sent as deleted; journal replay with a re-created file; delete from a device with a wrong clock (syncs normally); folder remove (changed file kept, excluded counted, leave only, `--force`) and unshare |
 | D5 | watcher, 5 s delay, 1 min check, hourly rescan; "changing" after 5 minutes; agent control channel, other user refused, hung agent; restart and autostart; game-save run PC to laptop |
-| D6 | two sources feed one device directly; source dies; partial devices share; stale availability; duplicate requests at the end; damaged chunk and failing source; large folder; abandoned-chunk limit; power loss |
+| D6 | two sources feed one device directly; source dies; partial devices share; stale availability; duplicate requests at the end; damaged chunk and failing source; large folder; device port blocked; power loss |
 | D7 | request, approve, deny, revoke; revoke against approve; untrust; hostile reason text; read-only push rejected and file restored; new local file allowed; overlay not seen as edit, cleared on upgrade and revoke; peer ticket refused when expired or for another folder, and after revoke once expired |
 | D8 | unattended container setup; create privilege; privilege changes; replacing token; quota refusal, shrink allowed, owner removed, bounded overshoot; retention removal, warning, downtime and restarts, returning device |
 | D9 | rebuild from a trusted device; non-empty volumes refused; wrong and expired code; second device refused; read-only flag; pending delete handling; interrupted recovery; other devices rejected until enrolled again |
@@ -1325,3 +1325,36 @@ Run on the user's own machines, with copies of real saves (never the only copy);
 | D5-M23 | On the laptop (no command typed) start the game | The game loads the save from the PC session; the file sizes and times match the PC |
 | D5-M24 | Play on the laptop, quit, wait 15 seconds, then start the game on the PC | The PC continues from the laptop's session; `nodefilesync logs` on the PC shows the received files |
 | D5-M25 | Shut the laptop down, play on the PC, start the laptop | The laptop's agent catches up on its own and the game continues from the PC's last save |
+
+## D6 cases (NFILESYNC-22)
+
+### Tickets between devices (NFILESYNC-40)
+
+24 automated cases `D6-001` to `D6-024`. The server signs a ticket for two devices that both joined the share; the serving device checks the signature, the devices, the folder and the 15 minutes. `mvn test`: 1454 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-001 | A ticket for this device and folder is accepted | Unit | TicketVerifierTest |
+| D6-002 | A missing ticket is refused | Unit | TicketVerifierTest |
+| D6-003 | A ticket stops working at its expiry time | Unit | TicketVerifierTest |
+| D6-004 | A ticket for another folder is refused | Unit | TicketVerifierTest |
+| D6-005 | A ticket for another serving device is refused | Unit | TicketVerifierTest |
+| D6-006 | A ticket signed with another key is refused | Unit | TicketVerifierTest |
+| D6-007 | A ticket changed after signing is refused | Unit | TicketVerifierTest |
+| D6-008 | A signature of the wrong length is refused | Unit | TicketVerifierTest |
+| D6-009 | Signed bytes that are not a ticket are refused | Unit | TicketVerifierTest |
+| D6-010 | A ticket larger than any real one is refused | Unit | TicketVerifierTest |
+| D6-011 | A server key that is not a key is reported | Unit | TicketVerifierTest |
+| D6-012 | An issued ticket names both devices and the folder and lasts fifteen minutes | Unit | TicketSignerTest |
+| D6-013 | The serving device accepts an issued ticket until it expires | Unit | TicketSignerTest |
+| D6-014 | The key stays the same after a restart | Unit | TicketSignerTest |
+| D6-015 | The key file is readable by its owner only | Unit | TicketSignerTest |
+| D6-016 | A damaged key file is reported and not replaced | Unit | TicketSignerTest |
+| D6-017 | A member gets a ticket that the serving device accepts | Integration | PeerTicketCallsTest |
+| D6-018 | A device that did not join the share gets no ticket | Integration | PeerTicketCallsTest |
+| D6-019 | No ticket is issued for a serving device outside the share | Integration | PeerTicketCallsTest |
+| D6-020 | A device that left the share gets no ticket | Integration | PeerTicketCallsTest |
+| D6-021 | No ticket is issued for a removed serving device | Integration | PeerTicketCallsTest |
+| D6-022 | An unknown share is named as the reason | Integration | PeerTicketCallsTest |
+| D6-023 | A device without valid credentials gets neither ticket nor key | Integration | PeerTicketCallsTest |
+| D6-024 | An unsupported protocol version is refused | Integration | PeerTicketCallsTest |

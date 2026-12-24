@@ -29,6 +29,10 @@ import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderSummary;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TGetManifestResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TGetPeerTicketRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TGetPeerTicketResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TGetTicketKeyRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TGetTicketKeyResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
@@ -64,6 +68,7 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     private final ShareJoiner joiner;
     private final ChunkStore store;
     private final ShareWriter writer;
+    private final TicketSigner tickets;
     private final Duration clockWarning;
 
     /** The default clock offset that raises a warning. */
@@ -73,13 +78,13 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     static final int DOWNLOAD_PART_BYTES = 256 * 1024;
 
     public SyncServiceImpl(DeviceRegistry registry, ServerState state, Coordinator coordinator, ShareJoiner joiner,
-                           ChunkStore store, ShareWriter writer) {
-        this(registry, state, coordinator, joiner, store, writer, DEFAULT_CLOCK_WARNING);
+                           ChunkStore store, ShareWriter writer, TicketSigner tickets) {
+        this(registry, state, coordinator, joiner, store, writer, tickets, DEFAULT_CLOCK_WARNING);
     }
 
     /** @param clockWarning a device clock offset larger than this, either way, is shown as a warning */
     public SyncServiceImpl(DeviceRegistry registry, ServerState state, Coordinator coordinator, ShareJoiner joiner,
-                           ChunkStore store, ShareWriter writer, Duration clockWarning) {
+                           ChunkStore store, ShareWriter writer, TicketSigner tickets, Duration clockWarning) {
         this.clockWarning = clockWarning;
         this.registry = registry;
         this.state = state;
@@ -87,6 +92,7 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         this.joiner = joiner;
         this.store = store;
         this.writer = writer;
+        this.tickets = tickets;
     }
 
     /** The service with every call except Enroll checked by {@link AuthInterceptor}. */
@@ -231,6 +237,35 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
             response.onNext(TDownloadChunkResponse.newBuilder().setData(ByteString.copyFrom(compressed, from, length))
                     .build());
         }
+        response.onCompleted();
+    }
+
+    /** Issues a ticket for reading a share's chunks from another device; both devices must hold the share. */
+    @Override
+    public void getPeerTicket(TGetPeerTicketRequest request, StreamObserver<TGetPeerTicketResponse> response) {
+        if (refuseVersion(request.getHeader(), response) || refuseUnknown(request.getFolderId(), response)) {
+            return;
+        }
+        String folderId = request.getFolderId();
+        String requesterId = request.getHeader().getDeviceId();
+        String servingDeviceId = request.getServingDeviceId();
+        if (!coordinator.isMember(folderId, requesterId) || !coordinator.isMember(folderId, servingDeviceId)) {
+            response.onError(RemoteError.of(Status.PERMISSION_DENIED, ErrorCode.TICKET_NOT_ISSUED,
+                    "both devices must have joined the share"));
+            return;
+        }
+        response.onNext(TGetPeerTicketResponse.newBuilder()
+                .setTicket(tickets.issue(requesterId, servingDeviceId, folderId)).build());
+        response.onCompleted();
+    }
+
+    @Override
+    public void getTicketKey(TGetTicketKeyRequest request, StreamObserver<TGetTicketKeyResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        response.onNext(TGetTicketKeyResponse.newBuilder()
+                .setPublicKey(ByteString.copyFrom(tickets.publicKey())).build());
         response.onCompleted();
     }
 
