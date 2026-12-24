@@ -4,6 +4,8 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderNameRules;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderPathConflictException;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
@@ -44,7 +46,8 @@ public final class FolderAddCommand implements Callable<Integer> {
         try {
             credentials = SyncRunner.credentials();
         } catch (IOException e) {
-            System.err.println("folder add: could not read this device's enrollment: " + e.getMessage());
+            System.err.println(ErrorCode.ENROLLMENT_UNREADABLE.in(
+                    "folder add: could not read this device's enrollment: " + e.getMessage()));
             return 1;
         }
         if (credentials.isEmpty()) {
@@ -58,7 +61,7 @@ public final class FolderAddCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         if (name == null || name.isBlank()) {
-            System.err.println("folder add: --name must not be blank");
+            System.err.println(ErrorCode.SHARE_NAME_EMPTY.in("folder add: --name must not be blank"));
             return 1;
         }
 
@@ -66,14 +69,15 @@ public final class FolderAddCommand implements Callable<Integer> {
         List<String> existingNames = new ArrayList<>();
         for (FolderRecord existing : registry.findAll()) {
             if (existing.name().equalsIgnoreCase(name)) {
-                System.err.println("folder add: a folder named '" + existing.name() + "' is already registered");
+                System.err.println(ErrorCode.FOLDER_ALREADY_REGISTERED.in(
+                        "folder add: a folder named '" + existing.name() + "' is already registered"));
                 return 1;
             }
             existingNames.add(existing.name());
         }
-        String nameProblem = FolderNameRules.validate(name, existingNames);
+        Refusal nameProblem = FolderNameRules.validate(name, existingNames);
         if (nameProblem != null) {
-            System.err.println("folder add: " + nameProblem);
+            System.err.println(nameProblem.code().in("folder add: " + nameProblem.reason()));
             return 1;
         }
         String folderName = FolderNameRules.normalize(name);
@@ -82,7 +86,11 @@ public final class FolderAddCommand implements Callable<Integer> {
         try {
             normalizedExcludes = FolderExcludeSupport.collect(excludes, excludeFile);
         } catch (IOException e) {
-            System.err.println("folder add: could not read --exclude-file " + excludeFile + ": " + e.getMessage());
+            System.err.println(ErrorCode.EXCLUDE_FILE_UNREADABLE.in(
+                    "folder add: could not read --exclude-file " + excludeFile + ": " + e.getMessage()));
+            return 1;
+        }
+        if (!FolderExcludeSupport.tryCompile(normalizedExcludes)) {
             return 1;
         }
 
@@ -99,10 +107,11 @@ public final class FolderAddCommand implements Callable<Integer> {
             System.out.println("Added folder '" + added.name() + "' at " + added.localPath() + " (id " + added.id() + ")");
             return upload(added);
         } catch (FolderPathConflictException e) {
-            System.err.println("folder add: " + e.getMessage());
+            System.err.println(e.code().in("folder add: " + e.getMessage()));
             return 1;
         } catch (UncheckedIOException e) {
-            System.err.println("folder add: " + e.getCause().getMessage());
+            System.err.println(ErrorCode.of(e, ErrorCode.LOCAL_FOLDER_NOT_WRITABLE).in(
+                    "folder add: " + e.getMessage() + ": " + e.getCause().getMessage()));
             return 1;
         }
     }

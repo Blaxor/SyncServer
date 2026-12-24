@@ -1,12 +1,13 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
-import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateDirectory;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.StateLock;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
 import ro.deiutzentertainment.nodefilesync.core.folder.CaseSensitivity;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
@@ -99,7 +100,8 @@ public final class FolderRemove {
         if (deleting) {
             String unsafe = unsafeReason(folder);
             if (unsafe != null) {
-                err.println("folder remove: " + root + " is " + unsafe + "; nothing was changed");
+                err.println(ErrorCode.UNSAFE_TO_DELETE.in(
+                        "folder remove: " + root + " is " + unsafe + "; nothing was changed"));
                 return 1;
             }
         }
@@ -123,8 +125,7 @@ public final class FolderRemove {
             } catch (FolderSync.SyncException e) {
                 contact = Contact.NO_SHARE;
             } catch (StatusRuntimeException e) {
-                if (e.getStatus().getCode() != Status.Code.UNAVAILABLE
-                        && e.getStatus().getCode() != Status.Code.DEADLINE_EXCEEDED) {
+                if (SyncRunner.code(e) != ErrorCode.SERVER_UNREACHABLE) {
                     err.println("folder remove: " + SyncRunner.describe(e, "the server"));
                     return 1;
                 }
@@ -134,9 +135,9 @@ public final class FolderRemove {
                 notHeld = notHeld(lastSent, server, scan.excludes());
             }
             if (!options.force()) {
-                String refusal = refusal(contact, deleting, scan, notHeld);
+                Refusal refusal = refusal(contact, deleting, scan, notHeld);
                 if (refusal != null) {
-                    err.println("folder remove: " + refusal + "; nothing was changed");
+                    err.println(refusal.code().in("folder remove: " + refusal.reason() + "; nothing was changed"));
                     return 1;
                 }
             }
@@ -184,8 +185,9 @@ public final class FolderRemove {
                 deleteCopy(folder, lastSent, finalScan);
             }
         } catch (LockTimeoutException e) {
-            err.println("folder remove: a sync of '" + name + "' is still running; the folder is paused and marked"
-                    + " as being removed. Run 'nodefilesync folder remove " + name + "' again to finish");
+            err.println(ErrorCode.SYNC_ALREADY_RUNNING.in(
+                    "folder remove: a sync of '" + name + "' is still running; the folder is paused and marked"
+                    + " as being removed. Run 'nodefilesync folder remove " + name + "' again to finish"));
             return 1;
         }
 
@@ -256,19 +258,23 @@ public final class FolderRemove {
         return null;
     }
 
-    private String refusal(Contact contact, boolean deleting, Scan scan, int notHeld) {
+    /** Why the device may not leave without --force, or null when it may. */
+    private static Refusal refusal(Contact contact, boolean deleting, Scan scan, int notHeld) {
         return switch (contact) {
-            case UNREACHABLE -> "the server cannot be reached; try again later, or use --force to leave anyway"
-                    + (deleting ? " (" + scan.counts().unsent() + " unsent changes would be lost)" : "");
-            case NO_SHARE -> "the server has no share with this id; use --force to leave anyway";
+            case UNREACHABLE -> new Refusal(ErrorCode.SERVER_UNREACHABLE,
+                    "the server cannot be reached; try again later, or use --force to leave anyway"
+                            + (deleting ? " (" + scan.counts().unsent() + " unsent changes would be lost)" : ""));
+            case NO_SHARE -> new Refusal(ErrorCode.SHARE_NOT_FOUND,
+                    "the server has no share with this id; use --force to leave anyway");
             default -> {
                 if (deleting && scan.counts().unsent() > 0) {
-                    yield scan.counts().unsent() + " local changes were not sent; run 'nodefilesync sync' first,"
-                            + " or use --force";
+                    yield new Refusal(ErrorCode.UNSENT_CHANGES, scan.counts().unsent()
+                            + " local changes were not sent; run 'nodefilesync sync' first, or use --force");
                 }
                 if (deleting && notHeld > 0) {
-                    yield notHeld + " synced files are not on the server in this version; run 'nodefilesync sync'"
-                            + " first, or use --force";
+                    yield new Refusal(ErrorCode.FILES_NOT_ON_SERVER, notHeld
+                            + " synced files are not on the server in this version; run 'nodefilesync sync' first,"
+                            + " or use --force");
                 }
                 yield null;
             }
@@ -294,7 +300,7 @@ public final class FolderRemove {
         try {
             scanned = builder.build();
         } catch (UnreadableRootException e) {
-            err.println("folder remove: " + e.getMessage());
+            err.println(e.code().in("folder remove: " + e.getMessage()));
             return null;
         }
         ExcludeMatcher excludes = ExcludeMatcher.compile(folder.excludes(), CaseSensitivity.forCurrentOs());

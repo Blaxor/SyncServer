@@ -4,6 +4,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemovalState;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
 
@@ -23,17 +24,19 @@ public final class FolderResumeCommand implements Callable<Integer> {
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> folder = FolderLookup.byName(registry, name);
         if (folder.isEmpty()) {
-            System.err.println("folder resume: no folder named '" + name + "'");
+            System.err.println(ErrorCode.NO_SUCH_FOLDER.in("folder resume: no folder named '" + name + "'"));
             return 1;
         }
         try {
             if (FolderRemovalState.read(ClientStateRoot.get(), folder.get().id()).isPresent()) {
-                System.err.println("folder resume: '" + folder.get().name() + "' is being removed from this device;"
-                        + " run 'nodefilesync folder remove " + folder.get().name() + "' again to finish");
+                System.err.println(ErrorCode.FOLDER_BEING_REMOVED.in(
+                        "folder resume: '" + folder.get().name() + "' is being removed from this device;"
+                        + " run 'nodefilesync folder remove " + folder.get().name() + "' again to finish"));
                 return 1;
             }
         } catch (IOException e) {
-            System.err.println("folder resume: could not read the folder's state: " + e.getMessage());
+            System.err.println(ErrorCode.STATE_FILE_UNREADABLE.in(
+                    "folder resume: could not read the folder's state: " + e.getMessage()));
             return 1;
         }
         if (folder.get().enabled()) {

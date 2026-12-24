@@ -7,9 +7,12 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Set;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -52,7 +55,7 @@ class ServerFolderPathRulesTest {
     @Test
     void pathOutsideAnyMountIsRefusedNamingTheFilesMount() throws IOException {
         Path outside = Files.createDirectories(tmp.resolve("layer"));
-        String reason = rules.validate(outside, List.of());
+        String reason = rules.validate(outside, List.of()).reason();
         assertNotNull(reason);
         assertTrue(reason.contains(files.toString()), reason);
     }
@@ -122,5 +125,37 @@ class ServerFolderPathRulesTest {
         Path share = Files.createDirectories(files.resolve("S"));
         Files.writeString(share.resolve(".hidden"), "x");
         assertFalse(ServerFolderPathRules.isEmptyIgnoringLostFound(share));
+    }
+
+    private static ErrorCode code(ServerFolderPathRules rules, Path candidate, Path... shares) {
+        return rules.validate(candidate, List.of(shares)).code();
+    }
+
+    @Test
+    void everyReasonToRefuseAPathHasItsOwnCode() throws IOException {
+        Path mount = Files.createDirectories(files.resolve("outer/mount"));
+        ServerFolderPathRules nested = new ServerFolderPathRules(files, state, Set.of(disk2, mount));
+        Path share = Files.createDirectories(files.resolve("share"));
+
+        assertEquals(ErrorCode.PATH_NOT_FOLDER, code(rules, files.resolve("missing")));
+        assertEquals(ErrorCode.PATH_IS_FILES_ROOT, code(rules, files));
+        assertEquals(ErrorCode.PATH_RESERVED, code(rules, Files.createDirectories(rules.temporaryDirectory())));
+        assertEquals(ErrorCode.PATH_OVERLAPS_STATE, code(rules, state));
+        assertEquals(ErrorCode.PATH_INSIDE_MOUNT, code(rules, Files.createDirectories(disk2.resolve("sub"))));
+        assertEquals(ErrorCode.PATH_CONTAINS_MOUNT, code(nested, files.resolve("outer")));
+        assertEquals(ErrorCode.PATH_NOT_ON_VOLUME, code(rules, Files.createDirectories(tmp.resolve("elsewhere"))));
+        assertEquals(ErrorCode.PATH_OVERLAPS_SHARE,
+                code(rules, Files.createDirectories(share.resolve("inner")), share));
+    }
+
+    @Test
+    void aPathTheServerMayNotWriteToHasItsOwnCode() throws IOException {
+        Path share = Files.createDirectories(files.resolve("read-only"));
+        Files.setPosixFilePermissions(share, PosixFilePermissions.fromString("r-xr-xr-x"));
+        try {
+            assertEquals(ErrorCode.PATH_NOT_WRITABLE, code(rules, share));
+        } finally {
+            Files.setPosixFilePermissions(share, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
     }
 }

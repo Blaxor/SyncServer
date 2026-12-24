@@ -1,13 +1,24 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
-/** A folder move was refused or failed; the share stays where it was. */
-public final class FolderMoveException extends Exception {
+import ro.deiutzentertainment.nodefilesync.core.error.CodedError;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 
-    public FolderMoveException(String message) {
-        super(message);
+/** A folder move was refused or failed. */
+public final class FolderMoveException extends Exception implements CodedError {
+
+    private final ErrorCode code;
+
+    public FolderMoveException(ErrorCode code, String message) {
+        this(code, message, null);
     }
 
-    public FolderMoveException(String message, Throwable cause) {
+    public FolderMoveException(ErrorCode code, String message, Throwable cause) {
         super(message, cause);
+        this.code = code;
+    }
+
+    @Override
+    public ErrorCode code() {
+        return code;
     }
 }

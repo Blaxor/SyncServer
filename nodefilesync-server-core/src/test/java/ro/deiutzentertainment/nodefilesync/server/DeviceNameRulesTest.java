@@ -43,7 +43,7 @@ class DeviceNameRulesTest {
 
     @Test
     void refusesANameTakenIgnoringCase() {
-        String reason = DeviceNameRules.validate("Laptop", List.of("laptop"));
+        String reason = DeviceNameRules.validate("Laptop", List.of("laptop")).reason();
         assertNotNull(reason);
         assertTrue(reason.contains("already"), reason);
     }

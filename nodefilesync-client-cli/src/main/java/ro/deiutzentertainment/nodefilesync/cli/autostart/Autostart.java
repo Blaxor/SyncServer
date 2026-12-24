@@ -1,5 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.cli.autostart;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -140,7 +142,8 @@ public final class Autostart {
             switch (platform) {
                 case WINDOWS -> {
                     if (runner.run(windowsCreate(launcher)) != 0) {
-                        err.println("install: Task Scheduler refused the task " + TASK_NAME);
+                        err.println(ErrorCode.AUTOSTART_REFUSED.in(
+                                "install: Task Scheduler refused the task " + TASK_NAME));
                         return 1;
                     }
                     runner.run(windowsStart());
@@ -152,20 +155,23 @@ public final class Autostart {
                     Files.writeString(unit, systemdUnit(launcher), StandardCharsets.UTF_8);
                     if (runner.run(systemctl("daemon-reload")) != 0
                             || runner.run(systemctl("enable", "--now", UNIT_NAME)) != 0) {
-                        err.println("install: systemctl --user did not accept " + UNIT_NAME + "; the unit file is at " + unit);
+                        err.println(ErrorCode.AUTOSTART_REFUSED.in(
+                                "install: systemctl --user did not accept " + UNIT_NAME + "; the unit file is at "
+                                        + unit));
                         return 1;
                     }
                     out.println("installed: " + unit + "; the agent has been started");
                     out.println("to start it at boot without logging in, run once: loginctl enable-linger");
                 }
                 default -> {
-                    err.println("install: automatic start is supported on Windows and Linux only");
+                    err.println(ErrorCode.AUTOSTART_UNSUPPORTED.in(
+                            "install: automatic start is supported on Windows and Linux only"));
                     return 1;
                 }
             }
             return 0;
         } catch (IOException e) {
-            err.println("install: " + e.getMessage());
+            err.println(ErrorCode.AUTOSTART_FAILED.in("install: " + e.getMessage()));
             return 1;
         }
     }
@@ -194,13 +200,14 @@ public final class Autostart {
                     out.println("uninstalled: " + unit + " removed; the agent no longer starts by itself");
                 }
                 default -> {
-                    err.println("uninstall: automatic start is supported on Windows and Linux only");
+                    err.println(ErrorCode.AUTOSTART_UNSUPPORTED.in(
+                            "uninstall: automatic start is supported on Windows and Linux only"));
                     return 1;
                 }
             }
             return 0;
         } catch (IOException e) {
-            err.println("uninstall: " + e.getMessage());
+            err.println(ErrorCode.AUTOSTART_FAILED.in("uninstall: " + e.getMessage()));
             return 1;
         }
     }

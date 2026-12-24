@@ -315,6 +315,9 @@ Decisions taken while building this:
 
 Server-only management commands are under `admin`; shared folders are called `folder` in every command. Full manual: `2026-11-29-nodefilesync-cli-manual.md`. `sync` shows progress in percent and bytes.
 
+### Errors
+Everything that makes a command or a sync fail, or stops a share, has its own code: `cannot reach the server [SYNC-201]`. Progress messages and plain warnings have none. The server sends the code with a failed call (gRPC trailer `error-code`) and devices decide by the code, never by the text. A code never changes its meaning and is never used again after removal. The codes, their meaning and what to do are in `docs/TROUBLESHOOTING.md`.
+
 ## 9. Build
 
 - Java 25, Maven, JUnit 5, grpc-java, picocli. groupId `ro.deiutzentertainment.nodefilesync`; the user renames the GitHub repository.

@@ -8,6 +8,7 @@ import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemovalState;
 import ro.deiutzentertainment.nodefilesync.cli.sync.ServerShares;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
@@ -35,11 +36,13 @@ public final class FolderListCommand implements Callable<Integer> {
         try {
             credentials = SyncRunner.credentials();
         } catch (IOException e) {
-            System.err.println("folder list: could not read this device's enrollment: " + e.getMessage());
+            System.err.println(ErrorCode.ENROLLMENT_UNREADABLE.in(
+                    "folder list: could not read this device's enrollment: " + e.getMessage()));
             return 1;
         }
         if (credentials.isEmpty()) {
-            System.err.println("folder list: this device is not enrolled; run 'nodefilesync enroll' first");
+            System.err.println(ErrorCode.NOT_ENROLLED.in(
+                    "folder list: this device is not enrolled; run 'nodefilesync enroll' first"));
             return 1;
         }
         ManagedChannel channel = SyncRunner.open(credentials.get());

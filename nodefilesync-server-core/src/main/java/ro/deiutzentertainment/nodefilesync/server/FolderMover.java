@@ -1,5 +1,7 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.proto.EMovePhase;
 import ro.deiutzentertainment.nodefilesync.proto.TMoveJournal;
@@ -57,34 +59,36 @@ public final class FolderMover {
     /** Moves the share's files to {@code destination}, an existing empty folder. */
     public void move(String folderId, Path destination) throws FolderMoveException {
         TServerFolder folder = state.folder(folderId)
-                .orElseThrow(() -> new FolderMoveException("no share with id " + folderId));
+                .orElseThrow(() -> new FolderMoveException(ErrorCode.SHARE_NOT_FOUND, "no share with id " + folderId));
         Path from = ServerFolderPathRules.clean(Path.of(folder.getPath()));
         Path to = ServerFolderPathRules.clean(destination);
         if (to.startsWith(from) || from.startsWith(to)) {
-            throw new FolderMoveException(to + " overlaps the share's current folder " + from);
+            throw new FolderMoveException(ErrorCode.MOVE_OVERLAPS_ITSELF,
+                    to + " overlaps the share's current folder " + from);
         }
         List<Path> others = state.folders().stream()
                 .filter(f -> !f.getFolderId().equals(folderId))
                 .map(f -> Path.of(f.getPath()))
                 .toList();
-        String reason = rules.validate(to, others);
-        if (reason != null) {
-            throw new FolderMoveException(reason);
+        Refusal refusal = rules.validate(to, others);
+        if (refusal != null) {
+            throw new FolderMoveException(refusal.code(), refusal.reason());
         }
         if (!ServerFolderPathRules.isEmptyIgnoringLostFound(to)) {
-            throw new FolderMoveException(to + " is not empty");
+            throw new FolderMoveException(ErrorCode.MOVE_TARGET_NOT_EMPTY, to + " is not empty");
         }
         long needed = sizeOf(from);
         long free = usableSpace.applyAsLong(to);
         if (free < needed) {
-            throw new FolderMoveException("not enough space at " + to + ": needs " + needed
+            throw new FolderMoveException(ErrorCode.MOVE_NOT_ENOUGH_SPACE, "not enough space at " + to + ": needs "
+                    + needed
                     + " bytes, " + free + " free");
         }
         if (state.moveJournal().isPresent()) {
-            throw new FolderMoveException("another move has not finished yet");
+            throw new FolderMoveException(ErrorCode.MOVE_NOT_FINISHED, "another move has not finished yet");
         }
         if (!coordinator.beginMove(folderId)) {
-            throw new FolderMoveException("this share is already being moved");
+            throw new FolderMoveException(ErrorCode.SHARE_BEING_MOVED, "this share is already being moved");
         }
         try {
             TMoveJournal journal = TMoveJournal.newBuilder().setFolderId(folderId)
@@ -98,15 +102,22 @@ public final class FolderMover {
                 FolderMarkerFile.write(to, folderId);
                 checkpoint.reached(MoveCheckpoint.MARKER_WRITTEN);
             } catch (IOException | UncheckedIOException | FolderMoveException e) {
-                rollBack(journal);
-                throw e instanceof FolderMoveException fme ? fme : new FolderMoveException("move failed: " + e, e);
+                try {
+                    rollBack(journal);
+                } catch (IOException left) {
+                    throw new FolderMoveException(ErrorCode.MOVE_FAILED, "move failed: " + e
+                            + "; removing the unfinished copy failed too, it is retried on restart: " + left, e);
+                }
+                throw e instanceof FolderMoveException fme ? fme
+                        : new FolderMoveException(ErrorCode.MOVE_FAILED, "move failed: " + e, e);
             }
             state.putFolder(folder.toBuilder().setPath(to.toString()).build());
             state.putMoveJournal(journal.toBuilder().setPhase(EMovePhase.E_MOVE_PHASE_SWITCHED).build());
             checkpoint.reached(MoveCheckpoint.SWITCHED);
             finishRemoval(journal);
         } catch (IOException e) {
-            throw new FolderMoveException("removing the old copy failed; it is retried on restart: " + e, e);
+            throw new FolderMoveException(ErrorCode.MOVE_OLD_COPY_LEFT,
+                    "removing the old copy failed; it is retried on restart: " + e, e);
         } finally {
             coordinator.endMove(folderId);
         }
@@ -216,7 +227,7 @@ public final class FolderMover {
                 return;
             }
         }
-        throw new FolderMoveException("files kept changing while the share was copied");
+        throw new FolderMoveException(ErrorCode.MOVE_KEPT_CHANGING, "files kept changing while the share was copied");
     }
 
     private static boolean isSkippedAtRoot(Path root, Path p) {
@@ -304,7 +315,7 @@ public final class FolderMover {
                 }
             });
         } catch (IOException e) {
-            throw new FolderMoveException("cannot read " + root + ": " + e, e);
+            throw new FolderMoveException(ErrorCode.MOVE_FAILED, "cannot read " + root + ": " + e, e);
         }
         return total[0];
     }

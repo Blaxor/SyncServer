@@ -3,6 +3,8 @@ package ro.deiutzentertainment.nodefilesync.server;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFileException;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 
@@ -327,5 +329,26 @@ class SyncthingLessonsServerStateTest {
             assertTrue(Duration.ofNanos(worst).toSeconds() < 3, "slowest read " + Duration.ofNanos(worst));
         }
         assertFalse(index.loadOrRebuild(folderId).getFilesList().isEmpty());
+    }
+
+    @Test
+    void aDamagedShareListIsReportedWithItsNameAndCode() throws IOException {
+        Path damaged = stateRoot.resolve("folders.pb");
+        Files.write(damaged, new byte[]{(byte) 0xff, (byte) 0xff});
+
+        StateFileException e = assertThrows(StateFileException.class, () -> new ServerState(stateRoot).folders());
+        assertEquals(ErrorCode.STATE_FILE_UNREADABLE, e.code());
+        assertTrue(e.getMessage().contains(damaged.toString()), e.getMessage());
+    }
+
+    @Test
+    void aStateFileThatCannotBeWrittenIsReportedWithItsNameAndCode() throws IOException {
+        Path blocked = state.indexFile(folderId);
+        Files.deleteIfExists(blocked);
+        Files.createDirectories(blocked.resolve("not-empty"));
+
+        StateFileException e = assertThrows(StateFileException.class, () -> index.rescan(folderId));
+        assertEquals(ErrorCode.STATE_NOT_WRITABLE, e.code());
+        assertTrue(e.getMessage().contains(blocked.toString()), e.getMessage());
     }
 }

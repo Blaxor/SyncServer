@@ -6,6 +6,7 @@ import picocli.CommandLine.Parameters;
 import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
 import ro.deiutzentertainment.nodefilesync.cli.agent.ActivityLog;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 import ro.deiutzentertainment.nodefilesync.cli.agent.RunningAgent;
 import ro.deiutzentertainment.nodefilesync.cli.agent.SyncAgent;
@@ -136,7 +137,8 @@ public final class StatusCommand implements Callable<Integer> {
                         + " kept files; run 'nodefilesync folder remove " + f.name() + "' again to finish");
                 removal.get().getKeptPathsList().forEach(p -> System.out.println("  kept: " + p));
             } catch (IOException e) {
-                System.err.println("status: could not read the removal state of '" + f.name() + "': " + e.getMessage());
+                System.err.println(ErrorCode.STATE_FILE_UNREADABLE.in(
+                        "status: could not read the removal state of '" + f.name() + "': " + e.getMessage()));
             }
         }
     }
@@ -147,7 +149,8 @@ public final class StatusCommand implements Callable<Integer> {
         try {
             credentials = SyncRunner.credentials();
         } catch (IOException e) {
-            System.err.println("status: could not read this device's enrollment: " + e.getMessage());
+            System.err.println(ErrorCode.ENROLLMENT_UNREADABLE.in(
+                    "status: could not read this device's enrollment: " + e.getMessage()));
             return 1;
         }
         if (credentials.isEmpty()) {
@@ -178,7 +181,7 @@ public final class StatusCommand implements Callable<Integer> {
         if (name != null) {
             Optional<FolderRecord> found = FolderLookup.byName(FolderRegistryLocator.open(), name);
             if (found.isEmpty()) {
-                System.err.println("status: no folder named '" + name + "'");
+                System.err.println(ErrorCode.NO_SUCH_FOLDER.in("status: no folder named '" + name + "'"));
                 return 1;
             }
             onlyId = found.get().id();
@@ -187,7 +190,8 @@ public final class StatusCommand implements Callable<Integer> {
         try {
             credentials = SyncRunner.credentials();
         } catch (IOException e) {
-            System.err.println("status: could not read this device's enrollment: " + e.getMessage());
+            System.err.println(ErrorCode.ENROLLMENT_UNREADABLE.in(
+                    "status: could not read this device's enrollment: " + e.getMessage()));
             return 1;
         }
         if (credentials.isEmpty()) {
@@ -228,7 +232,7 @@ public final class StatusCommand implements Callable<Integer> {
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> found = FolderLookup.byName(registry, name);
         if (found.isEmpty()) {
-            System.err.println("status: no folder named '" + name + "'");
+            System.err.println(ErrorCode.NO_SUCH_FOLDER.in("status: no folder named '" + name + "'"));
             return 1;
         }
         FolderRecord folder = found.get();
@@ -238,7 +242,7 @@ public final class StatusCommand implements Callable<Integer> {
         try {
             manifest = builder.build();
         } catch (UnreadableRootException e) {
-            System.err.println("status: " + e.getMessage());
+            System.err.println(e.code().in("status: " + e.getMessage()));
             return 1;
         }
 

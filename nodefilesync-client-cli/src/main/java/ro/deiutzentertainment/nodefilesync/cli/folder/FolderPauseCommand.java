@@ -2,6 +2,7 @@ package ro.deiutzentertainment.nodefilesync.cli.folder;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
 
@@ -20,7 +21,7 @@ public final class FolderPauseCommand implements Callable<Integer> {
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> folder = FolderLookup.byName(registry, name);
         if (folder.isEmpty()) {
-            System.err.println("folder pause: no folder named '" + name + "'");
+            System.err.println(ErrorCode.NO_SUCH_FOLDER.in("folder pause: no folder named '" + name + "'"));
             return 1;
         }
         if (!folder.get().enabled()) {

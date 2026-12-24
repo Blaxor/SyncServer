@@ -46,11 +46,7 @@ public final class StateLock implements AutoCloseable {
     }
 
     public static StateLock acquire(Path stateRoot, Duration maxWait) throws IOException, LockTimeoutException {
-        Files.createDirectories(stateRoot);
-        Path lockFile = stateRoot.resolve(".lock");
-        FileChannel channel = FileChannel.open(lockFile,
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
-
+        FileChannel channel = openLockFile(stateRoot);
         long deadlineNanos = System.nanoTime() + maxWait.toNanos();
         try {
             while (true) {
@@ -68,6 +64,16 @@ public final class StateLock implements AutoCloseable {
         } catch (IOException | LockTimeoutException | RuntimeException e) {
             channel.close();
             throw e;
+        }
+    }
+
+    private static FileChannel openLockFile(Path stateRoot) throws StateFolderException {
+        try {
+            Files.createDirectories(stateRoot);
+            return FileChannel.open(stateRoot.resolve(".lock"),
+                    StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.READ);
+        } catch (IOException e) {
+            throw new StateFolderException(stateRoot, e);
         }
     }
 

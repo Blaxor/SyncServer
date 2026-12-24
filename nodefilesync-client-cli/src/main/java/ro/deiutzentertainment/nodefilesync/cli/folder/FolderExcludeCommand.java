@@ -3,6 +3,7 @@ package ro.deiutzentertainment.nodefilesync.cli.folder;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Parameters;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.ExcludeMatcher;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
@@ -37,7 +38,8 @@ public final class FolderExcludeCommand {
             FolderRegistry registry = FolderRegistryLocator.open();
             Optional<FolderRecord> found = FolderLookup.byName(registry, parent.name);
             if (found.isEmpty()) {
-                System.err.println("folder exclude list: no folder named '" + parent.name + "'");
+                System.err.println(ErrorCode.NO_SUCH_FOLDER.in(
+                        "folder exclude list: no folder named '" + parent.name + "'"));
                 return 1;
             }
             List<String> patterns = found.get().excludes();

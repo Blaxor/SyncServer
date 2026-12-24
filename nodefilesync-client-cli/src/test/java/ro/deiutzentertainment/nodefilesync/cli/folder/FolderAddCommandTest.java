@@ -59,6 +59,18 @@ class FolderAddCommandTest {
     }
 
     @Test
+    void anExcludePatternThatCannotBeUsedIsRefusedAndNothingIsAdded() {
+        FolderRegistry registry = CliTestSupport.registry(tempDir);
+
+        CliTestSupport.Result result = CliTestSupport.run("folder", "add", tempDir.resolve("docs").toString(),
+                "--name", "docs", "--exclude", "[z-a]");
+
+        assertEquals(1, result.exitCode());
+        assertTrue(result.stderr().contains("[SHARE-323]"), result.stderr());
+        assertTrue(registry.findAll().isEmpty());
+    }
+
+    @Test
     void rejectsPathNestedInsideAnExistingFolder() {
         FolderRegistry registry = CliTestSupport.registry(tempDir);
         Path parent = tempDir.resolve("parent");

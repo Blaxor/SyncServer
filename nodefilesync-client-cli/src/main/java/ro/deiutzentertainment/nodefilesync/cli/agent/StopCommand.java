@@ -4,6 +4,7 @@ import picocli.CommandLine.Command;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.core.control.ControlClient;
 import ro.deiutzentertainment.nodefilesync.core.control.OneWriter;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.proto.TControlResponse;
 
 import java.io.IOException;
@@ -26,7 +27,7 @@ public final class StopCommand implements Callable<Integer> {
         try {
             reply = ControlClient.send(OneWriter.socketPath(stateRoot), List.of(AgentControl.STOP));
         } catch (IOException e) {
-            System.err.println("stop: the agent did not answer: " + e.getMessage());
+            System.err.println(ErrorCode.AGENT_NOT_ANSWERING.in("stop: the agent did not answer: " + e.getMessage()));
             return 1;
         }
         if (reply.isEmpty()) {
@@ -36,7 +37,8 @@ public final class StopCommand implements Callable<Integer> {
         long end = System.nanoTime() + WAIT.toNanos();
         while (OneWriter.agentRunning(stateRoot)) {
             if (System.nanoTime() >= end) {
-                System.err.println("stop: the agent has not stopped after " + WAIT.toSeconds() + " seconds");
+                System.err.println(ErrorCode.AGENT_DID_NOT_STOP.in(
+                        "stop: the agent has not stopped after " + WAIT.toSeconds() + " seconds"));
                 return 1;
             }
             try {

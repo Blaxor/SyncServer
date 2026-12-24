@@ -3,6 +3,7 @@ package ro.deiutzentertainment.nodefilesync.server;
 import com.google.protobuf.InvalidProtocolBufferException;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateFileException;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderDevices;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TMoveJournal;
@@ -12,7 +13,6 @@ import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolders;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,12 +92,13 @@ public final class ServerState {
 
     /** The folder's manifest; version 0 with no entries if none was stored yet. */
     public synchronized TMetadata manifest(String folderId) {
-        byte[] bytes = read(folderDir(folderId).resolve("manifest.pb"));
+        Path file = folderDir(folderId).resolve("manifest.pb");
+        byte[] bytes = read(file);
         if (bytes.length == 0) {
             return TMetadata.newBuilder().setId(folderId).setVersion(0)
                     .setChunkerVersion(ChunkerVersion.current().id()).build();
         }
-        return parse(() -> TMetadata.parseFrom(bytes));
+        return parse(file, () -> TMetadata.parseFrom(bytes));
     }
 
     /** The version of the folder's manifest, kept in memory so a version check does not read the manifest. */
@@ -111,8 +112,9 @@ public final class ServerState {
     }
 
     public synchronized TFolderDevices devices(String folderId) {
-        byte[] bytes = read(folderDir(folderId).resolve("devices.pb"));
-        return parse(() -> TFolderDevices.parseFrom(bytes));
+        Path file = folderDir(folderId).resolve("devices.pb");
+        byte[] bytes = read(file);
+        return parse(file, () -> TFolderDevices.parseFrom(bytes));
     }
 
     public synchronized void putDevices(String folderId, TFolderDevices devices) {
@@ -149,11 +151,12 @@ public final class ServerState {
     }
 
     public synchronized Optional<TMoveJournal> moveJournal() {
-        byte[] bytes = read(root.resolve("move-journal.pb"));
+        Path file = root.resolve("move-journal.pb");
+        byte[] bytes = read(file);
         if (bytes.length == 0) {
             return Optional.empty();
         }
-        return Optional.of(parse(() -> TMoveJournal.parseFrom(bytes)));
+        return Optional.of(parse(file, () -> TMoveJournal.parseFrom(bytes)));
     }
 
     public synchronized void putMoveJournal(TMoveJournal journal) {
@@ -164,7 +167,7 @@ public final class ServerState {
         try {
             Files.deleteIfExists(root.resolve("move-journal.pb"));
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.notWritable("could not remove the finished move from " + root + ": " + e, e);
         }
     }
 
@@ -177,8 +180,9 @@ public final class ServerState {
     }
 
     private TRetiredFolders readRetired() {
-        byte[] bytes = read(root.resolve("retired-folders.pb"));
-        return parse(() -> TRetiredFolders.parseFrom(bytes));
+        Path file = root.resolve("retired-folders.pb");
+        byte[] bytes = read(file);
+        return parse(file, () -> TRetiredFolders.parseFrom(bytes));
     }
 
     private static void deleteTree(Path dir) {
@@ -190,20 +194,21 @@ public final class ServerState {
                 Files.deleteIfExists(p);
             }
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.notWritable("could not remove " + dir + ": " + e, e);
         }
     }
 
     private TServerFolders readFolders() {
-        byte[] bytes = read(root.resolve("folders.pb"));
-        return parse(() -> TServerFolders.parseFrom(bytes));
+        Path file = root.resolve("folders.pb");
+        byte[] bytes = read(file);
+        return parse(file, () -> TServerFolders.parseFrom(bytes));
     }
 
     private static byte[] read(Path p) {
         try {
             return AtomicFiles.readOrEmpty(p);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.unreadable("could not read the state file " + p + ": " + e, e);
         }
     }
 
@@ -211,7 +216,7 @@ public final class ServerState {
         try {
             AtomicFiles.writeAtomic(p, content);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.notWritable("could not write the state file " + p + ": " + e, e);
         }
     }
 
@@ -219,11 +224,11 @@ public final class ServerState {
         T parse() throws InvalidProtocolBufferException;
     }
 
-    private static <T> T parse(Parser<T> parser) {
+    private static <T> T parse(Path file, Parser<T> parser) {
         try {
             return parser.parse();
         } catch (InvalidProtocolBufferException e) {
-            throw new UncheckedIOException(e);
+            throw StateFileException.unreadable("the state file " + file + " is damaged: " + e.getMessage(), e);
         }
     }
 }

@@ -2,6 +2,7 @@ package ro.deiutzentertainment.nodefilesync.cli.autostart;
 
 import picocli.CommandLine.Command;
 import ro.deiutzentertainment.nodefilesync.cli.NodeFileSyncCli;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -18,7 +19,7 @@ public final class InstallCommand implements Callable<Integer> {
         try {
             launcher = Autostart.currentLauncher(platform, NodeFileSyncCli.class);
         } catch (IOException e) {
-            System.err.println("install: " + e.getMessage());
+            System.err.println(ErrorCode.AUTOSTART_NO_JAR.in("install: " + e.getMessage()));
             return 1;
         }
         return new Autostart(platform, launcher, Path.of(System.getProperty("user.home")), Autostart.processRunner())

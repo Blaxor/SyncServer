@@ -11,6 +11,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
@@ -103,5 +105,22 @@ class SyncServiceImplTest {
         assertTrue(e.getStatus().getDescription().contains("999"), e.getStatus().getDescription());
         assertEquals(1, registry.tokens().size());
         assertTrue(registry.devices().isEmpty());
+    }
+
+    private ErrorCode refusal(TEnrollRequest request) {
+        StatusRuntimeException e = assertThrows(StatusRuntimeException.class, () -> stub.enroll(request));
+        return RemoteError.code(e).orElseThrow();
+    }
+
+    @Test
+    void everyReasonToRefuseAnEnrollmentHasItsOwnCode() {
+        stub.enroll(request(registry.createToken(Duration.ofHours(1)).token(), "pc"));
+        String token = registry.createToken(Duration.ofHours(1)).token();
+
+        assertEquals(ErrorCode.TOKEN_REFUSED, refusal(request("nope", "laptop")));
+        assertEquals(ErrorCode.DEVICE_NAME_TAKEN, refusal(request(token, "PC")));
+        assertEquals(ErrorCode.DEVICE_NAME_INVALID, refusal(request(token, "")));
+        assertEquals(ErrorCode.PROTOCOL_VERSION,
+                refusal(request(token, "laptop").toBuilder().setProtocolVersion(999).build()));
     }
 }

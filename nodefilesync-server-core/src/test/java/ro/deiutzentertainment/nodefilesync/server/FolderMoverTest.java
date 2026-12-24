@@ -3,6 +3,7 @@ package ro.deiutzentertainment.nodefilesync.server;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.proto.EMovePhase;
 import ro.deiutzentertainment.nodefilesync.proto.TServerFolder;
@@ -256,5 +257,16 @@ class FolderMoverTest {
                 coordinator.push(folderId(), "pc", 0, manifest(file("n.txt", "c")), id -> true).outcome());
         TServerFolder f = state.folder(folderId()).orElseThrow();
         assertEquals(dest.toString(), f.getPath());
+    }
+
+    @Test
+    void aShareThatIsAlreadyBeingMovedIsRefusedWithItsOwnCode() throws Exception {
+        Path dest = Files.createDirectories(files.resolve("Moved"));
+        assertTrue(coordinator.beginMove(folderId()));
+
+        FolderMoveException e = assertThrows(FolderMoveException.class,
+                () -> mover(MoveCheckpoint.NONE, PLENTY).move(folderId(), dest));
+        assertEquals(ErrorCode.SHARE_BEING_MOVED, e.code());
+        assertTrue(Files.exists(source.resolve("a.txt")));
     }
 }

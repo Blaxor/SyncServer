@@ -9,6 +9,7 @@ import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemove;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderSync;
 import ro.deiutzentertainment.nodefilesync.cli.sync.SyncRunner;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
@@ -49,18 +50,20 @@ public final class FolderRemoveCommand implements Callable<Integer> {
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> folder = FolderLookup.byName(registry, name);
         if (folder.isEmpty()) {
-            System.err.println("folder remove: no folder named '" + name + "'");
+            System.err.println(ErrorCode.NO_SUCH_FOLDER.in("folder remove: no folder named '" + name + "'"));
             return 1;
         }
         Optional<TDeviceCredentials> credentials;
         try {
             credentials = SyncRunner.credentials();
         } catch (IOException e) {
-            System.err.println("folder remove: could not read this device's enrollment: " + e.getMessage());
+            System.err.println(ErrorCode.ENROLLMENT_UNREADABLE.in(
+                    "folder remove: could not read this device's enrollment: " + e.getMessage()));
             return 1;
         }
         if (credentials.isEmpty()) {
-            System.err.println("folder remove: this device is not enrolled; run 'nodefilesync enroll' first");
+            System.err.println(ErrorCode.NOT_ENROLLED.in(
+                    "folder remove: this device is not enrolled; run 'nodefilesync enroll' first"));
             return 1;
         }
         ManagedChannel channel = SyncRunner.open(credentials.get());
@@ -77,7 +80,8 @@ public final class FolderRemoveCommand implements Callable<Integer> {
         } catch (StatusRuntimeException e) {
             System.err.println("folder remove: " + SyncRunner.describe(e, credentials.get().getServerAddress()));
         } catch (IOException | RuntimeException e) {
-            System.err.println("folder remove: failed: " + e.getMessage());
+            System.err.println(ErrorCode.of(e, ErrorCode.COMMAND_FAILED).in(
+                    "folder remove: failed: " + e.getMessage()));
         } finally {
             SyncRunner.close(channel);
         }

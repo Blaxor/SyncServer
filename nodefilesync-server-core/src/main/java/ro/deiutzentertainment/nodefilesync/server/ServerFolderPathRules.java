@@ -1,5 +1,8 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.DirectoryStream;
@@ -51,43 +54,45 @@ public final class ServerFolderPathRules {
     /**
      * @param candidate   the folder to hold a share
      * @param otherShares where the other shares live
-     * @return null if the folder may hold the share, otherwise the reason it may not
+     * @return null if the folder may hold the share, otherwise why it may not
      */
-    public String validate(Path candidate, Collection<Path> otherShares) {
+    public Refusal validate(Path candidate, Collection<Path> otherShares) {
         Path c = clean(candidate);
         if (!Files.isDirectory(c, LinkOption.NOFOLLOW_LINKS)) {
-            return c + " does not exist or is not a folder";
+            return new Refusal(ErrorCode.PATH_NOT_FOLDER, c + " does not exist or is not a folder");
         }
         if (c.equals(filesMount)) {
-            return c + " is the files volume itself; use a folder inside it";
+            return new Refusal(ErrorCode.PATH_IS_FILES_ROOT, c + " is the files volume itself; use a folder inside it");
         }
         if (c.startsWith(temporaryDirectory())) {
-            return c + " is reserved for temporary files";
+            return new Refusal(ErrorCode.PATH_RESERVED, c + " is reserved for temporary files");
         }
         if (c.startsWith(stateDir) || stateDir.startsWith(c)) {
-            return c + " overlaps the server state folder " + stateDir;
+            return new Refusal(ErrorCode.PATH_OVERLAPS_STATE, c + " overlaps the server state folder " + stateDir);
         }
         boolean isMountRoot = mountRoots.contains(c);
         for (Path root : mountRoots) {
             if (!root.equals(c) && c.startsWith(root)) {
-                return c + " is inside the mounted volume " + root + "; use the volume root itself";
+                return new Refusal(ErrorCode.PATH_INSIDE_MOUNT,
+                        c + " is inside the mounted volume " + root + "; use the volume root itself");
             }
             if (!root.equals(c) && root.startsWith(c)) {
-                return c + " contains the mounted volume " + root;
+                return new Refusal(ErrorCode.PATH_CONTAINS_MOUNT, c + " contains the mounted volume " + root);
             }
         }
         if (!isMountRoot && !c.startsWith(filesMount)) {
-            return c + " is not on a mounted volume, so its files would be lost when the container is recreated;"
-                    + " put it under " + filesMount + " or mount a volume there";
+            return new Refusal(ErrorCode.PATH_NOT_ON_VOLUME,
+                    c + " is not on a mounted volume, so its files would be lost when the container is recreated;"
+                            + " put it under " + filesMount + " or mount a volume there");
         }
         for (Path share : otherShares) {
             Path s = clean(share);
             if (c.startsWith(s) || s.startsWith(c)) {
-                return c + " overlaps the share at " + s;
+                return new Refusal(ErrorCode.PATH_OVERLAPS_SHARE, c + " overlaps the share at " + s);
             }
         }
         if (!Files.isWritable(c)) {
-            return c + " is not writable";
+            return new Refusal(ErrorCode.PATH_NOT_WRITABLE, c + " is not writable");
         }
         return null;
     }

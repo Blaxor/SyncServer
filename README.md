@@ -20,7 +20,7 @@ Run either with `java -jar <jar> ...` on Java 25 or newer. The jars carry their 
 The server Docker image below builds its own copy.
 
 Maven layout: `nodefilesync-proto` (protobuf schemas), `nodefilesync-core` (shared code), `nodefilesync-server-core`, `nodefilesync-client-cli`, `nodefilesync-server-cli`.
-Jira project: `NFILESYNC` (one epic per deliverable). Design: `docs/superpowers/specs/2026-11-29-nodefilesync-v1-design.md`; every command: `docs/superpowers/specs/2026-11-29-nodefilesync-cli-manual.md`.
+Jira project: `NFILESYNC` (one epic per deliverable). Design: `docs/superpowers/specs/2026-11-29-nodefilesync-v1-design.md`; every command: `docs/superpowers/specs/2026-11-29-nodefilesync-cli-manual.md`; what an error code such as `[SYNC-201]` means: `docs/TROUBLESHOOTING.md`.
 
 ## Run the server (Docker)
 

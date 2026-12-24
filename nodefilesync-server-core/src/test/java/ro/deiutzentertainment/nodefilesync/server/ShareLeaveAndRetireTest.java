@@ -4,6 +4,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.core.ShareRetired;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.Refusal;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderMarkerFile;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 
@@ -124,7 +126,7 @@ class ShareLeaveAndRetireTest {
 
         JoinResult again = joiner.join("Other", "pc", id);
 
-        assertEquals(ShareRetired.DESCRIPTION, again.refusal());
+        assertEquals(new Refusal(ErrorCode.SHARE_ENDED, ShareRetired.DESCRIPTION), again.refusal());
         assertTrue(state.folders().isEmpty());
     }
 

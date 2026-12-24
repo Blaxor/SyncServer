@@ -3,7 +3,6 @@ package ro.deiutzentertainment.nodefilesync.core.datastorage;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -55,7 +54,7 @@ public final class StateDirectory {
     private static String userHome() {
         String home = System.getProperty("user.home");
         if (home == null || home.isBlank()) {
-            throw new IllegalStateException("Cannot find the user home folder, so the state folder cannot be placed."
+            throw new NoHomeFolderException("Cannot find the user home folder, so the state folder cannot be placed."
                     + " Set XDG_DATA_HOME or the user home.");
         }
         return home;
@@ -93,7 +92,7 @@ public final class StateDirectory {
         try {
             Files.createDirectories(dir);
         } catch (IOException e) {
-            throw new UncheckedIOException("Could not create state directory " + dir, e);
+            throw StateFileException.notWritable("Could not create state directory " + dir, e);
         }
     }
 }

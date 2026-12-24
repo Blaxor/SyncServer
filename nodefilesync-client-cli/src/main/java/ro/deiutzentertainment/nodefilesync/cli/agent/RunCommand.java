@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 
 import io.grpc.ManagedChannel;
@@ -40,23 +41,25 @@ public final class RunCommand implements Callable<Integer> {
         try {
             settings = AgentSettings.fromEnvironment(System::getenv);
         } catch (IllegalArgumentException e) {
-            System.err.println("run: " + e.getMessage());
+            System.err.println(ErrorCode.of(e, ErrorCode.BAD_SETTING).in("run: " + e.getMessage()));
             return 1;
         }
         Optional<TDeviceCredentials> credentials;
         try {
             credentials = SyncRunner.credentials();
         } catch (IOException e) {
-            System.err.println("run: could not read this device's enrollment: " + e.getMessage());
+            System.err.println(ErrorCode.ENROLLMENT_UNREADABLE.in(
+                    "run: could not read this device's enrollment: " + e.getMessage()));
             return 1;
         }
         if (credentials.isEmpty()) {
-            System.err.println("run: this device is not enrolled; run 'nodefilesync enroll' first");
+            System.err.println(ErrorCode.NOT_ENROLLED.in(
+                    "run: this device is not enrolled; run 'nodefilesync enroll' first"));
             return 1;
         }
         Path stateRoot = ClientStateRoot.get();
         if (OneWriter.agentRunning(stateRoot)) {
-            System.err.println("run: an agent is already running for " + stateRoot);
+            System.err.println(ErrorCode.AGENT_ALREADY_RUNNING.in("run: an agent is already running for " + stateRoot));
             return 1;
         }
         try (StateLock lock = StateLock.acquire(stateRoot, lockWait)) {
@@ -84,10 +87,11 @@ public final class RunCommand implements Callable<Integer> {
             SyncRunner.close(channel);
             return 0;
         } catch (LockTimeoutException e) {
-            System.err.println("run: " + e.getMessage());
+            System.err.println(e.code().in("run: " + e.getMessage()));
             return 1;
         } catch (IOException e) {
-            System.err.println("run: could not take the state folder: " + e.getMessage());
+            System.err.println(ErrorCode.of(e, ErrorCode.STATE_NOT_WRITABLE).in(
+                    "run: could not take the state folder: " + e.getMessage()));
             return 1;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -1,21 +1,20 @@
 package ro.deiutzentertainment.nodefilesync.server;
 
+import ro.deiutzentertainment.nodefilesync.core.error.CodedError;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+
 /** Enrollment was refused; nothing was changed. */
-public final class EnrollmentException extends Exception {
+public final class EnrollmentException extends Exception implements CodedError {
 
-    public enum Reason {
-        INVALID_NAME,
-        INVALID_TOKEN
-    }
+    private final ErrorCode code;
 
-    private final Reason reason;
-
-    public EnrollmentException(Reason reason, String message) {
+    public EnrollmentException(ErrorCode code, String message) {
         super(message);
-        this.reason = reason;
+        this.code = code;
     }
 
-    public Reason reason() {
-        return reason;
+    @Override
+    public ErrorCode code() {
+        return code;
     }
 }

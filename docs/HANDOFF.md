@@ -25,7 +25,8 @@ Branch chain: D3 `feature/epic/NFILESYNC-19-two-way-sync-and-join` (pushed, PR #
   3. `docs/TEST-PLAN.md`
   4. `docs/BEST-PRACTICES.md`
   5. `docs/syncthing-lessons/README.md` (lessons per deliverable; take the next deliverable's section when it starts)
-  6. `docs/ARCHITECTURE.md` (background; superseded where it differs)
+  6. `docs/TROUBLESHOOTING.md` (every error code; a new error needs a new `ErrorCode` and a row here)
+  7. `docs/ARCHITECTURE.md` (background; superseded where it differs)
 - `docs/reviews/` stays uncommitted.
 
 ## Open

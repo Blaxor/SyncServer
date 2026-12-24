@@ -7,6 +7,8 @@ import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
 import ro.deiutzentertainment.nodefilesync.core.device.ClockOffset;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
@@ -41,7 +43,8 @@ public final class SyncRunner {
             try {
                 PendingLeaves.flush(stateRoot, sync);
             } catch (IOException e) {
-                err.println("could not tell the server about folders this device left: " + e.getMessage());
+                err.println(ErrorCode.LEAVE_NOT_FINISHED.in(
+                        "could not tell the server about folders this device left: " + e.getMessage()));
             }
             for (FolderRecord folder : folders) {
                 if (!syncOne(sync, folder, credentials.getServerAddress(), out, err)) {
@@ -100,17 +103,18 @@ public final class SyncRunner {
             try {
                 FolderLeave.dropLocal(folder, FolderRegistryLocator.open(), ClientStateRoot.get());
             } catch (IOException io) {
-                err.println(name + ": could not finish leaving the ended share: " + io.getMessage());
+                err.println(ErrorCode.LEAVE_NOT_FINISHED.in(
+                        name + ": could not finish leaving the ended share: " + io.getMessage()));
                 return false;
             }
-            out.println(name + ": " + e.getMessage() + " (files at " + folder.localPath() + ")");
+            out.println(e.code().in(name + ": " + e.getMessage() + " (files at " + folder.localPath() + ")"));
             return true;
         } catch (FolderSync.SyncException e) {
-            err.println(name + ": " + e.getMessage());
+            err.println(e.code().in(name + ": " + e.getMessage()));
         } catch (StatusRuntimeException e) {
             err.println(name + ": " + describe(e, address));
         } catch (IOException | RuntimeException e) {
-            err.println(name + ": sync failed: " + e.getMessage());
+            err.println(ErrorCode.of(e, ErrorCode.SYNC_FAILED).in(name + ": sync failed: " + e.getMessage()));
         }
         return false;
     }
@@ -156,7 +160,8 @@ public final class SyncRunner {
             out.println(name + ": waiting: " + p + " (the file is open; replaced on a later sync)");
         }
         if (o.pausedForSpace()) {
-            out.println(name + ": paused: not enough free space to download; free space, then sync again");
+            out.println(ErrorCode.DEVICE_DISK_FULL.in(
+                    name + ": paused: not enough free space to download; free space, then sync again"));
         }
         if (o.clockWarning()) {
             out.println(name + ": warning: this device's clock is " + ClockOffset.describe(o.clockOffsetMillis())
@@ -172,17 +177,30 @@ public final class SyncRunner {
         return deviceName == null || deviceName.isEmpty() ? "by this device" : "by device " + deviceName;
     }
 
-    /** A server error in plain words. */
+    /** The code of a failed call: the one the server sent, or one that fits the status when it sent none. */
+    public static ErrorCode code(StatusRuntimeException e) {
+        return RemoteError.code(e).orElseGet(() -> switch (e.getStatus().getCode()) {
+            case UNAVAILABLE, DEADLINE_EXCEEDED -> ErrorCode.SERVER_UNREACHABLE;
+            case RESOURCE_EXHAUSTED -> ErrorCode.SERVER_DISK_FULL;
+            case UNAUTHENTICATED, PERMISSION_DENIED -> ErrorCode.DEVICE_REFUSED;
+            default -> ErrorCode.SERVER_ERROR;
+        });
+    }
+
+    /** A server error in plain words, with its code. */
     public static String describe(StatusRuntimeException e, String address) {
         String detail = e.getStatus().getDescription() == null ? "" : e.getStatus().getDescription();
-        return switch (e.getStatus().getCode()) {
-            case UNAVAILABLE, DEADLINE_EXCEEDED -> "cannot reach the server at " + address
+        ErrorCode code = code(e);
+        return code.in(switch (code) {
+            case SERVER_UNREACHABLE -> "cannot reach the server at " + address
                     + (detail.isEmpty() ? "" : " (" + detail + ")") + "; sync again when it is back";
-            case RESOURCE_EXHAUSTED -> "the server disk is full; the chunks already sent are kept,"
+            case SERVER_DISK_FULL -> "the server disk is full; the chunks already sent are kept,"
                     + " free space on the server, then sync again";
-            case UNAUTHENTICATED, PERMISSION_DENIED -> "the server refused this device: " + detail;
-            default -> "the server answered " + e.getStatus().getCode() + (detail.isEmpty() ? "" : ": " + detail);
-        };
+            case DEVICE_REFUSED, DEVICE_REMOVED -> "the server refused this device: " + detail;
+            case SERVER_ERROR -> "the server answered " + e.getStatus().getCode()
+                    + (detail.isEmpty() ? "" : ": " + detail);
+            default -> "the server answered: " + (detail.isEmpty() ? code.meaning() : detail);
+        });
     }
 
     /** A byte count as B, KiB, MiB or GiB with one decimal. */

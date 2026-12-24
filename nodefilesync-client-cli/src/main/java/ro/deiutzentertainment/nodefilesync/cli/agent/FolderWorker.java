@@ -1,5 +1,6 @@
 package ro.deiutzentertainment.nodefilesync.cli.agent;
 
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderSchedule;
 import ro.deiutzentertainment.nodefilesync.core.watch.NotReadyFiles;
@@ -176,18 +177,19 @@ final class FolderWorker extends WatchedFolderWorker {
             return;
         }
         if (e instanceof FolderSync.ShareEndedException ended) {
-            out.println(name + ": " + ended.getMessage() + " (files at " + folder.localPath() + ")");
+            out.println(ended.code().in(name + ": " + ended.getMessage() + " (files at " + folder.localPath() + ")"));
             try {
                 FolderLeave.dropLocal(folder, registry, stateRoot);
             } catch (IOException io) {
-                err.println(name + ": could not finish leaving the ended share: " + io.getMessage());
+                err.println(ErrorCode.LEAVE_NOT_FINISHED.in(
+                        name + ": could not finish leaving the ended share: " + io.getMessage()));
             }
             stop();
             return;
         }
         String message = e instanceof StatusRuntimeException s ? SyncRunner.describe(s, address)
-                : e instanceof FolderSync.SyncException ? e.getMessage()
-                : "sync failed: " + e.getMessage();
+                : e instanceof FolderSync.SyncException sync ? sync.code().in(e.getMessage())
+                : ErrorCode.of(e, ErrorCode.SYNC_FAILED).in("sync failed: " + e.getMessage());
         synchronized (lock) {
             problem = message;
             retrying = true;

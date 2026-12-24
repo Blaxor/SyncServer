@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
@@ -219,5 +221,22 @@ class AuthInterceptorTest {
                 }
             };
         }
+    }
+
+    private ErrorCode refusal(String id, String secret) {
+        StatusRuntimeException ex = assertThrows(StatusRuntimeException.class,
+                () -> blocking.listFolders(list(header(id, secret))));
+        return RemoteError.code(ex).orElseThrow();
+    }
+
+    @Test
+    void aRemovedDeviceGetsAnotherCodeThanAnUnknownOne() {
+        assertEquals(ErrorCode.DEVICE_REFUSED, refusal("no-such-id", "x"));
+        assertEquals(ErrorCode.DEVICE_REFUSED, refusal(laptop.deviceId(), "guess"));
+
+        registry.remove(laptop.deviceId(), "laptop was sold");
+
+        assertEquals(ErrorCode.DEVICE_REMOVED, refusal(laptop.deviceId(), laptop.secret()));
+        assertEquals(ErrorCode.DEVICE_REFUSED, refusal(laptop.deviceId(), "guess"));
     }
 }

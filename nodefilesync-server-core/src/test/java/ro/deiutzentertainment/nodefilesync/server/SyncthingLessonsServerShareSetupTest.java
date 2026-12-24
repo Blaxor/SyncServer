@@ -128,7 +128,7 @@ class SyncthingLessonsServerShareSetupTest {
             JoinResult r = joiner.join("Saves", "pc", ID_ONE);
 
             assertNotNull(r.refusal());
-            assertTrue(r.refusal().contains("not writable"), r.refusal());
+            assertTrue(r.refusal().reason().contains("not writable"), r.refusal().reason());
             assertTrue(state.folders().isEmpty());
         } finally {
             Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("rwxr-xr-x"));
@@ -139,7 +139,7 @@ class SyncthingLessonsServerShareSetupTest {
     void pathOutsideEveryMountedVolumeIsRefusedNamingTheFilesMount() throws IOException {
         Path outside = Files.createDirectories(tmp.resolve("elsewhere/share"));
 
-        String reason = rules.validate(outside, List.of());
+        String reason = rules.validate(outside, List.of()).reason();
 
         assertNotNull(reason);
         assertTrue(reason.contains(files.toString()), reason);

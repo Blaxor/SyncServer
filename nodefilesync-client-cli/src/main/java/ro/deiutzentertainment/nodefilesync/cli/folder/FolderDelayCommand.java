@@ -2,6 +2,7 @@ package ro.deiutzentertainment.nodefilesync.cli.folder;
 
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Parameters;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
 
@@ -30,14 +31,15 @@ public final class FolderDelayCommand implements Callable<Integer> {
             value = 0;
         }
         if (value < 1 || value > LONGEST_SECONDS) {
-            System.err.println("folder delay: the delay must be a whole number of seconds from 1 to " + LONGEST_SECONDS
-                    + ", not '" + seconds + "'");
+            System.err.println(ErrorCode.BAD_OPTION.in(
+                    "folder delay: the delay must be a whole number of seconds from 1 to " + LONGEST_SECONDS
+                    + ", not '" + seconds + "'"));
             return 1;
         }
         FolderRegistry registry = FolderRegistryLocator.open();
         Optional<FolderRecord> folder = FolderLookup.byName(registry, name);
         if (folder.isEmpty()) {
-            System.err.println("folder delay: no folder named '" + name + "'");
+            System.err.println(ErrorCode.NO_SUCH_FOLDER.in("folder delay: no folder named '" + name + "'"));
             return 1;
         }
         registry.update(folder.get().withSendDelay(Duration.ofSeconds(value)));

@@ -9,7 +9,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
+import ro.deiutzentertainment.nodefilesync.cli.folder.CliTestSupport;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
+import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
+import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
@@ -37,6 +40,14 @@ class EnrollCommandTest {
     private static final class FakeService extends SyncServiceGrpc.SyncServiceImplBase {
         @Override
         public void enroll(TEnrollRequest request, StreamObserver<TEnrollResponse> response) {
+            if (request.getRequestedName().equals("Taken")) {
+                response.onError(RemoteError.of(Status.ALREADY_EXISTS, ErrorCode.DEVICE_NAME_TAKEN, "pick another name"));
+                return;
+            }
+            if (request.getRequestedName().equals("Silent")) {
+                response.onError(Status.INTERNAL.asRuntimeException());
+                return;
+            }
             if (!request.getEnrollmentToken().equals("good")) {
                 response.onError(Status.PERMISSION_DENIED.withDescription("the token is not valid").asRuntimeException());
                 return;
@@ -120,5 +131,60 @@ class EnrollCommandTest {
 
         assertEquals(2, r.exitCode());
         assertTrue(r.stderr().contains("<host:port>"), r.stderr());
+    }
+
+    @Test
+    void aRefusedTokenIsShownWithItsCode() {
+        Result r = enroll("127.0.0.1:" + server.getPort(), "--token", "bad", "--name", "Laptop");
+
+        assertTrue(r.stderr().contains("the token is not valid [SETUP-105]"), r.stderr());
+    }
+
+    @Test
+    void anUnreachableServerIsShownWithItsCode() throws Exception {
+        int freePort;
+        try (ServerSocket s = new ServerSocket(0)) {
+            freePort = s.getLocalPort();
+        }
+        Result r = enroll("127.0.0.1:" + freePort, "--token", "good", "--name", "Laptop");
+
+        assertTrue(r.stderr().stripTrailing().endsWith("[SYNC-201]"), r.stderr());
+    }
+
+    @Test
+    void theCodeTheServerSendsIsShownWhenEnrollmentIsRefused() {
+        Result r = enroll("127.0.0.1:" + server.getPort(), "--token", "good", "--name", "Taken");
+
+        assertEquals(1, r.exitCode());
+        assertTrue(r.stderr().contains("pick another name [" + ErrorCode.DEVICE_NAME_TAKEN.id() + "]"), r.stderr());
+    }
+
+    @Test
+    void aRefusedEnrollmentWithoutAReasonShowsTheMeaningOfItsCode() {
+        Result r = enroll("127.0.0.1:" + server.getPort(), "--token", "good", "--name", "Silent");
+
+        assertEquals(1, r.exitCode());
+        assertTrue(r.stderr().contains(ErrorCode.SERVER_ERROR.in(ErrorCode.SERVER_ERROR.meaning())), r.stderr());
+    }
+
+    @Test
+    void wrongArgumentsAreShownWithTheirCodeAndTheUsage() {
+        CliTestSupport.Result r = CliTestSupport.run("enroll", "host:1");
+
+        assertEquals(2, r.exitCode());
+        assertTrue(r.stderr().contains("[SETUP-113]"), r.stderr());
+        assertTrue(r.stderr().contains("Usage:"), r.stderr());
+    }
+
+    @Test
+    void aStateFolderThatCannotBeUsedIsShownWithItsCode() throws Exception {
+        Path file = Files.writeString(client.resolve("a-file"), "x");
+        EnrollCommand.setStateRootForTesting(file);
+
+        CliTestSupport.Result r = CliTestSupport.run(
+                "enroll", "127.0.0.1:" + server.getPort(), "--token", "good", "--name", "Laptop");
+
+        assertEquals(1, r.exitCode());
+        assertTrue(r.stderr().contains("[SETUP-110]"), r.stderr());
     }
 }
