@@ -1358,3 +1358,99 @@ Run on the user's own machines, with copies of real saves (never the only copy);
 | D6-022 | An unknown share is named as the reason | Integration | PeerTicketCallsTest |
 | D6-023 | A device without valid credentials gets neither ticket nor key | Integration | PeerTicketCallsTest |
 | D6-024 | An unsupported protocol version is refused | Integration | PeerTicketCallsTest |
+
+### Swarm (NFILESYNC-39)
+
+89 automated cases `D6-025` to `D6-113`. A device downloads a file's chunks from the server and from other devices at the same time; a slow, lying or unreachable device is replaced by the server. `mvn test`: 1547 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-025 | Chunks spread over several sources are all fetched | Unit | SwarmDownloadTest |
+| D6-026 | Each chunk is requested once when every source answers | Unit | SwarmDownloadTest |
+| D6-027 | Chunks are requested in another order each time | Unit | SwarmDownloadTest |
+| D6-028 | A source never gets more requests at once than allowed | Unit | SwarmDownloadTest |
+| D6-029 | A faster source serves more chunks | Unit | SwarmDownloadTest |
+| D6-030 | A failed request moves to another source | Unit | SwarmDownloadTest |
+| D6-031 | A source that keeps failing is skipped also in the next run | Unit | SwarmDownloadTest |
+| D6-032 | Failures between good answers do not skip a source | Unit | SwarmDownloadTest |
+| D6-033 | A chunk with wrong content is not stored and comes from another source | Unit | SwarmDownloadTest |
+| D6-034 | A chunk a source no longer holds moves on without blaming the source | Unit | SwarmDownloadTest |
+| D6-035 | A stuck last request is repeated elsewhere and cancelled | Unit | SwarmDownloadTest |
+| D6-036 | A chunk is never requested from more than two sources at once | Unit | SwarmDownloadTest |
+| D6-037 | An unreachable source is skipped and the others finish | Unit | SwarmDownloadTest |
+| D6-038 | A source that does not answer does not delay the end | Unit | SwarmDownloadTest |
+| D6-039 | Chunks a source gains during the download are taken from it | Unit | SwarmDownloadTest |
+| D6-040 | Chunks nobody holds are returned as missing | Unit | SwarmDownloadTest |
+| D6-041 | Without sources everything is missing | Unit | SwarmDownloadTest |
+| D6-042 | A failure to store stops the download | Unit | SwarmDownloadTest |
+| D6-043 | Interrupting the caller ends the download and keeps the interrupt | Unit | SwarmDownloadTest |
+| D6-044 | Every chunk of a scanned file is served | Unit | HeldChunksTest |
+| D6-045 | Only the chunks held are named | Unit | HeldChunksTest |
+| D6-046 | A new scan replaces the files of the last one | Unit | HeldChunksTest |
+| D6-047 | A file added after the scan is served | Unit | HeldChunksTest |
+| D6-048 | A downloaded chunk is served before its file is complete | Unit | HeldChunksTest |
+| D6-049 | A new scan keeps the downloaded chunks | Unit | HeldChunksTest |
+| D6-050 | A file with another time is withdrawn and scanned again | Unit | HeldChunksTest |
+| D6-051 | A changed file is scanned again only once | Unit | HeldChunksTest |
+| D6-052 | Content that changed without a new time is not served | Unit | HeldChunksTest |
+| D6-053 | A deleted file is not served | Unit | HeldChunksTest |
+| D6-054 | A damaged downloaded chunk is withdrawn without a scan | Unit | HeldChunksTest |
+| D6-055 | Released chunks are not served any more | Unit | HeldChunksTest |
+| D6-056 | A chunk moved into its file stays served after the release | Unit | HeldChunksTest |
+| D6-057 | The release waits for a read in progress | Unit | HeldChunksTest |
+| D6-058 | A staged chunk is not asked for again | Unit | FileAssemblerTest |
+| D6-059 | A damaged staged chunk is no longer listed when its source fails | Unit | FileAssemblerTest |
+| D6-060 | Staged chunks lists only finished chunks | Unit | FileAssemblerTest |
+| D6-061 | An announced device is online at its address | Unit | PeerDirectoryTest |
+| D6-062 | A device that stops announcing goes offline | Unit | PeerDirectoryTest |
+| D6-063 | A repeated announcement keeps the device online | Unit | PeerDirectoryTest |
+| D6-064 | The latest address replaces the earlier one | Unit | PeerDirectoryTest |
+| D6-065 | A withdrawn device is offline | Unit | PeerDirectoryTest |
+| D6-066 | A device fetches a chunk another device holds | Integration | PeerTransferTest |
+| D6-067 | A chunk the device does not hold is not available | Integration | PeerTransferTest |
+| D6-068 | Asking for very many chunks works | Integration | PeerTransferTest |
+| D6-069 | Stopping with old chunks keeps the folder that is served anew | Integration | PeerTransferTest |
+| D6-070 | A folder that is no longer served gives nothing | Integration | PeerTransferTest |
+| D6-071 | A call without a ticket is refused | Integration | PeerTransferTest |
+| D6-072 | A ticket for another folder is refused | Integration | PeerTransferTest |
+| D6-073 | An old ticket is refused as expired | Integration | PeerTransferTest |
+| D6-074 | A serving device with a wrong clock still accepts fresh tickets | Integration | PeerTransferTest |
+| D6-075 | A ticket is reused and renewed before it expires | Integration | PeerTransferTest |
+| D6-076 | An oversized request is rejected | Integration | PeerTransferTest |
+| D6-077 | A stopped device is no longer found | Integration | PeerTransferTest |
+| D6-078 | A device stopped while it announces itself is not listed afterwards | Integration | PeerTransferTest |
+| D6-079 | A device that cannot be reached fails the call | Integration | PeerTransferTest |
+| D6-080 | Without the server no devices are found | Integration | PeerTransferTest |
+| D6-081 | A port in use is reported and nothing is announced | Integration | PeerTransferTest |
+| D6-082 | The port is 7444 when none is set | Unit | PeerPortSettingTest |
+| D6-083 | The environment sets the port | Unit | PeerPortSettingTest |
+| D6-084 | A value that is not a port is refused by name | Unit | PeerPortSettingTest |
+| D6-085 | A member sees the other serving member at its connection address | Integration | PeerListCallsTest |
+| D6-086 | A device that stopped serving is not listed | Integration | PeerListCallsTest |
+| D6-087 | A serving device outside the share is not listed | Integration | PeerListCallsTest |
+| D6-088 | A device outside the share sees no devices | Integration | PeerListCallsTest |
+| D6-089 | An unknown share is named as the reason | Integration | PeerListCallsTest |
+| D6-090 | The ticket key comes with how far the device's clock is off | Integration | PeerListCallsTest |
+| D6-091 | A file comes from another device when the server cannot send it | Integration | SwarmSyncTest |
+| D6-092 | A downloaded file can be fetched from this device at once | Integration | SwarmSyncTest |
+| D6-093 | An unsent local file can be fetched after the scan | Integration | SwarmSyncTest |
+| D6-094 | Two receivers exchange what each of them has after the sender left | Integration | SwarmSyncTest |
+| D6-095 | A device that cannot be reached is reported and the server is used | Integration | SwarmSyncTest |
+| D6-096 | A failing server is not reported as a skipped device | Integration | SwarmSyncTest |
+| D6-097 | Content this device has in another file is not downloaded | Integration | SwarmSyncTest |
+| D6-098 | Two new files with the same content are downloaded once | Integration | SwarmSyncTest |
+| D6-099 | A download cut off by a lost connection continues where it stopped | Integration | SwarmSyncTest |
+| D6-100 | Only the missing chunks count against the free space | Integration | SwarmSyncTest |
+| D6-101 | An unfinished download survives a pause for space | Integration | SwarmSyncTest |
+| D6-102 | The chunks of a file the server cannot complete are kept | Integration | SwarmSyncTest |
+| D6-103 | The chunks of an unfinished download can be fetched from this device | Integration | SwarmSyncTest |
+| D6-104 | The chunks of an unfinished download are removed when the file is no longer wanted | Integration | SwarmSyncTest |
+| D6-105 | Progress is told only from the syncing thread | Integration | SwarmSyncTest |
+| D6-106 | A running agent gives its files to another device | Integration | AgentServingTest |
+| D6-107 | A paused folder is no longer given away | Integration | AgentServingTest |
+| D6-108 | A resumed folder is given away again | Integration | AgentServingTest |
+| D6-109 | A stopped agent is no longer listed | Integration | AgentServingTest |
+| D6-110 | Asking for a changed file makes the agent look at the folder again | Integration | AgentServingTest |
+| D6-111 | An agent whose port is taken says so and still syncs | Integration | AgentServingTest |
+| D6-112 | Status shows a device that failed until a sync does without the failure | Integration | AgentServingTest |
+| D6-113 | A folder leaves the list only after its worker stopped | Unit | FolderSupervisorTest |

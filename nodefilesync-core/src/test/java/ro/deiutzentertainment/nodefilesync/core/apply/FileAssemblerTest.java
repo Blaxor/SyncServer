@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -70,6 +71,45 @@ class FileAssemblerTest {
 
         Path target = folderRoot.resolve("a/b.txt");
         assertEquals("hello world", Files.readString(target));
+    }
+
+    @Test
+    void aStagedChunkIsNotAskedForAgain() throws IOException {
+        IncomingChunk staged = chunk("hello ");
+        assembler.stage(tempDir, staged.hexId(), "hello ".getBytes(StandardCharsets.UTF_8));
+        IncomingChunk notToBeOpened = new IncomingChunk(staged.hexId(), () -> {
+            throw new IOException("the staged chunk was asked for again");
+        });
+
+        assembler.apply(folderRoot, tempDir, "a.txt", List.of(notToBeOpened, chunk("world")),
+                fileHash("hello ", "world"), PreviousFileState.none());
+
+        assertEquals("hello world", Files.readString(folderRoot.resolve("a.txt")));
+    }
+
+    @Test
+    void aDamagedStagedChunkIsNoLongerListedWhenItsSourceFails() throws IOException {
+        IncomingChunk chunk = chunk("hello");
+        Path staged = assembler.stage(tempDir, chunk.hexId(), "hello".getBytes(StandardCharsets.UTF_8));
+        Files.writeString(staged, "");
+        IncomingChunk notAvailable = new IncomingChunk(chunk.hexId(), () -> {
+            throw new IOException("the chunk is not available");
+        });
+
+        assertThrows(IOException.class, () -> assembler.apply(folderRoot, tempDir, "a.txt", List.of(notAvailable),
+                fileHash("hello"), PreviousFileState.none()));
+
+        assertEquals(Map.of(), FileAssembler.stagedChunks(tempDir));
+    }
+
+    @Test
+    void stagedChunksListsOnlyFinishedChunks() throws IOException {
+        IncomingChunk chunk = chunk("hello");
+        Path staged = assembler.stage(tempDir, chunk.hexId(), "hello".getBytes(StandardCharsets.UTF_8));
+        Files.writeString(staged.resolveSibling(staged.getFileName() + ".part"), "hel");
+
+        assertEquals(Map.of(chunk.hexId(), staged), FileAssembler.stagedChunks(tempDir));
+        assertEquals(Map.of(), FileAssembler.stagedChunks(tmp.resolve("missing")));
     }
 
     @Test

@@ -15,10 +15,13 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * Assembles a file from its chunks and safely applies it to a synced folder (design doc §5,
@@ -37,6 +40,8 @@ public final class FileAssembler {
     private static final int OPEN_FILE_MAX_ATTEMPTS = 5;
     private static final long OPEN_FILE_RETRY_DELAY_MILLIS = 100;
     private static final int COPY_BUFFER_BYTES = 64 * 1024;
+    private static final String STAGED_PREFIX = "chunk-";
+    private static final String UNFINISHED_SUFFIX = ".part";
 
     /**
      * @param folderRoot     the synced folder's root; {@code relativePath} must resolve inside it
@@ -79,6 +84,49 @@ public final class FileAssembler {
             }
             throw e;
         }
+    }
+
+    /**
+     * Stages a chunk ahead of {@code apply}, which then does not open the chunk's source. The caller has checked the
+     * bytes against the id; {@code apply} checks them again. Different chunks may be staged at the same time.
+     *
+     * @return the staged chunk's file
+     * @throws InsufficientDiskSpaceException ran out of space
+     */
+    public Path stage(Path tempDir, String hexId, byte[] bytes) throws IOException {
+        try {
+            Files.createDirectories(tempDir);
+            Path staged = tempDir.resolve(STAGED_PREFIX + hexId);
+            Path tmp = Files.createTempFile(tempDir, STAGED_PREFIX + hexId + "-", UNFINISHED_SUFFIX);
+            try {
+                Files.write(tmp, bytes);
+                Files.move(tmp, staged, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
+            return staged;
+        } catch (IOException e) {
+            if (isOutOfSpace(e)) {
+                throw new InsufficientDiskSpaceException(e);
+            }
+            throw e;
+        }
+    }
+
+    /** The files of the chunks staged in this folder, by hex id. */
+    public static Map<String, Path> stagedChunks(Path tempDir) throws IOException {
+        Map<String, Path> staged = new HashMap<>();
+        if (Files.isDirectory(tempDir)) {
+            try (Stream<Path> files = Files.list(tempDir)) {
+                files.forEach(file -> {
+                    String name = file.getFileName().toString();
+                    if (name.startsWith(STAGED_PREFIX) && !name.endsWith(UNFINISHED_SUFFIX)) {
+                        staged.put(name.substring(STAGED_PREFIX.length()), file);
+                    }
+                });
+            }
+        }
+        return staged;
     }
 
     private Path resolveSafely(Path folderRoot, String relativePath) {
@@ -137,11 +185,14 @@ public final class FileAssembler {
      * as its own file named by hex id, verified against that id before being trusted. The bytes
      * are copied as a stream, so only a small buffer is held in memory. */
     private Path stageChunk(Path tempDir, IncomingChunk chunk) throws IOException {
-        Path staged = tempDir.resolve("chunk-" + chunk.hexId());
-        if (Files.exists(staged) && hexSha256(staged).equals(chunk.hexId())) {
-            return staged;
+        Path staged = tempDir.resolve(STAGED_PREFIX + chunk.hexId());
+        if (Files.exists(staged)) {
+            if (hexSha256(staged).equals(chunk.hexId())) {
+                return staged;
+            }
+            Files.delete(staged); // damaged; must not count as staged when the source fails below
         }
-        Path tmp = Files.createTempFile(tempDir, "chunk-" + chunk.hexId() + "-", ".part");
+        Path tmp = Files.createTempFile(tempDir, STAGED_PREFIX + chunk.hexId() + "-", UNFINISHED_SUFFIX);
         try {
             MessageDigest digest = newSha256();
             try (InputStream in = chunk.source().open();

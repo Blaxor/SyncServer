@@ -89,7 +89,7 @@ class SyncthingLessonsServerProtocolTest {
         writer = new ShareWriter(state, index, store, coordinator, rules, alerts, FreeSpace.DISK);
         SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
                 new ShareJoiner(state, rules, alerts), store, writer,
-                new TicketSigner(tmp.resolve("state"), Clock.systemUTC()));
+                new TicketSigner(tmp.resolve("state"), Clock.systemUTC()), new PeerDirectory(Clock.systemUTC()));
 
         String name = "lessons-" + System.nanoTime();
         server = InProcessServerBuilder.forName(name).directExecutor()

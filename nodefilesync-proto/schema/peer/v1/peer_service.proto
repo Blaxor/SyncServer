@@ -1,0 +1,39 @@
+syntax = "proto3";
+package peer.v1;
+
+import "sync/v1/sync_service.proto";
+
+option java_package = "ro.deiutzentertainment.nodefilesync.proto";
+option java_multiple_files = true;
+
+// What one device asks another. A request names chunks by id only, never a path, and carries the server's
+// ticket instead of the asking device's own secret.
+message THoldsChunksRequest {
+  sync.v1.TSignedTicket ticket = 1;
+  string folder_id = 2;
+  // SHA-256 of each chunk.
+  repeated bytes chunk_ids = 3;
+}
+
+message THoldsChunksResponse {
+  // One answer per chunk id asked for, in the same order.
+  repeated bool held = 1;
+}
+
+message TFetchChunkRequest {
+  sync.v1.TSignedTicket ticket = 1;
+  string folder_id = 2;
+  bytes chunk_id = 3;
+}
+
+message TFetchChunkResponse {
+  // False when the device does not hold the chunk (any more).
+  bool available = 1;
+  // The compressed chunk.
+  bytes data = 2;
+}
+
+service PeerService {
+  rpc HoldsChunks(THoldsChunksRequest) returns (THoldsChunksResponse);
+  rpc FetchChunk(TFetchChunkRequest) returns (TFetchChunkResponse);
+}

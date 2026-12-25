@@ -1,4 +1,4 @@
-# NodeFileSync v1: design — last updated 2026-12-20
+# NodeFileSync v1: design — last updated 2026-12-24
 
 Status: **design approved; delivery plan in Jira; nothing built**. Builds on `docs/ARCHITECTURE.md` §4; where they differ, this document wins.
 Jira: one epic per deliverable, `NFILESYNC-1` (D1) and `NFILESYNC-18` to `-25` (D2 to D9); see section 10.
@@ -186,11 +186,13 @@ Other devices enroll again, are granted access again and join into empty folders
   1. Devices serve each other **directly** over the tailnet with a signed ticket; peer traffic is not relayed through the coordinator.
   2. Every online device holding a verified chunk and having access is a source, the server included.
   3. Each chunk is requested from one source; a source gets its next request as it finishes one, so faster sources serve more. A failed, slow or "not found" request moves to another source.
-  4. Near the end, remaining chunks may be requested twice; the duplicate is cancelled when one arrives.
+  4. A source with nothing else to do repeats a request that has been running elsewhere for 2 seconds or more; a chunk is requested at most twice at a time, and the slower request is cancelled when one arrives.
   5. A chunk failing its hash is discarded and re-requested. A source failing repeatedly is skipped for that sync and shown in `status`.
-  6. A device still downloading serves the verified chunks it has and reports them in batches (at join, after restart, periodically). Temporary chunks are released only after serves in flight finish.
-  7. Request counts, timeouts and thresholds are tuned in D6.
+  6. A device still downloading serves the verified chunks it has. It does not report them to the server: the downloading device asks each source which of the missing chunks it holds, at the start and every 5 seconds. Temporary chunks are released only after serves in flight finish. Before a chunk of a finished file is served, the file's size and modification time are checked and the chunk is hashed again; on a mismatch the answer is "not available", the file is no longer offered and the folder is scanned.
+  7. Values (starting values chosen in D6, not measured yet): 4 requests at a time per source; a source is skipped for the rest of the sync after 3 failures in a row, or at once when it cannot be asked at the start; 5 seconds for a question, 30 seconds for a chunk; files are downloaded in groups of about 256 MiB. When no source delivers a chunk, it is requested from the server once more and the sync reports that error.
   8. Devices reach each other over one fixed port, 7444 by default and changeable in the settings (decided 2026-12-24). When a device cannot be reached there, for example behind a firewall, its chunks come from the server.
+  9. A running agent tells the server its port every minute; the server takes the address from the connection and lists the device to the other members for 3 minutes. A server that sees another address than the devices use among themselves (for example behind NAT) lists addresses that do not answer; those devices are skipped and the server is used. A port already taken is reported (`AGENT-408`), and the agent goes on without serving.
+  10. Only the agent serves. A manual `sync` without an agent downloads from other devices but gives nothing. A paused folder is not served.
 - Compression is always on, no setting: every chunk and file list is zstd-compressed in transit (`zstd-jni`). Hashes, index and files on disk stay uncompressed.
 - Triggers: file watcher, scheduled metadata version check (every minute), hourly rescan (both configurable), manual CLI.
 - **The server is also a device (decided 2026-12-13, replacing the earlier position that the server does not notice edits made directly in its share files):** as in Syncthing, edits made directly in a share's folder on the server spread like any device's. `admin start` runs one watcher per share with the agent's rules: a change is looked at after the 5 s send delay without further changes, a file that is locked or keeps changing is "not ready" and retried with growing waits, the watch is repaired at every check interval, the whole folder is looked at again every rescan interval (hourly) and on start, so edits made while the server was down are found. A look compares the folder with the share index, which is what the server last wrote there, and sends the difference as a push by the device id `server` through the coordinator, so version, conflict, refusal and deletion-note rules are the ones devices follow. Because the comparison is against what the server wrote itself and runs while no device push is being written, a file written for a device push is never taken for a server edit. A file changed both here and by a device (not yet written) goes to the newer one, as on devices. A file that is gone is held back 60 s and sent as a deletion by `server` only if the same deletions are still gone after the hold; a file a device edited meanwhile is kept. Nothing is deleted while the folder or its marker (holding the share's id) is missing, and an entry that cannot be read, or lies under one that cannot, is neither sent nor deleted. `server` is no member of a share, so it never holds a deletion note back. `admin folder pause <name>` and `resume <name>` stop and restart the watch per share (kept across restarts; resume starts with a look), and `admin status` shows each share's watcher state, the last look, files not ready and the last problem. Not covered: a file renamed on the server to a name the share refuses is reported, but its old name is still deleted after the hold.
@@ -362,7 +364,7 @@ Testing: multi-container Docker environment allowed by the user; see `docs/TEST-
 | Clock offset that raises a warning | 5 min |
 | File listed as "changing" | 5 min |
 | Ticket lifetime | 15 min |
-| Port between devices | 7444 |
+| Port between devices | 7444 (`NODEFILESYNC_PEER_PORT`) |
 | Access request expiry / reason length | never / 200 characters |
 | Recovery code | 15 min, 5 attempts |
 | Device name length / folder name part length | 63 characters (folder names have no depth limit) |
@@ -372,6 +374,6 @@ Testing: multi-container Docker environment allowed by the user; see `docs/TEST-
 Open, to be settled while building:
 - D1: chunk size limits (measured).
 - D2: Unix socket path length, socket and lock on Docker Desktop mounts.
-- D6: swarm request counts, timeouts and thresholds.
+- D6: measure the swarm values of section 4, rule 7, on real devices.
 - Telling a rename to a refused name apart from a delete (D2/D4); detecting a mountpoint inside the container.
 - Not in v1: device rename, per-device opt-out from serving chunks, `device list --removed` / `forget`.

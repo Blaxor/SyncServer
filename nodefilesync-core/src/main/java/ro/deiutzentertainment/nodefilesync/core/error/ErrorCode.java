@@ -181,6 +181,8 @@ public enum ErrorCode {
             "Start `nodefilesync run` yourself."),
     AUTOSTART_FAILED("AGENT-407", "The automatic start could not be set up or removed.",
             "Check that your user may write to the path in the message and try again."),
+    PEER_PORT_UNAVAILABLE("AGENT-408", "The port for transfers between devices could not be opened.",
+            "Set NODEFILESYNC_PEER_PORT to a free port and start the agent again. Until then this device still syncs, but other devices cannot download from it."),
 
     // 5xx: running and managing the server
 

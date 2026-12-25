@@ -109,6 +109,7 @@ below, so a new code needs its row here.
 | AGENT-405 | The system did not accept the automatic start. | Read what the system answered in the message, correct it and run `nodefilesync install` again. |
 | AGENT-406 | Automatic start works on Windows and Linux only. | Start `nodefilesync run` yourself. |
 | AGENT-407 | The automatic start could not be set up or removed. | Check that your user may write to the path in the message and try again. |
+| AGENT-408 | The port for transfers between devices could not be opened. | Set NODEFILESYNC_PEER_PORT to a free port and start the agent again. Until then this device still syncs, but other devices cannot download from it. |
 
 ## The server (5xx)
 

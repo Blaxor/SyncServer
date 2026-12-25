@@ -58,7 +58,7 @@ class PeerTicketCallsTest {
         ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts,
                 FreeSpace.DISK);
         SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
-                new ShareJoiner(state, rules, alerts), store, writer, new TicketSigner(tmp.resolve("state"), clock));
+                new ShareJoiner(state, rules, alerts), store, writer, new TicketSigner(tmp.resolve("state"), clock), new PeerDirectory(clock));
         String name = "tickets-" + System.nanoTime();
         server = InProcessServerBuilder.forName(name).directExecutor()
                 .addService(SyncServiceImpl.withAuthentication(service, registry)).build().start();

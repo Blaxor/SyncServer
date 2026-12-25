@@ -15,6 +15,8 @@ import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.transfer.TransitCodec;
 import ro.deiutzentertainment.nodefilesync.proto.EEntryType;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
+import ro.deiutzentertainment.nodefilesync.proto.TAnnouncePeerRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TAnnouncePeerResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TCreateFolderResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TDeletionNotesRequest;
@@ -37,7 +39,10 @@ import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TLeaveFolderResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersResponse;
+import ro.deiutzentertainment.nodefilesync.proto.TListPeersRequest;
+import ro.deiutzentertainment.nodefilesync.proto.TListPeersResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
+import ro.deiutzentertainment.nodefilesync.proto.TPeer;
 import ro.deiutzentertainment.nodefilesync.proto.TPushRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TPushResponse;
 import ro.deiutzentertainment.nodefilesync.proto.TQueryMissingChunksRequest;
@@ -62,6 +67,8 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     /** The most compressed bytes one chunk upload may carry, well above any real chunk. */
     static final int MAX_UPLOAD_BYTES = 2 * ChunkerVersion.current().maxChunkSize() + 64 * 1024;
 
+    private static final int MAX_PORT = 65_535;
+
     private final DeviceRegistry registry;
     private final ServerState state;
     private final Coordinator coordinator;
@@ -69,6 +76,7 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     private final ChunkStore store;
     private final ShareWriter writer;
     private final TicketSigner tickets;
+    private final PeerDirectory peers;
     private final Duration clockWarning;
 
     /** The default clock offset that raises a warning. */
@@ -78,13 +86,15 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
     static final int DOWNLOAD_PART_BYTES = 256 * 1024;
 
     public SyncServiceImpl(DeviceRegistry registry, ServerState state, Coordinator coordinator, ShareJoiner joiner,
-                           ChunkStore store, ShareWriter writer, TicketSigner tickets) {
-        this(registry, state, coordinator, joiner, store, writer, tickets, DEFAULT_CLOCK_WARNING);
+                           ChunkStore store, ShareWriter writer, TicketSigner tickets,
+                           PeerDirectory peers) {
+        this(registry, state, coordinator, joiner, store, writer, tickets, peers, DEFAULT_CLOCK_WARNING);
     }
 
     /** @param clockWarning a device clock offset larger than this, either way, is shown as a warning */
     public SyncServiceImpl(DeviceRegistry registry, ServerState state, Coordinator coordinator, ShareJoiner joiner,
-                           ChunkStore store, ShareWriter writer, TicketSigner tickets, Duration clockWarning) {
+                           ChunkStore store, ShareWriter writer, TicketSigner tickets, PeerDirectory peers,
+                           Duration clockWarning) {
         this.clockWarning = clockWarning;
         this.registry = registry;
         this.state = state;
@@ -93,11 +103,12 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         this.store = store;
         this.writer = writer;
         this.tickets = tickets;
+        this.peers = peers;
     }
 
-    /** The service with every call except Enroll checked by {@link AuthInterceptor}. */
+    /** The service with every call except Enroll checked by {@link AuthInterceptor}, and with callers' addresses. */
     public static ServerServiceDefinition withAuthentication(SyncServiceImpl service, DeviceRegistry registry) {
-        return ServerInterceptors.intercept(service, new AuthInterceptor(registry));
+        return ServerInterceptors.intercept(service, new AuthInterceptor(registry), new CallerAddress());
     }
 
     @Override
@@ -120,10 +131,8 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         if (refuseVersion(request.getHeader(), response)) {
             return;
         }
-        long offset = registry.device(request.getHeader().getDeviceId())
-                .map(d -> d.getClockOffsetMillis()).orElse(0L);
         TListFoldersResponse.Builder b = TListFoldersResponse.newBuilder()
-                .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis());
+                .setClockOffsetMillis(clockOffsetMillis(request.getHeader())).setClockWarningMillis(clockWarning.toMillis());
         for (TServerFolder f : state.folders()) {
             long size = state.manifest(f.getFolderId()).getFilesList().stream()
                     .filter(e -> e.getEntryType() == EEntryType.E_ENTRY_TYPE_FILE && !e.getDeleted())
@@ -199,11 +208,10 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
                     + " then join it again into an empty folder (copy out unsent work first)"));
             return;
         }
-        long offset = registry.device(request.getHeader().getDeviceId())
-                .map(d -> d.getClockOffsetMillis()).orElse(0L);
         TMetadata manifest = state.manifest(request.getFolderId());
         TGetManifestResponse.Builder answer = TGetManifestResponse.newBuilder().setManifest(manifest)
-                .setClockOffsetMillis(offset).setClockWarningMillis(clockWarning.toMillis());
+                .setClockOffsetMillis(clockOffsetMillis(request.getHeader()))
+                .setClockWarningMillis(clockWarning.toMillis());
         for (TFileMetadata entry : manifest.getFilesList()) {
             String by = entry.getDeletedBy();
             if (entry.getDeleted() && !by.isEmpty() && !answer.containsDeviceNames(by)) {
@@ -265,7 +273,8 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
             return;
         }
         response.onNext(TGetTicketKeyResponse.newBuilder()
-                .setPublicKey(ByteString.copyFrom(tickets.publicKey())).build());
+                .setPublicKey(ByteString.copyFrom(tickets.publicKey()))
+                .setClockOffsetMillis(clockOffsetMillis(request.getHeader())).build());
         response.onCompleted();
     }
 
@@ -408,6 +417,51 @@ public final class SyncServiceImpl extends SyncServiceGrpc.SyncServiceImplBase {
         }
         response.onNext(b.build());
         response.onCompleted();
+    }
+
+    @Override
+    public void announcePeer(TAnnouncePeerRequest request, StreamObserver<TAnnouncePeerResponse> response) {
+        if (refuseVersion(request.getHeader(), response)) {
+            return;
+        }
+        String deviceId = request.getHeader().getDeviceId();
+        Optional<String> address = CallerAddress.current();
+        if (address.isPresent() && request.getPort() > 0 && request.getPort() <= MAX_PORT) {
+            peers.announce(deviceId, address.get(), request.getPort());
+        } else {
+            peers.withdraw(deviceId);
+        }
+        response.onNext(TAnnouncePeerResponse.getDefaultInstance());
+        response.onCompleted();
+    }
+
+    @Override
+    public void listPeers(TListPeersRequest request, StreamObserver<TListPeersResponse> response) {
+        String folderId = request.getFolderId();
+        if (refuseVersion(request.getHeader(), response) || refuseUnknown(folderId, response)) {
+            return;
+        }
+        String deviceId = request.getHeader().getDeviceId();
+        if (!coordinator.isMember(folderId, deviceId)) {
+            response.onError(RemoteError.of(Status.PERMISSION_DENIED, ErrorCode.TICKET_NOT_ISSUED,
+                    "this device has not joined the share"));
+            return;
+        }
+        TListPeersResponse.Builder b = TListPeersResponse.newBuilder();
+        for (PeerDirectory.Peer peer : peers.online()) {
+            if (!peer.deviceId().equals(deviceId) && coordinator.isMember(folderId, peer.deviceId())) {
+                String name = registry.device(peer.deviceId()).map(d -> d.getName()).orElse(peer.deviceId());
+                b.addPeers(TPeer.newBuilder().setDeviceId(peer.deviceId()).setName(name)
+                        .setAddress(peer.address()).setPort(peer.port()));
+            }
+        }
+        response.onNext(b.build());
+        response.onCompleted();
+    }
+
+    /** The calling device's clock minus the server's, as measured on this call. */
+    private long clockOffsetMillis(TRequestHeader header) {
+        return registry.device(header.getDeviceId()).map(d -> d.getClockOffsetMillis()).orElse(0L);
     }
 
     private boolean holds(String folderId, String chunkId) {

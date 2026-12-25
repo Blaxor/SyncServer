@@ -9,7 +9,8 @@ import ro.deiutzentertainment.nodefilesync.core.error.CodedError;
 import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.watch.AgentSettings;
 import ro.deiutzentertainment.nodefilesync.cli.ClientClock;
-import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.cli.RequestHeaders;
+import ro.deiutzentertainment.nodefilesync.cli.peer.PeerSources;
 import ro.deiutzentertainment.nodefilesync.core.ShareStopped;
 import ro.deiutzentertainment.nodefilesync.core.apply.AssembledFileHashMismatchException;
 import ro.deiutzentertainment.nodefilesync.core.apply.ChunkHashMismatchException;
@@ -20,6 +21,7 @@ import ro.deiutzentertainment.nodefilesync.core.apply.InsufficientDiskSpaceExcep
 import ro.deiutzentertainment.nodefilesync.core.apply.PreviousFileState;
 import ro.deiutzentertainment.nodefilesync.core.apply.TargetChangedSinceScanException;
 import ro.deiutzentertainment.nodefilesync.core.apply.UnsafeRelativePathException;
+import ro.deiutzentertainment.nodefilesync.core.chunk.Chunk;
 import ro.deiutzentertainment.nodefilesync.core.chunk.ChunkerVersion;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.AtomicFiles;
 import ro.deiutzentertainment.nodefilesync.core.datastorage.LockTimeoutException;
@@ -36,6 +38,8 @@ import ro.deiutzentertainment.nodefilesync.core.manifest.ManifestBuilder;
 import ro.deiutzentertainment.nodefilesync.core.manifest.RefusedEntry;
 import ro.deiutzentertainment.nodefilesync.core.manifest.UnreadableRootException;
 import ro.deiutzentertainment.nodefilesync.core.name.WindowsNameValidator;
+import ro.deiutzentertainment.nodefilesync.core.peer.ChunkSource;
+import ro.deiutzentertainment.nodefilesync.core.peer.HeldChunks;
 import ro.deiutzentertainment.nodefilesync.core.sync.ChangeDetector;
 import ro.deiutzentertainment.nodefilesync.core.sync.FileSnapshot;
 import ro.deiutzentertainment.nodefilesync.core.sync.SyncAction;
@@ -75,11 +79,10 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -124,6 +127,9 @@ public final class FolderSync {
 
     private static final long CALL_SECONDS = 60;
     private static final int MAX_PUSH_ATTEMPTS = 5;
+    /** Files are downloaded in groups of about this size, so that finished files appear while others are still coming. */
+    private static final long DOWNLOAD_GROUP_BYTES = 256L * 1024 * 1024;
+    private static final String SERVER_NAME = "the server";
     private static final String KEPT_EXCLUDED = "kept, excluded content";
 
     /** How long deletions are held, with no further deletion, before they are sent. */
@@ -169,12 +175,14 @@ public final class FolderSync {
      * @param deletionsStopped why no deletions were sent or applied, or empty
      * @param deletionsApplied entries removed here because another device deleted them
      * @param kept      folders kept because they hold only excluded content
+     * @param skippedDevices other devices no longer asked for chunks because they could not be reached or kept failing
      */
     public record Outcome(long version, int entriesSent, long bytesUploaded, List<RefusedEntry> refusedHere,
                           List<RefusedEntry> refusedByServer, boolean serverCopyIncomplete, int entriesReceived,
                           List<RefusedEntry> notTaken, List<String> notReady, List<String> waiting,
                           boolean pausedForSpace, long clockOffsetMillis, long clockWarningMillis, int deletionsSent,
-                          String deletionsStopped, int deletionsApplied, List<RefusedEntry> kept) {
+                          String deletionsStopped, int deletionsApplied, List<RefusedEntry> kept,
+                          List<String> skippedDevices) {
 
         /** True when this device's clock is further off the server's than the server allows. */
         public boolean clockWarning() {
@@ -206,7 +214,7 @@ public final class FolderSync {
         }
     }
 
-    private record ChunkSource(Path file, long offset, int length) {
+    private record FileRange(Path file, long offset, int length) {
     }
 
     /** What happened to one download. */
@@ -215,6 +223,8 @@ public final class FolderSync {
     /** Counts kept over the attempts of one sync. */
     private static final class Tally {
         final Progress progress;
+        /** The chunks this device can give to other devices. */
+        final HeldChunks chunks;
         int sent;
         long uploaded;
         int received;
@@ -237,11 +247,15 @@ public final class FolderSync {
         boolean serverCopyIncomplete;
         final Map<String, RefusedEntry> notTaken = new LinkedHashMap<>();
         final Set<String> notReady = new LinkedHashSet<>();
+        final Set<String> skippedDevices = new LinkedHashSet<>();
+        /** Files whose download goes on in a later sync; their downloaded chunks are kept. */
+        final Set<String> unfinished = new HashSet<>();
         /** Where this sync pass finds each synced path on disk. */
         DiskNames names;
 
-        Tally(Progress progress) {
+        Tally(Progress progress, HeldChunks chunks) {
             this.progress = progress;
+            this.chunks = chunks;
         }
 
         void wrote(String path) {
@@ -249,6 +263,7 @@ public final class FolderSync {
         }
     }
 
+    private final Channel channel;
     private final SyncServiceGrpc.SyncServiceBlockingStub stub;
     private final SyncServiceGrpc.SyncServiceStub async;
     private final TDeviceCredentials credentials;
@@ -283,6 +298,7 @@ public final class FolderSync {
                Duration deletionHold, Pause pause) {
         this.deletionHold = deletionHold;
         this.pause = pause;
+        this.channel = channel;
         this.stub = SyncServiceGrpc.newBlockingStub(channel);
         this.async = SyncServiceGrpc.newStub(channel);
         this.credentials = credentials;
@@ -291,11 +307,17 @@ public final class FolderSync {
         this.disk = disk;
     }
 
+    /** Syncs without giving chunks to other devices. */
     public Outcome sync(FolderRecord folder, Progress progress) throws SyncException, IOException {
+        return sync(folder, progress, new HeldChunks(() -> { }));
+    }
+
+    /** @param chunks kept up to date with the chunks this device has while the sync runs and after it */
+    public Outcome sync(FolderRecord folder, Progress progress, HeldChunks chunks) throws SyncException, IOException {
         refuseWhileRemoving(folder);
         try (StateLock ignored = StateLock.acquire(state.folderDir(folder.id()), Duration.ZERO)) {
             refuseWhileRemoving(folder);
-            Tally tally = new Tally(progress);
+            Tally tally = new Tally(progress, chunks);
             for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; ) {
                 Outcome o = attempt(folder, progress, tally);
                 if (o != null) {
@@ -401,6 +423,7 @@ public final class FolderSync {
         Map<String, TWaitingReplace> waiting = readWaiting(waitingFile);
         tally.notTaken.clear();
         tally.notReady.clear();
+        tally.unfinished.clear();
         tally.deviceNames.clear();
         tally.deviceNames.putAll(answer.getDeviceNamesMap());
         tally.kept.clear();
@@ -438,6 +461,10 @@ public final class FolderSync {
             }
             local.put(path, entry.build());
         }
+        tally.chunks.replaceFiles(onDisk.entrySet().stream()
+                .filter(e -> e.getValue().getEntryType() == EEntryType.E_ENTRY_TYPE_FILE)
+                .map(e -> new HeldChunks.HeldFile(tally.names.path(e.getKey()), e.getValue().getSize(),
+                        e.getValue().getModifiedTimeMillis(), e.getValue().getChunksList())).toList());
         List<RefusedEntry> refusedHere = new ArrayList<>();
         Set<String> blocked = new HashSet<>(waiting.keySet());
         for (RefusedEntry r : builder.refusedEntries()) {
@@ -558,7 +585,7 @@ public final class FolderSync {
         }
         receive(folder, temp, toReceive, onDisk, offset, server.getVersion(), waiting, tally, agreed, progress);
         writeWaiting(waitingFile, waiting);
-        cleanTemp(temp, waiting.keySet());
+        cleanTemp(temp, waiting.keySet(), tally);
 
         if (!deletionsAllowed(folder, tally)) {
             toDelete.clear();
@@ -633,7 +660,7 @@ public final class FolderSync {
                 incomplete || tally.serverCopyIncomplete, tally.received, List.copyOf(tally.notTaken.values()),
                 List.copyOf(tally.notReady), List.copyOf(new TreeSet<>(waiting.keySet())), tally.pausedForSpace,
                 offset, answer.getClockWarningMillis(), tally.deleted, tally.deletionsStopped, tally.applied,
-                List.copyOf(tally.kept.values()));
+                List.copyOf(tally.kept.values()), List.copyOf(tally.skippedDevices));
     }
 
     /**
@@ -825,7 +852,7 @@ public final class FolderSync {
     /** Uploads the missing chunks and pushes the entries; null when another device pushed first. */
     private TPushResponse send(FolderRecord folder, List<TFileMetadata> entries, long base, Progress progress,
                                Tally tally) throws SyncException, IOException {
-        Map<String, ChunkSource> sources = chunkSources(tally.names, entries);
+        Map<String, FileRange> sources = chunkSources(tally.names, entries);
         if (!sources.isEmpty()) {
             List<String> missing = stub().queryMissingChunks(TQueryMissingChunksRequest.newBuilder()
                     .setHeader(header()).setFolderId(folder.id()).addAllChunkIds(sources.keySet()).build())
@@ -911,24 +938,114 @@ public final class FolderSync {
         }
         long need = 0;
         long largest = 0;
+        long alreadyHere = 0;
         for (TFileMetadata s : files) {
             need += s.getSize();
             largest = Math.max(largest, s.getSize());
+            alreadyHere += stagedBytes(temp, s);
         }
-        if (disk.usableBytes(temp) < need + largest) {
+        if (disk.usableBytes(temp) < need - alreadyHere + largest) {
             tally.pausedForSpace = true;
+            files.forEach(s -> tally.unfinished.add(relativePath(s)));
             return;
         }
-        long downloaded = 0;
         progress.transferred(0, need);
+        try (ChunkDownload download = new ChunkDownload(assembler, tally.chunks, serverSource(folder.id()),
+                () -> PeerSources.find(channel, credentials, clock, folder.id()))) {
+            long done = 0;
+            for (List<TFileMetadata> group : downloadGroups(files)) {
+                try {
+                    download.fetch(group.stream().map(s -> new ChunkDownload.WantedFile(
+                            fileTemp(temp, relativePath(s)), s.getChunksList())).toList());
+                } catch (InsufficientDiskSpaceException e) {
+                    tally.pausedForSpace = true;
+                    return;
+                } finally {
+                    tally.skippedDevices.addAll(download.skippedDevices());
+                }
+                if (!placeGroup(folder, temp, group, onDisk, offset, version, waiting, tally, agreed, done, need)) {
+                    return;
+                }
+                done += totalSize(group);
+            }
+        }
+    }
+
+    /** The bytes of the file's chunks that an earlier sync already downloaded. */
+    private static long stagedBytes(Path temp, TFileMetadata s) throws IOException {
+        Set<String> staged = new HashSet<>(FileAssembler.stagedChunks(fileTemp(temp, relativePath(s))).keySet());
+        long bytes = 0;
+        for (TFileChunkMetadata c : s.getChunksList()) {
+            if (staged.remove(c.getId())) {
+                bytes += c.getLength();
+            }
+        }
+        return bytes;
+    }
+
+    private static long totalSize(List<TFileMetadata> files) {
+        return files.stream().mapToLong(TFileMetadata::getSize).sum();
+    }
+
+    /** Splits the files, in order, into groups of limited size. A larger file is a group of its own. */
+    private static List<List<TFileMetadata>> downloadGroups(List<TFileMetadata> files) {
+        List<List<TFileMetadata>> groups = new ArrayList<>();
+        long size = 0;
         for (TFileMetadata s : files) {
+            if (groups.isEmpty() || size + s.getSize() > DOWNLOAD_GROUP_BYTES) {
+                groups.add(new ArrayList<>());
+                size = 0;
+            }
+            groups.getLast().add(s);
+            size += s.getSize();
+        }
+        return groups;
+    }
+
+    /** The server as one of the places chunks come from. */
+    private ChunkSource serverSource(String folderId) {
+        return new ChunkSource() {
+            @Override
+            public String name() {
+                return SERVER_NAME;
+            }
+
+            @Override
+            public Set<String> held(Collection<String> chunkIds) {
+                return Set.copyOf(chunkIds);
+            }
+
+            @Override
+            public Optional<byte[]> fetch(String chunkId) throws IOException {
+                try {
+                    return Optional.of(download(folderId, chunkId, ChunkerVersion.current().maxChunkSize()));
+                } catch (StatusRuntimeException e) {
+                    if (SyncRunner.code(e) == ErrorCode.CHUNK_NOT_ON_SERVER) {
+                        return Optional.empty();
+                    }
+                    throw e;
+                }
+            }
+        };
+    }
+
+    /**
+     * Swaps in the files of one group. {@code done} of the {@code need} bytes belong to earlier groups.
+     * False when the disk is full and the download must stop.
+     */
+    private boolean placeGroup(FolderRecord folder, Path temp, List<TFileMetadata> group,
+                               Map<String, TFileMetadata> onDisk, long offset, long version,
+                               Map<String, TWaitingReplace> waiting, Tally tally, Map<String, TFileMetadata> agreed,
+                               long done, long need) throws IOException {
+        long downloaded = done;
+        for (TFileMetadata s : group) {
             String path = relativePath(s);
             TFileMetadata here = onDisk.get(path);
             PreviousFileState previous = here == null ? PreviousFileState.none()
                     : new PreviousFileState(true, here.getSize(), here.getModifiedTimeMillis());
             Placed placed = place(folder, temp, s, previous, offset, tally);
             downloaded += s.getSize();
-            progress.transferred(downloaded, need);
+            tally.progress.transferred(downloaded, need);
             if (placed == Placed.DONE) {
                 agreed.put(path, s);
                 tally.received++;
@@ -941,9 +1058,10 @@ public final class FolderSync {
                 tally.notReady.add(path);
             } else if (placed == Placed.NO_SPACE) {
                 tally.pausedForSpace = true;
-                return;
+                return false;
             }
         }
+        return true;
     }
 
     /**
@@ -961,7 +1079,7 @@ public final class FolderSync {
                 continue;
             }
             waiting.remove(w.getPath());
-            deleteTree(fileTemp(temp, w.getPath()));
+            discard(fileTemp(temp, w.getPath()), tally);
             if (placed == Placed.DONE) {
                 tally.received++;
                 tally.wrote(w.getPath());
@@ -971,7 +1089,7 @@ public final class FolderSync {
         }
     }
 
-    /** Downloads one file into its temporary folder and swaps it in for the local one. */
+    /** Swaps in one file from its temporary folder, downloading from the server any chunk still missing there. */
     private Placed place(FolderRecord folder, Path temp, TFileMetadata s, PreviousFileState previous, long offset,
                          Tally tally) throws IOException {
         String path = relativePath(s);
@@ -987,31 +1105,34 @@ public final class FolderSync {
         } catch (FileStillOpenException e) {
             return Placed.WAITING;
         } catch (TargetChangedSinceScanException e) {
-            deleteTree(dir);
+            discard(dir, tally);
             return Placed.TARGET_CHANGED;
         } catch (InsufficientDiskSpaceException e) {
-            deleteTree(dir);
+            discard(dir, tally);
             return Placed.NO_SPACE;
         } catch (UnsafeRelativePathException e) {
-            deleteTree(dir);
+            discard(dir, tally);
             tally.notTaken.put(path, new RefusedEntry(path, "it would land outside the folder"));
             return Placed.SKIPPED;
         } catch (ChunkHashMismatchException | AssembledFileHashMismatchException e) {
-            deleteTree(dir);
+            tally.unfinished.add(path);
             tally.serverCopyIncomplete = true;
             return Placed.SKIPPED;
         } catch (StatusRuntimeException e) {
-            deleteTree(dir);
+            tally.unfinished.add(path);
             if (SyncRunner.code(e) != ErrorCode.CHUNK_NOT_ON_SERVER) {
                 throw e;
             }
             tally.serverCopyIncomplete = true;
             return Placed.SKIPPED;
         }
-        deleteTree(dir);
-        Path target = folder.localPath().resolve(diskPath);
+        Path target = tally.names.path(path);
         Files.setLastModifiedTime(target, FileTime.fromMillis(s.getModifiedTimeMillis() + offset));
         setExecutable(target, s.getExecutable());
+        // The chunks can be read from the file before their own copies go.
+        tally.chunks.addFile(new HeldChunks.HeldFile(target, s.getSize(),
+                Files.getLastModifiedTime(target).toMillis(), s.getChunksList()));
+        discard(dir, tally);
         return Placed.DONE;
     }
 
@@ -1038,24 +1159,31 @@ public final class FolderSync {
     }
 
     private static Path fileTemp(Path temp, String path) {
-        return temp.resolve("files").resolve(sha256Hex(path.getBytes(StandardCharsets.UTF_8)).substring(0, 32));
+        return temp.resolve("files").resolve(Chunk.idOf(path.getBytes(StandardCharsets.UTF_8)).substring(0, 32));
     }
 
-    /** Removes the temporary folders of downloads that are not waiting. */
-    private static void cleanTemp(Path temp, Set<String> waiting) throws IOException {
+    /** Removes the temporary folders of downloads that are neither waiting nor going on in a later sync. */
+    private static void cleanTemp(Path temp, Set<String> waiting, Tally tally) throws IOException {
         Path files = temp.resolve("files");
         if (!Files.isDirectory(files)) {
             return;
         }
         Set<Path> keep = new HashSet<>();
         waiting.forEach(p -> keep.add(fileTemp(temp, p)));
+        tally.unfinished.forEach(p -> keep.add(fileTemp(temp, p)));
         try (Stream<Path> dirs = Files.list(files)) {
             for (Path d : dirs.toList()) {
                 if (!keep.contains(d)) {
-                    deleteTree(d);
+                    discard(d, tally);
                 }
             }
         }
+    }
+
+    /** Deletes a download's temporary folder once no other device is reading a chunk from it. */
+    private static void discard(Path dir, Tally tally) throws IOException {
+        tally.chunks.releaseStaged(dir);
+        deleteTree(dir);
     }
 
     private static void deleteTree(Path dir) throws IOException {
@@ -1206,11 +1334,11 @@ public final class FolderSync {
         return slash < 0 ? "" : path.substring(0, slash);
     }
 
-    private long upload(FolderRecord folder, List<String> ids, Map<String, ChunkSource> sources, Progress progress)
+    private long upload(FolderRecord folder, List<String> ids, Map<String, FileRange> sources, Progress progress)
             throws SyncException, IOException {
         long total = 0;
         for (String id : ids) {
-            ChunkSource s = sources.get(id);
+            FileRange s = sources.get(id);
             if (s == null) {
                 throw new SyncException(ErrorCode.CHUNK_NOT_HELD,
                         "the server asked for a chunk '" + folder.name() + "' does not have; sync again");
@@ -1220,9 +1348,9 @@ public final class FolderSync {
         long done = 0;
         progress.transferred(0, total);
         for (String id : ids) {
-            ChunkSource s = sources.get(id);
+            FileRange s = sources.get(id);
             byte[] bytes = read(s);
-            if (!sha256Hex(bytes).equals(id)) {
+            if (!Chunk.idOf(bytes).equals(id)) {
                 throw new SyncException(ErrorCode.FILE_CHANGED_WHILE_SENT, folder.localPath().relativize(s.file())
                         + " changed while '" + folder.name() + "' was being sent; sync again");
             }
@@ -1275,14 +1403,12 @@ public final class FolderSync {
     }
 
     private TRequestHeader header() {
-        return TRequestHeader.newBuilder().setDeviceId(credentials.getDeviceId())
-                .setDeviceSecret(credentials.getDeviceSecret()).setDeviceTimeMillis(clock.millis())
-                .setProtocolVersion(ProtocolVersion.CURRENT).build();
+        return RequestHeaders.of(credentials, clock);
     }
 
     /** Where each chunk of the given files starts in its file, by chunk id. */
-    private static Map<String, ChunkSource> chunkSources(DiskNames names, List<TFileMetadata> files) {
-        Map<String, ChunkSource> sources = new LinkedHashMap<>();
+    private static Map<String, FileRange> chunkSources(DiskNames names, List<TFileMetadata> files) {
+        Map<String, FileRange> sources = new LinkedHashMap<>();
         for (TFileMetadata f : files) {
             if (f.getEntryType() != EEntryType.E_ENTRY_TYPE_FILE) {
                 continue;
@@ -1290,14 +1416,14 @@ public final class FolderSync {
             Path file = names.path(relativePath(f));
             long offset = 0;
             for (TFileChunkMetadata c : f.getChunksList()) {
-                sources.putIfAbsent(c.getId(), new ChunkSource(file, offset, (int) c.getLength()));
+                sources.putIfAbsent(c.getId(), new FileRange(file, offset, (int) c.getLength()));
                 offset += c.getLength();
             }
         }
         return sources;
     }
 
-    private static byte[] read(ChunkSource s) throws IOException {
+    private static byte[] read(FileRange s) throws IOException {
         byte[] bytes = new byte[s.length()];
         try (RandomAccessFile in = new RandomAccessFile(s.file().toFile(), "r")) {
             if (in.length() < s.offset() + s.length()) {
@@ -1326,13 +1452,5 @@ public final class FolderSync {
     static String relativePath(TFileMetadata f) {
         return f.getFolderPath().isEmpty() ? f.getNameWithExtension()
                 : f.getFolderPath() + "/" + f.getNameWithExtension();
-    }
-
-    private static String sha256Hex(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 }

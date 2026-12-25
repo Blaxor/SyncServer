@@ -8,6 +8,7 @@ import ro.deiutzentertainment.nodefilesync.server.DeviceRegistry;
 import ro.deiutzentertainment.nodefilesync.server.FolderMover;
 import ro.deiutzentertainment.nodefilesync.server.FreeSpace;
 import ro.deiutzentertainment.nodefilesync.server.ServerDevice;
+import ro.deiutzentertainment.nodefilesync.server.PeerDirectory;
 import ro.deiutzentertainment.nodefilesync.server.ServerFolderPathRules;
 import ro.deiutzentertainment.nodefilesync.server.ServerIndex;
 import ro.deiutzentertainment.nodefilesync.server.ServerState;
@@ -83,7 +84,7 @@ public final class ServerServices implements AutoCloseable {
         ServerIndex index = new ServerIndex(state);
         ShareWriter writer = new ShareWriter(state, index, store, coordinator, rules, alerts, FreeSpace.DISK);
         SyncServiceImpl sync = new SyncServiceImpl(registry, state, coordinator, new ShareJoiner(state, rules, alerts),
-                store, writer, new TicketSigner(stateDir, clock), clockWarning);
+                store, writer, new TicketSigner(stateDir, clock), new PeerDirectory(clock), clockWarning);
         return new ServerServices(state, registry, coordinator, mover, new ShareRetirer(state, coordinator, store, clock),
                 clock, sync, clockWarning, new ServerDevice(state, index, writer, coordinator));
     }

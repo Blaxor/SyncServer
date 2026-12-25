@@ -67,19 +67,17 @@ public final class FolderSupervisor<W extends WatchedFolderWorker> implements Au
         return true;
     }
 
-    /** Stops the workers of folders that are not in the set. */
+    /** Stops the workers of folders that are not in the set. A worker is in {@link #running} until it is stopped. */
     public void retainOnly(Set<String> wanted) {
-        List<W> dropped = new ArrayList<>();
         synchronized (workers) {
             workers.entrySet().removeIf(e -> {
                 if (wanted.contains(e.getKey())) {
                     return false;
                 }
-                dropped.add(e.getValue());
+                e.getValue().stop();
                 return true;
             });
         }
-        dropped.forEach(WatchedFolderWorker::stop);
     }
 
     /** Stops every worker and waits for the ones busy with a sync to end. */

@@ -56,7 +56,7 @@ class SyncServiceImplTest {
         Coordinator coordinator = new Coordinator(serverState);
         return new SyncServiceImpl(registry, serverState, coordinator, new ShareJoiner(serverState, rules, alerts), store,
                 new ShareWriter(serverState, new ServerIndex(serverState), store, coordinator, rules, alerts, FreeSpace.DISK),
-                new TicketSigner(state.resolve("server"), Clock.systemUTC()));
+                new TicketSigner(state.resolve("server"), Clock.systemUTC()), new PeerDirectory(Clock.systemUTC()));
     }
 
     @AfterEach

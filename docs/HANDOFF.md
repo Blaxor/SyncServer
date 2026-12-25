@@ -1,7 +1,7 @@
-# NodeFileSync — Handoff note — 2026-12-24
+# NodeFileSync — Handoff note — 2026-12-25
 
 Remote: `Blaxor/SyncServer`. `develop` is the default branch and the PR target; `master` is production (release only when asked).
-Current work: D6 swarm transfer, epic branch `feature/epic/NFILESYNC-22-swarm-transfer`, tasks in the order -40, -39, -16, -41. The tickets between devices (-40) are built; next is the swarm itself (-39).
+Current work: D6 swarm transfer, epic branch `feature/epic/NFILESYNC-22-swarm-transfer`, tasks in the order -40, -39, -16, -41. The tickets between devices (-40) and the swarm (-39) are built; next is the cleanup of leftover downloads (-16).
 
 ## State
 - **D1 to D5, their bug fixes and the error codes (-70) are merged into `develop`** and in Internal Testing.
@@ -9,11 +9,13 @@ Current work: D6 swarm transfer, epic branch `feature/epic/NFILESYNC-22-swarm-tr
     `66b3e07` `folder remove` and `admin folder unshare` (-35), `00a6be9` D4 tests and lessons (-36).
   - D5 commits: `cde705a` `run` agent with watcher and checks (-15), `87cf493` control channel, stop, install,
     status, logs (-37), `fd3b403` D5 tests and lessons (-38), `17aac2f` release jars, README setup guide, game-save run (-17).
-- Full suite: 1454 runs, 0 failures, 0 skipped (2026-12-24, with the D6 tickets).
-  System test `system-test/run.sh`: 37 passed.
+- Full suite: 1547 runs, 0 failures, 0 skipped (2026-12-25, with the swarm).
+  One client test failed once in a full run on 2026-12-24 and its name was lost; it was not seen again in repeated runs.
+  Two races found while looking for it are fixed. `/data/projects/NodeFileSync/tools/mvnt.sh` now keeps the reports of a failed run.
+  System test `system-test/run.sh`: 37 passed before D6; not run with D6 yet (part of -41).
 - Release jars: `mvn -B -DskipTests package` → `nodefilesync-client-cli/target/release/nodefilesync-client.jar`,
   `nodefilesync-server-cli/target/release/nodefilesync-server.jar`.
-- Test plan: `docs/TEST-PLAN.md`, total 848 cases; manual checklists D1-M*, D2-M1..M8, D3-M1..M9, D4-M1..M14, D5-M1..M25 (not run;
+- Test plan: `docs/TEST-PLAN.md`, total 937 cases; manual checklists D1-M*, D2-M1..M8, D3-M1..M9, D4-M1..M14, D5-M1..M25 (not run;
   D5-M20..M25 is the real Windows/Linux game-save check).
 - Modules: proto, core, server-core, client-cli, server-cli. Java 25, image `maven:3.9.11-eclipse-temurin-25`.
 - Documents (read in this order):

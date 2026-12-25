@@ -211,6 +211,36 @@ message TGetTicketKeyRequest {
 message TGetTicketKeyResponse {
   // The key that checks the server's signature on tickets (Ed25519, X.509 encoding).
   bytes public_key = 1;
+  // The device's clock minus the server's, for checking when a ticket expires.
+  int64 clock_offset_millis = 2;
+}
+
+// Tells the server that this device serves chunks to other devices. The server takes the device's address
+// from the connection. Repeated every minute; a device that stops repeating it is no longer listed.
+message TAnnouncePeerRequest {
+  TRequestHeader header = 1;
+  // The port other devices reach this device on; 0 when it stops serving.
+  int32 port = 2;
+}
+
+message TAnnouncePeerResponse {
+}
+
+message TListPeersRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+}
+
+// Another device that holds the share and serves its chunks.
+message TPeer {
+  string device_id = 1;
+  string name = 2;
+  string address = 3;
+  int32 port = 4;
+}
+
+message TListPeersResponse {
+  repeated TPeer peers = 1;
 }
 
 service SyncService {
@@ -229,4 +259,7 @@ service SyncService {
   // Only for two devices that both hold the share.
   rpc GetPeerTicket(TGetPeerTicketRequest) returns (TGetPeerTicketResponse);
   rpc GetTicketKey(TGetTicketKeyRequest) returns (TGetTicketKeyResponse);
+  rpc AnnouncePeer(TAnnouncePeerRequest) returns (TAnnouncePeerResponse);
+  // Only for a device that holds the share.
+  rpc ListPeers(TListPeersRequest) returns (TListPeersResponse);
 }
