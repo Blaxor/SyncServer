@@ -178,6 +178,71 @@ message TLeaveFolderRequest {
 message TLeaveFolderResponse {
 }
 
+// Lets one device ask another for chunks of one share. The server signs it, so the device's own secret
+// is never shown to another device.
+message TPeerTicket {
+  string requester_id = 1;
+  string serving_device_id = 2;
+  string folder_id = 3;
+  // By the server's clock.
+  int64 expires_millis = 4;
+}
+
+message TSignedTicket {
+  // A serialized TPeerTicket, kept as the exact bytes that were signed.
+  bytes ticket = 1;
+  bytes signature = 2;
+}
+
+message TGetPeerTicketRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+  string serving_device_id = 3;
+}
+
+message TGetPeerTicketResponse {
+  TSignedTicket ticket = 1;
+}
+
+message TGetTicketKeyRequest {
+  TRequestHeader header = 1;
+}
+
+message TGetTicketKeyResponse {
+  // The key that checks the server's signature on tickets (Ed25519, X.509 encoding).
+  bytes public_key = 1;
+  // The device's clock minus the server's, for checking when a ticket expires.
+  int64 clock_offset_millis = 2;
+}
+
+// Tells the server that this device serves chunks to other devices. The server takes the device's address
+// from the connection. Repeated every minute; a device that stops repeating it is no longer listed.
+message TAnnouncePeerRequest {
+  TRequestHeader header = 1;
+  // The port other devices reach this device on; 0 when it stops serving.
+  int32 port = 2;
+}
+
+message TAnnouncePeerResponse {
+}
+
+message TListPeersRequest {
+  TRequestHeader header = 1;
+  string folder_id = 2;
+}
+
+// Another device that holds the share and serves its chunks.
+message TPeer {
+  string device_id = 1;
+  string name = 2;
+  string address = 3;
+  int32 port = 4;
+}
+
+message TListPeersResponse {
+  repeated TPeer peers = 1;
+}
+
 service SyncService {
   rpc Enroll(TEnrollRequest) returns (TEnrollResponse);
   rpc ListFolders(TListFoldersRequest) returns (TListFoldersResponse);
@@ -191,4 +256,10 @@ service SyncService {
   rpc UploadChunk(stream TUploadChunkRequest) returns (TUploadChunkResponse);
   // Server-streaming for the same reason, in the other direction.
   rpc DownloadChunk(TDownloadChunkRequest) returns (stream TDownloadChunkResponse);
+  // Only for two devices that both hold the share.
+  rpc GetPeerTicket(TGetPeerTicketRequest) returns (TGetPeerTicketResponse);
+  rpc GetTicketKey(TGetTicketKeyRequest) returns (TGetTicketKeyResponse);
+  rpc AnnouncePeer(TAnnouncePeerRequest) returns (TAnnouncePeerResponse);
+  // Only for a device that holds the share.
+  rpc ListPeers(TListPeersRequest) returns (TListPeersResponse);
 }

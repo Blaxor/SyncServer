@@ -61,7 +61,7 @@ final class ShareWatchers implements AutoCloseable {
         for (TServerFolder share : state.folders()) {
             FolderStatus s = running.get(share.getFolderId());
             all.add(s != null ? s : new FolderStatus(share.getName(), state.watchPaused(share.getFolderId())
-                    ? "paused" : "starting", List.of(), List.of(), List.of(), "", false, null));
+                    ? "paused" : "starting", List.of(), List.of(), List.of(), List.of(), "", false, null));
         }
         all.sort(Comparator.comparing(FolderStatus::name, String.CASE_INSENSITIVE_ORDER));
         return all;

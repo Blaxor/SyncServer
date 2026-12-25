@@ -2,7 +2,7 @@ package ro.deiutzentertainment.nodefilesync.cli.sync;
 
 import io.grpc.Channel;
 import ro.deiutzentertainment.nodefilesync.cli.ClientClock;
-import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
+import ro.deiutzentertainment.nodefilesync.cli.RequestHeaders;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 import ro.deiutzentertainment.nodefilesync.proto.TListFoldersRequest;
@@ -29,9 +29,7 @@ public final class ServerShares {
     }
 
     public static Listing list(Channel channel, TDeviceCredentials credentials) {
-        TRequestHeader header = TRequestHeader.newBuilder().setDeviceId(credentials.getDeviceId())
-                .setDeviceSecret(credentials.getDeviceSecret()).setDeviceTimeMillis(ClientClock.get().millis())
-                .setProtocolVersion(ProtocolVersion.CURRENT).build();
+        TRequestHeader header = RequestHeaders.of(credentials, ClientClock.get());
         TListFoldersResponse r = SyncServiceGrpc.newBlockingStub(channel).withDeadlineAfter(CALL_SECONDS, TimeUnit.SECONDS)
                 .listFolders(TListFoldersRequest.newBuilder().setHeader(header).build());
         List<Share> shares = r.getFoldersList().stream()

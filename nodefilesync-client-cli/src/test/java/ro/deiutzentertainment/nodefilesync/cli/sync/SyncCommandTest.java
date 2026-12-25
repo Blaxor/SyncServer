@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 import ro.deiutzentertainment.nodefilesync.cli.ClientStateRoot;
 import ro.deiutzentertainment.nodefilesync.cli.folder.CliTestSupport;
 import ro.deiutzentertainment.nodefilesync.cli.folder.FolderRegistryLocator;
+import ro.deiutzentertainment.nodefilesync.core.datastorage.StateDirectory;
 import ro.deiutzentertainment.nodefilesync.core.device.DeviceCredentialsFile;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
@@ -107,6 +108,22 @@ class SyncCommandTest {
 
         assertEquals(0, r.exitCode(), r.stderr());
         assertTrue(r.stdout().contains("Saves: up to date"), r.stdout());
+    }
+
+    @Test
+    void tellsThatLeftoverDownloadsWereRemoved() throws Exception {
+        enroll();
+        addFolder("Saves", new byte[]{1});
+        Path left = new StateDirectory(clientState).folderDir(registry.findAll().getFirst().id())
+                .resolve("tmp/files/old/chunk-ab");
+        Files.createDirectories(left.getParent());
+        Files.write(left, new byte[5]);
+
+        CliTestSupport.Result r = CliTestSupport.run("sync", "Saves");
+
+        assertEquals(0, r.exitCode(), r.stderr());
+        assertFalse(Files.exists(left));
+        assertTrue(r.stdout().contains("Saves: removed 1 leftover download files (5 B)"), r.stdout());
     }
 
     @Test

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the D2, D3, D4 and D5 system cases: builds both release jars (java -jar, no lib folder), starts system-test/compose.yaml on a private
+# Runs the D2, D3, D4, D5 and D6 system cases: builds both release jars (java -jar, no lib folder), starts system-test/compose.yaml on a private
 # network, drives the devices through their command line and compares folders by hash.
 # Usage: system-test/run.sh            (KEEP=1 keeps the run folder and containers for inspection)
 # Prints one PASS/FAIL line per case and exits non-zero when any case fails.
@@ -22,6 +22,15 @@ nfs_clock() { local dev=$1 secs=$2; shift 2; dc exec -T -e NODEFILESYNC_TEST_CLO
 nfs() { local dev=$1; shift; ex "$dev" /opt/nfs/bin/nodefilesync "$@"; }
 admin() { local srv=$1; shift; ex "$srv" /opt/nfs/bin/nodefilesync-server admin "$@"; }
 sh_in() { local svc=$1; shift; ex "$svc" sh -c "$*"; }
+# Kills a device like a power loss and starts it again. "docker kill" returns before the container has stopped, and
+# starting a container that still counts as running does nothing, so the end is waited for.
+kill_and_start() {
+    local id
+    id=$(dc ps -q "$1")
+    docker kill "$id" >/dev/null
+    docker wait "$id" >/dev/null
+    dc start "$1"
+}
 token() { admin "$1" token create | awk '/^token:/{print $2}'; }
 
 cleanup() {
@@ -62,9 +71,12 @@ wait_listening() {
 }
 
 # Runs one case function; its output goes to the run's log folder and is shown only when it fails.
+# The case must not run inside an "if": bash ignores "set -e" there, and only the last command would count.
 check() {
-    local id=$1 desc=$2 fn=$3 log="$RUN/logs/$1.log"
-    if ( set -e; $fn ) >"$log" 2>&1; then
+    local id=$1 desc=$2 fn=$3 log="$RUN/logs/$1.log" rc
+    ( set -e; $fn ) >"$log" 2>&1
+    rc=$?
+    if [ "$rc" = 0 ]; then
         PASSED=$((PASSED + 1))
         echo "PASS $id $desc"
     else
@@ -163,7 +175,7 @@ c_edit_reaches_server() {
     sh_in pc "head -c 100000 /dev/urandom >> /home/dev/Saves/slot1/save.dat && echo more >> /home/dev/Saves/notes.txt \
         && echo new > /home/dev/Saves/slot1/new.txt"
     out=$(nfs pc sync Saves)
-    contains "$out" "Saves: sent 2 entries"
+    contains "$out" "Saves: sent 3 entries"
     same_tree pc /home/dev/Saves server /files/Saves
 }
 
@@ -214,8 +226,7 @@ c_crash_mid_upload_then_resume() {
     sh_in pc "head -c 150000000 /dev/urandom > /home/dev/Saves/big.bin"
     dc exec -d -T pc /opt/nfs/bin/nodefilesync sync Saves </dev/null
     sleep 3
-    docker kill "$(dc ps -q pc)" >/dev/null
-    dc start pc >/dev/null
+    kill_and_start pc
     nfs pc sync Saves
     same_tree pc /home/dev/Saves server /files/Saves
 }
@@ -508,6 +519,93 @@ c_server_edits_reach_the_devices() {
     same_tree agent-2 /home/dev/joined-a server /files/project/a
 }
 
+# ---- D6: chunks from other devices ----
+
+# Bytes a device or server has sent over the network since its container started.
+sent_bytes() { sh_in "$1" "cat /sys/class/net/eth*/statistics/tx_bytes | awk '{n += \$1} END {printf \"%.0f\", n}'"; }
+
+# Fails unless the container has sent at least this many MB since the given sent_bytes value.
+sent_at_least() { # <container> <sent_bytes before> <MB>
+    local mb=$(( ($(sent_bytes "$1") - $2) / 1000000 ))
+    echo "$1 sent $mb MB"
+    [ "$mb" -ge "$3" ]
+}
+
+# Starts the agent on the PC, with the given extra settings, and waits until its port for other devices is open.
+start_pc_agent() { # <port> [NAME=value...]
+    local i port="$1" extra=()
+    shift
+    for i in "$@"; do extra+=(-e "$i"); done
+    dc exec -d -T -e NODEFILESYNC_VERSION_CHECK_SECONDS=10 "${extra[@]}" pc /opt/nfs/bin/nodefilesync run
+    for i in $(seq 1 60); do
+        sh_in pc "cat /proc/net/tcp /proc/net/tcp6 | grep -qi ':$(printf %04X "$port") .* 0A '" 2>/dev/null && break
+        sleep 1
+    done
+    sh_in pc "cat /proc/net/tcp /proc/net/tcp6 | grep -qi ':$(printf %04X "$port") .* 0A '"
+    sleep 5 # the port is announced to the server right after it opens
+}
+
+# Makes a random file in the PC's swarm folder and waits until the running agent has sent it to the server.
+new_swarm_file() { # <name> <MB>
+    sh_in pc "head -c $2000000 /dev/urandom > /home/dev/.new && mv /home/dev/.new /home/dev/swarm/$1"
+    wait_for_hash server "/files/Game/Swarm/$1" "$(sh_in pc "sha256sum /home/dev/swarm/$1 | cut -d' ' -f1")"
+    sleep 5
+}
+
+c_large_join_fed_by_server_and_device() {
+    local from_pc from_server
+    sh_in pc "mkdir -p /home/dev/swarm && echo first > /home/dev/swarm/first.txt"
+    nfs pc folder add /home/dev/swarm --name Game/Swarm >/dev/null
+    start_pc_agent 7444
+    new_swarm_file large.bin 200
+    from_pc=$(sent_bytes pc)
+    from_server=$(sent_bytes server)
+    nfs agent-2 folder join Game/Swarm /home/dev/swarm-b
+    same_tree agent-2 /home/dev/swarm-b server /files/Game/Swarm
+    sent_at_least pc "$from_pc" 10
+    sent_at_least server "$from_server" 10
+}
+
+c_changed_device_port() {
+    local from_pc
+    nfs pc stop
+    start_pc_agent 7555 NODEFILESYNC_PEER_PORT=7555
+    new_swarm_file port.bin 100
+    from_pc=$(sent_bytes pc)
+    nfs agent-2 sync Game/Swarm
+    same_tree agent-2 /home/dev/swarm-b server /files/Game/Swarm
+    sent_at_least pc "$from_pc" 5
+}
+
+c_killed_during_a_download() {
+    local i
+    new_swarm_file killed.bin 300
+    dc exec -d -T agent-2 /opt/nfs/bin/nodefilesync sync Game/Swarm
+    for i in $(seq 1 200); do
+        [ "$(sh_in agent-2 "find /home/dev -name 'chunk-*' | wc -l")" -gt 5 ] && break
+        sleep 0.1
+    done
+    kill_and_start agent-2
+    sh_in agent-2 "test ! -e /home/dev/swarm-b/killed.bin"
+    [ "$(sh_in agent-2 "find /home/dev -name 'chunk-*' | wc -l")" -gt 0 ]
+    nfs agent-2 sync Game/Swarm
+    same_tree agent-2 /home/dev/swarm-b server /files/Game/Swarm
+    [ "$(sh_in agent-2 "find /home/dev -name 'chunk-*' | wc -l")" = 0 ]
+}
+
+c_device_that_cannot_be_reached() {
+    local net="${PROJECT}_sync" pc rc=0
+    pc=$(dc ps -q pc)
+    new_swarm_file blocked.bin 100
+    # The server still lists the PC, but nothing sent to it arrives, like behind a firewall that drops packets.
+    docker network disconnect "$net" "$pc"
+    timeout 180 docker exec "$(dc ps -q agent-2)" /opt/nfs/bin/nodefilesync sync Game/Swarm || rc=$?
+    docker network connect --alias pc "$net" "$pc"
+    [ "$rc" = 0 ]
+    same_tree agent-2 /home/dev/swarm-b server /files/Game/Swarm
+    nfs pc stop
+}
+
 # ---- run ----------------------------------------------------------------------------------------
 
 echo "run folder: $RUN"
@@ -551,6 +649,10 @@ check D5-301 "a file changed while the agent runs reaches the other device witho
 check D5-302 "a game saved on one device continues on the other and comes back, with no command typed" c_game_continues_on_the_other_device
 check D5-303 "the release jars run alone, without a lib folder" c_release_jars_run_alone
 check D5-304 "a file made, edited and deleted in the share folder on the server reaches the devices with no command" c_server_edits_reach_the_devices
+check D6-301 "a large join is fed by the server and the other device" c_large_join_fed_by_server_and_device
+check D6-302 "a device that uses another port is still a source" c_changed_device_port
+check D6-303 "device killed during a download finishes with the next sync, nothing left over" c_killed_during_a_download
+check D6-304 "a listed device that cannot be reached does not stop the download" c_device_that_cannot_be_reached
 
 echo
 echo "system cases: $PASSED passed, $FAILED failed${FAILED_IDS[*]:+ (${FAILED_IDS[*]})}"

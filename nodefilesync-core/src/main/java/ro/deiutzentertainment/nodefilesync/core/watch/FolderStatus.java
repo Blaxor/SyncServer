@@ -13,10 +13,12 @@ import java.util.List;
  * @param notReady files that were locked or still changing at the last sync, sorted
  * @param changing the not ready files that have stayed so for the changing time or longer
  * @param waiting  downloaded files waiting to replace a local file that is open
+ * @param skippedDevices other devices the last sync stopped downloading from because they failed
  * @param problem  why the last sync or check failed, or empty
  * @param watching false when the folder could not be watched and only checks and rescans find changes
  * @param lastSync when the last sync finished, or null when none has yet
  */
 public record FolderStatus(String name, String state, List<String> notReady, List<String> changing,
-                           List<String> waiting, String problem, boolean watching, Instant lastSync) {
+                           List<String> waiting, List<String> skippedDevices, String problem, boolean watching,
+                           Instant lastSync) {
 }

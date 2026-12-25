@@ -18,6 +18,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TEnrollRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TEnrollResponse;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Set;
@@ -54,7 +55,8 @@ class SyncServiceImplTest {
         ChunkStore store = new ChunkStore(rules, FreeSpace.DISK);
         Coordinator coordinator = new Coordinator(serverState);
         return new SyncServiceImpl(registry, serverState, coordinator, new ShareJoiner(serverState, rules, alerts), store,
-                new ShareWriter(serverState, new ServerIndex(serverState), store, coordinator, rules, alerts, FreeSpace.DISK));
+                new ShareWriter(serverState, new ServerIndex(serverState), store, coordinator, rules, alerts, FreeSpace.DISK),
+                new TicketSigner(state.resolve("server"), Clock.systemUTC()), new PeerDirectory(Clock.systemUTC()));
     }
 
     @AfterEach
