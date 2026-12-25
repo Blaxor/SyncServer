@@ -76,8 +76,12 @@ public final class FileAssembler {
         try {
             Files.createDirectories(tempDir);
             Path assembled = stageAndAssemble(tempDir, relativePath, chunks, expectedFileHash);
-            checkNotChangedSinceScan(target, relativePath, previousState);
-            replaceAtomically(target, assembled, relativePath);
+            try {
+                checkNotChangedSinceScan(target, relativePath, previousState);
+                replaceAtomically(target, assembled, relativePath);
+            } finally {
+                Files.deleteIfExists(assembled); // still there only when the target was not replaced
+            }
         } catch (IOException e) {
             if (isOutOfSpace(e)) {
                 throw new InsufficientDiskSpaceException(e);

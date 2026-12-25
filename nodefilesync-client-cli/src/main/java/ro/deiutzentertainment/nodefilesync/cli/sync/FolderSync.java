@@ -153,6 +153,10 @@ public final class FolderSync {
          */
         default void deleted(String relativePath, String byDevice) {
         }
+
+        /** Told how much data of downloads that will not go on this sync removed. */
+        default void removedLeftovers(int files, long bytes) {
+        }
     }
 
     /** Waits for the given time. */
@@ -250,6 +254,9 @@ public final class FolderSync {
         final Set<String> skippedDevices = new LinkedHashSet<>();
         /** Files whose download goes on in a later sync; their downloaded chunks are kept. */
         final Set<String> unfinished = new HashSet<>();
+        /** The files of downloads that will not go on, removed by this sync. */
+        int leftoverFiles;
+        long leftoverBytes;
         /** Where this sync pass finds each synced path on disk. */
         DiskNames names;
 
@@ -318,15 +325,21 @@ public final class FolderSync {
         try (StateLock ignored = StateLock.acquire(state.folderDir(folder.id()), Duration.ZERO)) {
             refuseWhileRemoving(folder);
             Tally tally = new Tally(progress, chunks);
-            for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; ) {
-                Outcome o = attempt(folder, progress, tally);
-                if (o != null) {
-                    return o;
+            try {
+                for (int attempt = 0; attempt < MAX_PUSH_ATTEMPTS; ) {
+                    Outcome o = attempt(folder, progress, tally);
+                    if (o != null) {
+                        return o;
+                    }
+                    if (tally.holding) {
+                        tally.holding = false;
+                    } else {
+                        attempt++;
+                    }
                 }
-                if (tally.holding) {
-                    tally.holding = false;
-                } else {
-                    attempt++;
+            } finally {
+                if (tally.leftoverFiles > 0) {
+                    progress.removedLeftovers(tally.leftoverFiles, tally.leftoverBytes);
                 }
             }
             throw new SyncException(ErrorCode.SERVER_KEPT_CHANGING,
@@ -940,13 +953,13 @@ public final class FolderSync {
         long largest = 0;
         long alreadyHere = 0;
         for (TFileMetadata s : files) {
+            removeUnwantedChunks(temp, s, tally);
             need += s.getSize();
             largest = Math.max(largest, s.getSize());
             alreadyHere += stagedBytes(temp, s);
         }
         if (disk.usableBytes(temp) < need - alreadyHere + largest) {
-            tally.pausedForSpace = true;
-            files.forEach(s -> tally.unfinished.add(relativePath(s)));
+            pauseForSpace(files, tally);
             return;
         }
         progress.transferred(0, need);
@@ -958,17 +971,24 @@ public final class FolderSync {
                     download.fetch(group.stream().map(s -> new ChunkDownload.WantedFile(
                             fileTemp(temp, relativePath(s)), s.getChunksList())).toList());
                 } catch (InsufficientDiskSpaceException e) {
-                    tally.pausedForSpace = true;
+                    pauseForSpace(files, tally);
                     return;
                 } finally {
                     tally.skippedDevices.addAll(download.skippedDevices());
                 }
                 if (!placeGroup(folder, temp, group, onDisk, offset, version, waiting, tally, agreed, done, need)) {
+                    pauseForSpace(files, tally);
                     return;
                 }
                 done += totalSize(group);
             }
         }
+    }
+
+    /** Stops the download until the disk has room; the chunks already here are kept. */
+    private static void pauseForSpace(List<TFileMetadata> files, Tally tally) {
+        tally.pausedForSpace = true;
+        files.forEach(s -> tally.unfinished.add(relativePath(s)));
     }
 
     /** The bytes of the file's chunks that an earlier sync already downloaded. */
@@ -1057,7 +1077,6 @@ public final class FolderSync {
             } else if (placed == Placed.TARGET_CHANGED) {
                 tally.notReady.add(path);
             } else if (placed == Placed.NO_SPACE) {
-                tally.pausedForSpace = true;
                 return false;
             }
         }
@@ -1066,7 +1085,8 @@ public final class FolderSync {
 
     /**
      * Tries again each download that waited for an open file. It is dropped when the server's manifest
-     * or the local file changed since it was downloaded; the normal rules then decide.
+     * or the local file changed since it was downloaded; the normal rules then decide, and use its chunks
+     * if they still want the file.
      */
     private void retryWaiting(FolderRecord folder, Path temp, long version, long offset,
                               Map<String, TWaitingReplace> waiting, Tally tally) throws IOException {
@@ -1079,7 +1099,6 @@ public final class FolderSync {
                 continue;
             }
             waiting.remove(w.getPath());
-            discard(fileTemp(temp, w.getPath()), tally);
             if (placed == Placed.DONE) {
                 tally.received++;
                 tally.wrote(w.getPath());
@@ -1105,13 +1124,10 @@ public final class FolderSync {
         } catch (FileStillOpenException e) {
             return Placed.WAITING;
         } catch (TargetChangedSinceScanException e) {
-            discard(dir, tally);
             return Placed.TARGET_CHANGED;
         } catch (InsufficientDiskSpaceException e) {
-            discard(dir, tally);
             return Placed.NO_SPACE;
         } catch (UnsafeRelativePathException e) {
-            discard(dir, tally);
             tally.notTaken.put(path, new RefusedEntry(path, "it would land outside the folder"));
             return Placed.SKIPPED;
         } catch (ChunkHashMismatchException | AssembledFileHashMismatchException e) {
@@ -1174,16 +1190,47 @@ public final class FolderSync {
         try (Stream<Path> dirs = Files.list(files)) {
             for (Path d : dirs.toList()) {
                 if (!keep.contains(d)) {
+                    removeLeftovers(d, Set.of(), tally);
                     discard(d, tally);
                 }
             }
         }
     }
 
-    /** Deletes a download's temporary folder once no other device is reading a chunk from it. */
-    private static void discard(Path dir, Tally tally) throws IOException {
-        tally.chunks.releaseStaged(dir);
-        deleteTree(dir);
+    /** Removes what is in the file's temporary folder and is not a chunk of the wanted version. */
+    private static void removeUnwantedChunks(Path temp, TFileMetadata wanted, Tally tally) throws IOException {
+        Path dir = fileTemp(temp, relativePath(wanted));
+        Map<String, Path> staged = FileAssembler.stagedChunks(dir);
+        Set<Path> keep = new HashSet<>();
+        for (TFileChunkMetadata c : wanted.getChunksList()) {
+            Path chunk = staged.get(c.getId());
+            if (chunk != null) {
+                keep.add(chunk);
+            }
+        }
+        removeLeftovers(dir, keep, tally);
+    }
+
+    /** Removes and counts the files in a download's temporary folder, except those to keep. */
+    private static void removeLeftovers(Path dir, Set<Path> keep, Tally tally) throws IOException {
+        if (!Files.isDirectory(dir)) {
+            return;
+        }
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path file : files.toList()) {
+                if (!keep.contains(file)) {
+                    tally.leftoverFiles++;
+                    tally.leftoverBytes += Files.size(file);
+                    discard(file, tally);
+                }
+            }
+        }
+    }
+
+    /** Deletes a download's temporary folder, or one file of it, once no other device is reading a chunk from it. */
+    private static void discard(Path path, Tally tally) throws IOException {
+        tally.chunks.releaseStaged(path);
+        deleteTree(path);
     }
 
     private static void deleteTree(Path dir) throws IOException {

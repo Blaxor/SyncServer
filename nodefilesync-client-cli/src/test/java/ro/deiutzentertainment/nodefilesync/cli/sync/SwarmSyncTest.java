@@ -8,8 +8,6 @@ import ro.deiutzentertainment.nodefilesync.cli.RequestHeaders;
 import ro.deiutzentertainment.nodefilesync.cli.peer.PeerServer;
 import ro.deiutzentertainment.nodefilesync.core.peer.HeldChunks;
 import ro.deiutzentertainment.nodefilesync.proto.TAnnouncePeerRequest;
-import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
-import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 
 import java.net.ServerSocket;
@@ -23,7 +21,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,9 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Syncs that take chunks from other devices, from files already here and from an earlier, unfinished download. */
 class SwarmSyncTest extends SwarmTestBase {
 
-    private static final int BIG = 1024 * 1024;
-
     private final List<PeerServer> serving = new ArrayList<>();
+
     @BeforeEach
     void joinTheFolder() throws Exception {
         pc.sync();
@@ -63,27 +59,6 @@ class SwarmSyncTest extends SwarmTestBase {
             Thread.sleep(20);
         }
         return held;
-    }
-
-    /** The ids of the file's chunks on the server, in file order. */
-    private List<String> chunksOf(String path) throws Exception {
-        for (TFileMetadata f : pc.sync.manifest(FOLDER_ID).getManifest().getFilesList()) {
-            if (FolderSync.relativePath(f).equals(path)) {
-                return f.getChunksList().stream().map(TFileChunkMetadata::getId).toList();
-            }
-        }
-        throw new AssertionError(path + " is not on the server");
-    }
-
-    private void sendFromPc(String path, byte[] bytes) throws Exception {
-        Files.write(pc.file(path), bytes);
-        pc.sync();
-    }
-
-    /** Lets the server deliver this many chunks and then lose the connection. */
-    private static Function<String, StatusRuntimeException> cutOffAfter(int chunks) {
-        AtomicInteger answered = new AtomicInteger();
-        return id -> answered.getAndIncrement() < chunks ? null : noConnection();
     }
 
     // ---- from other devices

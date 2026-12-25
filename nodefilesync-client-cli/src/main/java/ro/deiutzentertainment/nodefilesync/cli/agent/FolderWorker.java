@@ -262,6 +262,11 @@ final class FolderWorker extends WatchedFolderWorker {
             public void deleted(String relativePath, String byDevice) {
                 out.println(name + ": deleted " + relativePath + " (" + SyncRunner.deletedBy(byDevice) + ")");
             }
+
+            @Override
+            public void removedLeftovers(int files, long bytes) {
+                out.println(SyncRunner.leftoversRemoved(name, files, bytes));
+            }
         };
     }
 

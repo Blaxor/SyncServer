@@ -32,6 +32,7 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-20 | Lesson test `namesThatDifferOnlyByUnicodeFormAreReportedAsAClashAndNothingIsOverwritten` | Rewritten as `aNewerLocalFileWhoseNameDiffersOnlyByUnicodeFormIsKeptAndNothingIsReportedAsAClash` | Decision 2026-12-20: names that differ only by Unicode form are one file and the newest wins |
 | 2026-12-20 | Lesson test `filesMissingBehindALeftoverIndexCacheAreWrittenAgain` | Rewritten as `filesMissingBehindALeftoverIndexCacheAreWrittenAgainAfterTheShareIsRescanned` | Decision 2026-12-20: the index cache is kept and refreshed by the server's rescan of its share |
 | 2026-12-20 | `DeletionDetectionTest#aLockedFileThatCannotBeReadIsNotSentAsDeleted`, `AgentSyncTest#anUnreadableFileIsNotReadyNeverDeletedAndSentOnceItCanBeRead`, lesson test `aLockedFileKeepsTheFolderRetryingNotIdleAndLeavesWhenItIsFixedOrRemoved` | The file's modification time is changed when it is locked | A file whose size and time are unchanged is not read again, so a lock that changes neither is not noticed; a real lock comes with a write
+| 2026-12-25 | Lesson test `failedRenameKeepsTheVerifiedAssembledFileOnDisk` | Rewritten as `afterAFailedRenameTheFileIsPutInPlaceWithoutDownloadingAgain` | The assembled copy has a random name and was never used again, so it only took space; the good data is kept as chunks, and the case checks that a retry uses them without a download |
 
 ## Syncthing lesson tests (2026-12-04)
 
@@ -1454,3 +1455,24 @@ Run on the user's own machines, with copies of real saves (never the only copy);
 | D6-111 | An agent whose port is taken says so and still syncs | Integration | AgentServingTest |
 | D6-112 | Status shows a device that failed until a sync does without the failure | Integration | AgentServingTest |
 | D6-113 | A folder leaves the list only after its worker stopped | Unit | FolderSupervisorTest |
+
+### Leftover downloads (NFILESYNC-16)
+
+14 automated cases `D6-114` to `D6-127`. Downloaded chunks are kept while the file is still wanted and removed when it is not. `mvn test`: 1561 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-114 | The chunks of a replaced version are removed even when the disk is full | Integration | LeftoverDownloadsTest |
+| D6-115 | The chunks that a new version still uses are kept | Integration | LeftoverDownloadsTest |
+| D6-116 | Downloaded chunks are kept when the disk fills up during the download | Integration | LeftoverDownloadsTest |
+| D6-117 | Downloaded chunks are kept when the disk fills up while the file is put together | Integration | LeftoverDownloadsTest |
+| D6-118 | A waiting download is not repeated when another file changes | Integration | LeftoverDownloadsTest |
+| D6-119 | A waiting download keeps only its chunks | Integration | LeftoverDownloadsTest |
+| D6-120 | Files left by a crash are removed and the chunks are used | Integration | LeftoverDownloadsTest |
+| D6-121 | An unfinished download is kept however old it is | Integration | LeftoverDownloadsTest |
+| D6-122 | Nothing is left when the file here changed during the download | Integration | LeftoverDownloadsTest |
+| D6-123 | Removed leftovers are reported once with their size | Integration | LeftoverDownloadsTest |
+| D6-124 | A finished download reports no leftovers | Integration | LeftoverDownloadsTest |
+| D6-125 | The log tells that leftover downloads were removed | Integration | AgentSyncTest |
+| D6-126 | Tells that leftover downloads were removed | Integration | SyncCommandTest |
+| D6-127 | Leaves only the chunks when the target cannot be replaced | Unit | FileAssemblerTest |

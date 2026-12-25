@@ -92,6 +92,11 @@ public final class SyncRunner {
                 }
 
                 @Override
+                public void removedLeftovers(int files, long bytes) {
+                    out.println(leftoversRemoved(name, files, bytes));
+                }
+
+                @Override
                 public void holding(int deletions, Duration hold) {
                     out.println(name + ": holding " + deletions + " deletions for " + hold.toSeconds()
                             + " s; they are sent if no further deletion appears");
@@ -175,6 +180,11 @@ public final class SyncRunner {
     /** Who deleted an entry, in words: this device when no name is given. */
     public static String deletedBy(String deviceName) {
         return deviceName == null || deviceName.isEmpty() ? "by this device" : "by device " + deviceName;
+    }
+
+    /** The line that tells how much data of downloads that will not go on was removed from a folder. */
+    public static String leftoversRemoved(String folder, int files, long bytes) {
+        return folder + ": removed " + files + " leftover download files (" + size(bytes) + ")";
     }
 
     /** The code of a failed call: the one the server sent, or one that fits the status when it sent none. */

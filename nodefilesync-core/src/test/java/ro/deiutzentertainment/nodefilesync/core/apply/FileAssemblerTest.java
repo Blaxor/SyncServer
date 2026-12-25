@@ -257,6 +257,20 @@ class FileAssemblerTest {
     }
 
     @Test
+    void leavesOnlyTheChunksWhenTheTargetCannotBeReplaced() throws IOException {
+        Files.writeString(folderRoot.resolve("f.txt"), "old");
+        PreviousFileState wrongState = new PreviousFileState(true, 99, 0);
+
+        assertThrows(TargetChangedSinceScanException.class, () -> assembler.apply(
+                folderRoot, tempDir, "f.txt", List.of(chunk("a")), wrongState));
+
+        try (var files = Files.list(tempDir)) {
+            assertEquals(List.of("chunk-" + chunk("a").hexId()),
+                    files.map(p -> p.getFileName().toString()).toList());
+        }
+    }
+
+    @Test
     void doesNotLeaveAPartialFileOnTargetWhenAssemblyFails() {
         List<IncomingChunk> chunks = List.of(chunk("a"), chunk("b"));
         byte[] wrongHash = fileHash("z", "z");

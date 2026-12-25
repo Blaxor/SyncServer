@@ -172,7 +172,7 @@ Other devices enroll again, are granted access again and join into empty folders
 - The server keeps an index too; it is a cache rebuilt by rescan, and files plus manifest win.
 - Before serving a chunk, size and modified time are checked and the bytes re-hashed. On mismatch the file is rescanned (one rescan at a time per file), the answer is "not available", and the chunk is withdrawn from the held-chunk report.
 - **Temporary space** is outside synced folders and on the same filesystem as the folder, so the replace is a rename. On the server it is a reserved directory on the files mount that no share may use. Where a same-filesystem location is impossible (for example a folder on another Windows drive), a hidden temporary name inside the folder is used; it is never scanned or synced. Assembling a file can need a full-size scratch copy.
-- Verified chunks survive restarts and are removed when superseded. Abandoned chunks have no age or size limit (decided 2026-12-24, replacing the planned limit that would pause the folder).
+- Verified chunks survive restarts, a full disk and a wait for an open file. Each sync removes the chunks that the server's current version of a file no longer uses, before it checks the free space, and tells how much it removed (`sync` and the activity log). Abandoned chunks have no age or size limit (decided 2026-12-24, replacing the planned limit that would pause the folder).
 - Subfolders are manifest entries, so empty folders sync and folder deletes and renames propagate.
 - State, outside synced folders:
   - Server: `folders/<id>/manifest.pb`, `index.pb`, `devices.pb` (applied version per device, heartbeat, removal records)
