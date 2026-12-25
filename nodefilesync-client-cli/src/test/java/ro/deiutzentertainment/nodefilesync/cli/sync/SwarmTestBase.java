@@ -11,9 +11,12 @@ import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import org.junit.jupiter.api.AfterEach;
 import ro.deiutzentertainment.nodefilesync.cli.RequestHeaders;
+import ro.deiutzentertainment.nodefilesync.cli.peer.PeerServer;
 import ro.deiutzentertainment.nodefilesync.core.error.ErrorCode;
 import ro.deiutzentertainment.nodefilesync.core.error.RemoteError;
+import ro.deiutzentertainment.nodefilesync.core.peer.HeldChunks;
 import ro.deiutzentertainment.nodefilesync.proto.TDownloadChunkRequest;
 import ro.deiutzentertainment.nodefilesync.proto.TFileChunkMetadata;
 import ro.deiutzentertainment.nodefilesync.proto.TFileMetadata;
@@ -23,19 +26,46 @@ import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
 
 import java.nio.file.Files;
 import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 /** Devices whose server can be made slow, refuse chunks or lose the connection, for the tests with chunks from devices. */
 abstract class SwarmTestBase extends SyncDevicesTestBase {
 
     static final int BIG = 1024 * 1024;
 
+    /** The devices that give away their chunks, stopped after each test. */
+    final List<PeerServer> serving = new ArrayList<>();
+
     /** The chunks that devices with a watched server asked the server for, one entry per request. */
     final ConcurrentLinkedQueue<String> askedServer = new ConcurrentLinkedQueue<>();
+
+    @AfterEach
+    void stopServing() {
+        serving.forEach(PeerServer::close);
+    }
+
+    /** Lets the device give away its chunks and waits until the server tells the others about it. */
+    HeldChunks serve(Device device, Device asking) throws Exception {
+        HeldChunks held = new HeldChunks(() -> { });
+        PeerServer peer = new PeerServer(0, device.channel, device.credentials, Clock.systemUTC(), System.err);
+        serving.add(peer);
+        peer.serve(FOLDER_ID, held);
+        peer.start();
+        long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (!peersOf(asking).contains(device.name)) {
+            assertTrue(System.nanoTime() < end, device.name + " was not listed");
+            Thread.sleep(20);
+        }
+        return held;
+    }
 
     /** Bytes that no two chunks share. */
     static byte[] content(int seed, int size) {

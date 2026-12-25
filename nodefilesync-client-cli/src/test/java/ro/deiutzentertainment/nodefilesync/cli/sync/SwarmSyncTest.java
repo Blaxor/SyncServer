@@ -1,11 +1,9 @@
 package ro.deiutzentertainment.nodefilesync.cli.sync;
 
 import io.grpc.StatusRuntimeException;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ro.deiutzentertainment.nodefilesync.cli.RequestHeaders;
-import ro.deiutzentertainment.nodefilesync.cli.peer.PeerServer;
 import ro.deiutzentertainment.nodefilesync.core.peer.HeldChunks;
 import ro.deiutzentertainment.nodefilesync.proto.TAnnouncePeerRequest;
 import ro.deiutzentertainment.nodefilesync.proto.SyncServiceGrpc;
@@ -14,8 +12,6 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,34 +27,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Syncs that take chunks from other devices, from files already here and from an earlier, unfinished download. */
 class SwarmSyncTest extends SwarmTestBase {
 
-    private final List<PeerServer> serving = new ArrayList<>();
-
     @BeforeEach
     void joinTheFolder() throws Exception {
         pc.sync();
         laptop.sync();
-    }
-
-    @AfterEach
-    void stopServing() {
-        serving.forEach(PeerServer::close);
-    }
-
-    // ---- helpers
-
-    /** Lets the device give away its chunks and waits until the server tells the others about it. */
-    private HeldChunks serve(Device device, Device asking) throws Exception {
-        HeldChunks held = new HeldChunks(() -> { });
-        PeerServer peer = new PeerServer(0, device.channel, device.credentials, Clock.systemUTC(), System.err);
-        serving.add(peer);
-        peer.serve(FOLDER_ID, held);
-        peer.start();
-        long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
-        while (!peersOf(asking).contains(device.name)) {
-            assertTrue(System.nanoTime() < end, device.name + " was not listed");
-            Thread.sleep(20);
-        }
-        return held;
     }
 
     // ---- from other devices

@@ -33,6 +33,7 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-20 | Lesson test `filesMissingBehindALeftoverIndexCacheAreWrittenAgain` | Rewritten as `filesMissingBehindALeftoverIndexCacheAreWrittenAgainAfterTheShareIsRescanned` | Decision 2026-12-20: the index cache is kept and refreshed by the server's rescan of its share |
 | 2026-12-20 | `DeletionDetectionTest#aLockedFileThatCannotBeReadIsNotSentAsDeleted`, `AgentSyncTest#anUnreadableFileIsNotReadyNeverDeletedAndSentOnceItCanBeRead`, lesson test `aLockedFileKeepsTheFolderRetryingNotIdleAndLeavesWhenItIsFixedOrRemoved` | The file's modification time is changed when it is locked | A file whose size and time are unchanged is not read again, so a lock that changes neither is not noticed; a real lock comes with a write
 | 2026-12-25 | Lesson test `failedRenameKeepsTheVerifiedAssembledFileOnDisk` | Rewritten as `afterAFailedRenameTheFileIsPutInPlaceWithoutDownloadingAgain` | The assembled copy has a random name and was never used again, so it only took space; the good data is kept as chunks, and the case checks that a retry uses them without a download |
+| 2026-12-25 | System case D2-308 | Expects "sent 3 entries" instead of "sent 2 entries" | The case changes two files and adds one, so 3 was always right; the old check of the system test did not notice the wrong number |
 
 ## Syncthing lesson tests (2026-12-04)
 
@@ -1486,3 +1487,37 @@ Run on the user's own machines, with copies of real saves (never the only copy);
 | D6-128 | A file error in a folder named workspace is not a full disk (client) | Unit | FileAssemblerTest |
 | D6-129 | A file error whose reason is no space is a full disk | Unit | FileAssemblerTest |
 | D6-130 | A file error in a folder named workspace is not a full disk (server) | Unit | ChunkStoreTest |
+
+### Swarm scenarios and regression run (NFILESYNC-41)
+
+6 automated cases `D6-131` to `D6-136`, and 4 System cases `D6-301` to `D6-304` (`system-test/run.sh`, not counted in the totals). `mvn test`: 1570 runs, 0 failures, 0 skipped. `system-test/run.sh`: 41 passed, 0 failed, three runs in a row.
+
+Until now `check` in `system-test/run.sh` looked only at the last command of a case, so a case could pass although an earlier step had failed. It now fails at the first failing step. The earlier "37 passed" results in this document were made with the old check. The first strict run showed one hidden mistake, in the test: D2-308 changes three files but expected "sent 2 entries". The second run failed in D6-303 and D6-304 because the test started a killed device before it had stopped, which does nothing; the test now waits for the stop (`kill_and_start`, also used by D2-314).
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-131 | Two devices that each hold one file feed a third one | Integration | SwarmScenariosTest |
+| D6-132 | A file comes only from a device that does not exclude it | Integration | SwarmScenariosTest |
+| D6-133 | A file damaged on a device comes from the server | Integration | SwarmScenariosTest |
+| D6-134 | A device that stops during the download is replaced by the server | Integration | SwarmScenariosTest |
+| D6-135 | A folder with many files comes completely from another device | Integration | SwarmScenariosTest |
+| D6-136 | A saved chunk cut short by a power loss is found and downloaded again | Integration | SwarmScenariosTest |
+| D6-301 | A large join is fed by the server and the other device | System | run.sh |
+| D6-302 | A device that uses another port is still a source | System | run.sh |
+| D6-303 | A device killed during a download finishes with the next sync, nothing left over | System | run.sh |
+| D6-304 | A listed device that cannot be reached does not stop the download | System | run.sh |
+
+### D6 manual checklist
+
+Run on real devices, with copies of real files. The PC runs `nodefilesync run` and holds the share; the laptop joins it. To see where data comes from, watch the network use of the PC and of the server (Task Manager on Windows, `docker stats` on the server).
+
+| Id | Steps | Expected |
+|---|---|---|
+| D6-M1 | Join a share of several GB on the laptop while `run` is going on the PC | Both the PC and the server send data; the files on the laptop are complete |
+| D6-M2 | Stop `run` on the PC in the middle of such a join | The join goes on from the server and completes |
+| D6-M3 | Block port 7444 in the PC's firewall, then join or sync a large file on the laptop | The sync completes from the server; at most a few seconds are lost |
+| D6-M4 | Set `NODEFILESYNC_PEER_PORT` to another free port on the PC, restart `run`, sync a large new file on the laptop | The PC sends data again, over the new port |
+| D6-M5 | Start `run` on the PC while another program uses its port | `run` reports `AGENT-408` and keeps syncing |
+| D6-M6 | Switch the laptop off in the middle of a large download, switch it on and sync again | The download goes on from the chunks already there; no leftover files stay after it finishes |
+| D6-M7 | Fill the laptop's disk during a large download, free the space and sync again | The full disk is reported; the next sync finishes without downloading everything again |
+| D6-M8 | Time the join of D6-M1 with the PC's `run` on, and again into an empty folder with it off | With the PC it is not slower. Write both times down: they decide whether the starting values in the design (section 4, swarm rule 7) stay |
