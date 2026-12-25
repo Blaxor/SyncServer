@@ -6,6 +6,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -268,6 +270,26 @@ class FileAssemblerTest {
             assertEquals(List.of("chunk-" + chunk("a").hexId()),
                     files.map(p -> p.getFileName().toString()).toList());
         }
+    }
+
+    @Test
+    void aFileErrorInAFolderNamedWorkspaceIsNotAFullDisk() {
+        IncomingChunk denied = new IncomingChunk(chunk("hello").hexId(), () -> {
+            throw new AccessDeniedException("/home/me/workspace/a.txt");
+        });
+
+        assertThrows(AccessDeniedException.class, () -> assembler.apply(folderRoot, tempDir, "a.txt", List.of(denied),
+                fileHash("hello"), PreviousFileState.none()));
+    }
+
+    @Test
+    void aFileErrorWhoseReasonIsNoSpaceIsAFullDisk() {
+        IncomingChunk noRoom = new IncomingChunk(chunk("hello").hexId(), () -> {
+            throw new FileSystemException("/home/me/a.txt", null, "No space left on device");
+        });
+
+        assertThrows(InsufficientDiskSpaceException.class, () -> assembler.apply(folderRoot, tempDir, "a.txt",
+                List.of(noRoom), fileHash("hello"), PreviousFileState.none()));
     }
 
     @Test

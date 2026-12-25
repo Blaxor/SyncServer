@@ -1476,3 +1476,13 @@ Run on the user's own machines, with copies of real saves (never the only copy);
 | D6-125 | The log tells that leftover downloads were removed | Integration | AgentSyncTest |
 | D6-126 | Tells that leftover downloads were removed | Integration | SyncCommandTest |
 | D6-127 | Leaves only the chunks when the target cannot be replaced | Unit | FileAssemblerTest |
+
+### Full disk told apart from other file errors (NFILESYNC-71)
+
+3 automated cases `D6-128` to `D6-130`. The word "space" in a path no longer counts as a full disk. `mvn test`: 1564 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-128 | A file error in a folder named workspace is not a full disk (client) | Unit | FileAssemblerTest |
+| D6-129 | A file error whose reason is no space is a full disk | Unit | FileAssemblerTest |
+| D6-130 | A file error in a folder named workspace is not a full disk (server) | Unit | ChunkStoreTest |

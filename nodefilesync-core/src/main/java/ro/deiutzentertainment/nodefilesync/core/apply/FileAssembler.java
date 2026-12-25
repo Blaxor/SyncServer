@@ -83,7 +83,7 @@ public final class FileAssembler {
                 Files.deleteIfExists(assembled); // still there only when the target was not replaced
             }
         } catch (IOException e) {
-            if (isOutOfSpace(e)) {
+            if (InsufficientDiskSpaceException.isFullDisk(e)) {
                 throw new InsufficientDiskSpaceException(e);
             }
             throw e;
@@ -110,7 +110,7 @@ public final class FileAssembler {
             }
             return staged;
         } catch (IOException e) {
-            if (isOutOfSpace(e)) {
+            if (InsufficientDiskSpaceException.isFullDisk(e)) {
                 throw new InsufficientDiskSpaceException(e);
             }
             throw e;
@@ -255,7 +255,7 @@ public final class FileAssembler {
                 Files.move(assembled, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 return;
             } catch (FileSystemException e) {
-                if (isOutOfSpace(e)) {
+                if (InsufficientDiskSpaceException.isFullDisk(e)) {
                     throw e;
                 }
                 if (!isHeldOpen(e)) {
@@ -305,11 +305,6 @@ public final class FileAssembler {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-    }
-
-    private static boolean isOutOfSpace(IOException e) {
-        String message = e.getMessage();
-        return message != null && message.toLowerCase(Locale.ROOT).contains("space");
     }
 
     private static String hexSha256(Path file) throws IOException {
