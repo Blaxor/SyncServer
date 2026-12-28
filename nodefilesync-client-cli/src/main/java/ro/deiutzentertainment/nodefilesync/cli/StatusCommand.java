@@ -32,7 +32,6 @@ import ro.deiutzentertainment.nodefilesync.proto.TDeviceCredentials;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderNotesWaiting;
 import ro.deiutzentertainment.nodefilesync.proto.TFolderRemoval;
 import ro.deiutzentertainment.nodefilesync.proto.TRequestHeader;
-import ro.deiutzentertainment.nodefilesync.core.ProtocolVersion;
 import ro.deiutzentertainment.nodefilesync.proto.TMetadata;
 
 import java.io.IOException;
@@ -77,8 +76,8 @@ public final class StatusCommand implements Callable<Integer> {
 
     /**
      * Prints whether the agent runs here and, per folder, what it is doing: the state, files not ready, files
-     * changing for long, downloads waiting for an open file and the reason the last sync failed; then the latest
-     * errors from the activity log.
+     * changing for long, downloads waiting for an open file, devices the last sync gave up downloading from and
+     * the reason the last sync failed; then the latest errors from the activity log.
      */
     private void reportAgent() {
         Optional<SyncAgent> agent = RunningAgent.get();
@@ -103,6 +102,8 @@ public final class StatusCommand implements Callable<Integer> {
             st.notReady().forEach(p -> System.out.println("  not ready: " + p));
             st.changing().forEach(p -> System.out.println("  changing: " + p));
             st.waiting().forEach(p -> System.out.println("  waiting: " + p));
+            st.skippedDevices().forEach(d -> System.out.println("  not downloading from: " + d
+                    + " (could not be reached or kept failing)"));
             if (!st.watching()) {
                 System.out.println("  not watched: changes are found by the checks and the rescan");
             }
@@ -201,9 +202,7 @@ public final class StatusCommand implements Callable<Integer> {
         TDeviceCredentials c = credentials.get();
         ManagedChannel channel = SyncRunner.open(c);
         try {
-            TRequestHeader header = TRequestHeader.newBuilder().setDeviceId(c.getDeviceId())
-                    .setDeviceSecret(c.getDeviceSecret()).setDeviceTimeMillis(ClientClock.get().millis())
-                    .setProtocolVersion(ProtocolVersion.CURRENT).build();
+            TRequestHeader header = RequestHeaders.of(c, ClientClock.get());
             TDeletionNotesResponse r = SyncServiceGrpc.newBlockingStub(channel).withDeadlineAfter(30, TimeUnit.SECONDS)
                     .listDeletionNotes(TDeletionNotesRequest.newBuilder().setHeader(header).build());
             int shown = 0;

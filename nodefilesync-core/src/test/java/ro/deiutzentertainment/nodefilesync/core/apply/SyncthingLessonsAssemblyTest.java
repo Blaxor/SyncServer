@@ -88,22 +88,22 @@ class SyncthingLessonsAssemblyTest {
     }
 
     @Test
-    void failedRenameKeepsTheVerifiedAssembledFileOnDisk() throws IOException {
+    void afterAFailedRenameTheFileIsPutInPlaceWithoutDownloadingAgain() throws IOException {
         Path dir = Files.createDirectories(root.resolve("taken"));
         Files.writeString(dir.resolve("inner.txt"), "keep");
         PreviousFileState seen = new PreviousFileState(true, Files.size(dir), Files.getLastModifiedTime(dir).toMillis());
-
-        assertThrows(RuntimeException.class, () -> assembler.apply(root, work, "taken", List.of(chunk("good bytes")),
+        IncomingChunk good = chunk("good bytes");
+        assertThrows(RuntimeException.class, () -> assembler.apply(root, work, "taken", List.of(good),
                 hashOf("good bytes"), seen));
+        assertEquals(0, leftoverTempFiles());
+        Files.delete(dir.resolve("inner.txt"));
+        Files.delete(dir);
 
-        List<byte[]> kept = new ArrayList<>();
-        try (Stream<Path> s = Files.list(work)) {
-            for (Path p : s.filter(p -> p.getFileName().toString().startsWith("assemble-")).toList()) {
-                kept.add(Files.readAllBytes(p));
-            }
-        }
-        assertEquals(1, kept.size());
-        assertArrayEquals("good bytes".getBytes(StandardCharsets.UTF_8), kept.get(0));
+        assembler.apply(root, work, "taken", List.of(new IncomingChunk(good.hexId(), () -> {
+            throw new IOException("downloaded again");
+        })), hashOf("good bytes"), PreviousFileState.none());
+
+        assertEquals("good bytes", Files.readString(root.resolve("taken")));
     }
 
     @Test

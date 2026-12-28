@@ -6,6 +6,7 @@ import ro.deiutzentertainment.nodefilesync.core.watch.FolderSupervisor;
 import ro.deiutzentertainment.nodefilesync.core.watch.FolderStatus;
 
 import io.grpc.Channel;
+import ro.deiutzentertainment.nodefilesync.cli.peer.PeerServer;
 import ro.deiutzentertainment.nodefilesync.cli.sync.FolderRemovalState;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRecord;
 import ro.deiutzentertainment.nodefilesync.core.folder.FolderRegistry;
@@ -34,12 +35,21 @@ public final class SyncAgent implements AutoCloseable {
     private final AgentSettings settings;
     private final PrintStream out;
     private final PrintStream err;
+    /** Null when this device gives nothing to other devices. */
+    private final PeerServer peers;
     private final FolderSupervisor<FolderWorker> workers;
     private final CountDownLatch stopped = new CountDownLatch(1);
     private boolean registryWarned;
 
+    /** An agent that downloads from other devices but gives them nothing. */
     public SyncAgent(FolderRegistry registry, Path stateRoot, Channel channel, TDeviceCredentials credentials,
                      AgentSettings settings, PrintStream out, PrintStream err) {
+        this(registry, stateRoot, channel, credentials, settings, out, err, null);
+    }
+
+    /** @param peers gives this device's files to other devices while the agent runs; null to give nothing */
+    public SyncAgent(FolderRegistry registry, Path stateRoot, Channel channel, TDeviceCredentials credentials,
+                     AgentSettings settings, PrintStream out, PrintStream err, PeerServer peers) {
         this.registry = registry;
         this.stateRoot = stateRoot;
         this.channel = channel;
@@ -47,11 +57,15 @@ public final class SyncAgent implements AutoCloseable {
         this.settings = settings;
         this.out = out;
         this.err = err;
+        this.peers = peers;
         this.workers = new FolderSupervisor<>("agent", settings.poll(), w -> reconcile());
     }
 
     /** Starts keeping the folders in sync. */
     public void start() {
+        if (peers != null) {
+            peers.start();
+        }
         workers.start();
     }
 
@@ -76,9 +90,12 @@ public final class SyncAgent implements AutoCloseable {
         stopped.await();
     }
 
-    /** Stops every folder and waits for syncs in progress to end. */
+    /** Stops giving files to other devices, then stops every folder and waits for syncs in progress to end. */
     @Override
     public void close() {
+        if (peers != null) {
+            peers.close();
+        }
         workers.close();
         stopped.countDown();
     }
@@ -107,7 +124,7 @@ public final class SyncAgent implements AutoCloseable {
             if (existing != null) {
                 existing.update(record);
             } else if (workers.add(record.id(), new FolderWorker(record, registry, stateRoot, channel, credentials,
-                    settings, out, err))) {
+                    settings, out, err, peers))) {
                 out.println(record.name() + ": watching " + record.localPath());
             }
         }

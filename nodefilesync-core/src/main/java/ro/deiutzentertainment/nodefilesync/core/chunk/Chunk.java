@@ -1,5 +1,9 @@
 package ro.deiutzentertainment.nodefilesync.core.chunk;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
 /**
  * One content-defined chunk produced by {@link FastCdcChunker}.
  *
@@ -18,5 +22,14 @@ public record Chunk(byte[] hash, long offset, long length) {
             sb.append(Character.forDigit(b & 0xF, 16));
         }
         return sb.toString();
+    }
+
+    /** The chunk id of the given bytes, for checking that a received chunk is the one asked for. */
+    public static String idOf(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        }
     }
 }

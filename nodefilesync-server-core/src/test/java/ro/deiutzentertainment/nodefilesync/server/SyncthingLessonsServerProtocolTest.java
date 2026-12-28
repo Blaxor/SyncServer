@@ -35,6 +35,7 @@ import ro.deiutzentertainment.nodefilesync.proto.TUploadChunkResponse;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -87,7 +88,8 @@ class SyncthingLessonsServerProtocolTest {
         index = new ServerIndex(state);
         writer = new ShareWriter(state, index, store, coordinator, rules, alerts, FreeSpace.DISK);
         SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
-                new ShareJoiner(state, rules, alerts), store, writer);
+                new ShareJoiner(state, rules, alerts), store, writer,
+                new TicketSigner(tmp.resolve("state"), Clock.systemUTC()), new PeerDirectory(Clock.systemUTC()));
 
         String name = "lessons-" + System.nanoTime();
         server = InProcessServerBuilder.forName(name).directExecutor()

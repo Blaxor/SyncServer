@@ -6,11 +6,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -70,6 +73,45 @@ class FileAssemblerTest {
 
         Path target = folderRoot.resolve("a/b.txt");
         assertEquals("hello world", Files.readString(target));
+    }
+
+    @Test
+    void aStagedChunkIsNotAskedForAgain() throws IOException {
+        IncomingChunk staged = chunk("hello ");
+        assembler.stage(tempDir, staged.hexId(), "hello ".getBytes(StandardCharsets.UTF_8));
+        IncomingChunk notToBeOpened = new IncomingChunk(staged.hexId(), () -> {
+            throw new IOException("the staged chunk was asked for again");
+        });
+
+        assembler.apply(folderRoot, tempDir, "a.txt", List.of(notToBeOpened, chunk("world")),
+                fileHash("hello ", "world"), PreviousFileState.none());
+
+        assertEquals("hello world", Files.readString(folderRoot.resolve("a.txt")));
+    }
+
+    @Test
+    void aDamagedStagedChunkIsNoLongerListedWhenItsSourceFails() throws IOException {
+        IncomingChunk chunk = chunk("hello");
+        Path staged = assembler.stage(tempDir, chunk.hexId(), "hello".getBytes(StandardCharsets.UTF_8));
+        Files.writeString(staged, "");
+        IncomingChunk notAvailable = new IncomingChunk(chunk.hexId(), () -> {
+            throw new IOException("the chunk is not available");
+        });
+
+        assertThrows(IOException.class, () -> assembler.apply(folderRoot, tempDir, "a.txt", List.of(notAvailable),
+                fileHash("hello"), PreviousFileState.none()));
+
+        assertEquals(Map.of(), FileAssembler.stagedChunks(tempDir));
+    }
+
+    @Test
+    void stagedChunksListsOnlyFinishedChunks() throws IOException {
+        IncomingChunk chunk = chunk("hello");
+        Path staged = assembler.stage(tempDir, chunk.hexId(), "hello".getBytes(StandardCharsets.UTF_8));
+        Files.writeString(staged.resolveSibling(staged.getFileName() + ".part"), "hel");
+
+        assertEquals(Map.of(chunk.hexId(), staged), FileAssembler.stagedChunks(tempDir));
+        assertEquals(Map.of(), FileAssembler.stagedChunks(tmp.resolve("missing")));
     }
 
     @Test
@@ -214,6 +256,40 @@ class FileAssemblerTest {
         assertThrows(ChunkHashMismatchException.class, () -> assembler.apply(
                 folderRoot, tempDir, "f.txt", List.of(tampered), PreviousFileState.none()));
         assertTrue(Files.notExists(folderRoot.resolve("f.txt")));
+    }
+
+    @Test
+    void leavesOnlyTheChunksWhenTheTargetCannotBeReplaced() throws IOException {
+        Files.writeString(folderRoot.resolve("f.txt"), "old");
+        PreviousFileState wrongState = new PreviousFileState(true, 99, 0);
+
+        assertThrows(TargetChangedSinceScanException.class, () -> assembler.apply(
+                folderRoot, tempDir, "f.txt", List.of(chunk("a")), wrongState));
+
+        try (var files = Files.list(tempDir)) {
+            assertEquals(List.of("chunk-" + chunk("a").hexId()),
+                    files.map(p -> p.getFileName().toString()).toList());
+        }
+    }
+
+    @Test
+    void aFileErrorInAFolderNamedWorkspaceIsNotAFullDisk() {
+        IncomingChunk denied = new IncomingChunk(chunk("hello").hexId(), () -> {
+            throw new AccessDeniedException("/home/me/workspace/a.txt");
+        });
+
+        assertThrows(AccessDeniedException.class, () -> assembler.apply(folderRoot, tempDir, "a.txt", List.of(denied),
+                fileHash("hello"), PreviousFileState.none()));
+    }
+
+    @Test
+    void aFileErrorWhoseReasonIsNoSpaceIsAFullDisk() {
+        IncomingChunk noRoom = new IncomingChunk(chunk("hello").hexId(), () -> {
+            throw new FileSystemException("/home/me/a.txt", null, "No space left on device");
+        });
+
+        assertThrows(InsufficientDiskSpaceException.class, () -> assembler.apply(folderRoot, tempDir, "a.txt",
+                List.of(noRoom), fileHash("hello"), PreviousFileState.none()));
     }
 
     @Test

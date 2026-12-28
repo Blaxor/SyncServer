@@ -233,6 +233,12 @@ public final class Coordinator {
         }
     }
 
+    /** Whether the device joined the share and is still enrolled. */
+    public boolean isMember(String folderId, String deviceId) {
+        return enrolled.test(deviceId) && state.devices(folderId).getDevicesList().stream()
+                .anyMatch(d -> d.getDeviceId().equals(deviceId));
+    }
+
     /** For each member behind a deletion note, how many notes it has not applied yet. */
     public Map<String, Integer> notesWaiting(String folderId) {
         synchronized (lock(folderId)) {

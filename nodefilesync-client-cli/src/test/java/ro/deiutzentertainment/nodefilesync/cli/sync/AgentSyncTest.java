@@ -359,6 +359,17 @@ class AgentSyncTest extends SyncDevicesTestBase {
     }
 
     @Test
+    void theLogTellsThatLeftoverDownloadsWereRemoved() throws Exception {
+        Path left = new StateDirectory(pc.state).folderDir(FOLDER_ID).resolve("tmp/files/old/chunk-ab");
+        write(left, "12345", now());
+
+        run(pc, QUICK);
+
+        assertFalse(Files.exists(left));
+        assertTrue(log().contains("Docs: removed 1 leftover download files (5 B)"), log());
+    }
+
+    @Test
     void theServerAnswerNamesTheDevicesThatDeleted() throws Exception {
         run(pc, QUICK);
         SyncAgent laptopAgent = run(laptop, QUICK);

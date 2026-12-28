@@ -96,8 +96,7 @@ public final class ChunkStore {
             }
             return true;
         } catch (IOException e) {
-            String message = e.getMessage();
-            if (message != null && message.toLowerCase(java.util.Locale.ROOT).contains("space")) {
+            if (InsufficientDiskSpaceException.isFullDisk(e)) {
                 throw new InsufficientDiskSpaceException(e);
             }
             throw new UncheckedIOException(e);

@@ -57,6 +57,9 @@ below, so a new code needs its row here.
 | SYNC-219 | This device has no space left for the files. | Free space on this device's disk and sync again. The agent then continues by itself. |
 | SYNC-220 | The sync failed for a reason that has no code of its own. | Read the rest of the message and sync again. If it stays, report it with the whole message. |
 | SYNC-221 | The server gave an answer the device did not expect. | Look at the server's log and try again. If it stays, report it with the whole message. |
+| SYNC-222 | The permission to get files from another device has expired. | Nothing is needed; the device asks the server for a new one. |
+| SYNC-223 | Another device did not accept the permission to get files from it. | Nothing is needed; the files come from the server instead. |
+| SYNC-224 | The server does not let these two devices share the folder's files with each other. | Nothing is needed; the files come from the server. If it stays, check that both devices are enrolled and have joined the share. |
 
 ## Shares and folders (3xx)
 
@@ -106,6 +109,7 @@ below, so a new code needs its row here.
 | AGENT-405 | The system did not accept the automatic start. | Read what the system answered in the message, correct it and run `nodefilesync install` again. |
 | AGENT-406 | Automatic start works on Windows and Linux only. | Start `nodefilesync run` yourself. |
 | AGENT-407 | The automatic start could not be set up or removed. | Check that your user may write to the path in the message and try again. |
+| AGENT-408 | The port for transfers between devices could not be opened. | Set NODEFILESYNC_PEER_PORT to a free port and start the agent again. Until then this device still syncs, but other devices cannot download from it. |
 
 ## The server (5xx)
 

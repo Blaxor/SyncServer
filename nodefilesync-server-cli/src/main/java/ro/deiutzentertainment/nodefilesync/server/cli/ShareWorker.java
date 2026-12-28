@@ -65,7 +65,7 @@ final class ShareWorker extends WatchedFolderWorker {
             Instant now = Instant.now();
             String text = looking ? "syncing" : schedule.hasChange() ? "changing" : retrying ? "retrying" : "idle";
             return new FolderStatus(name, text, notReady.all(), notReady.changing(now, settings.changingAfter()),
-                    List.of(), problem, watch.watching(), lastLook);
+                    List.of(), List.of(), problem, watch.watching(), lastLook);
         }
     }
 

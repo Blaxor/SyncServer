@@ -32,6 +32,8 @@ Nothing here is built yet. The user allowed as many Docker containers as tests n
 | 2026-12-20 | Lesson test `namesThatDifferOnlyByUnicodeFormAreReportedAsAClashAndNothingIsOverwritten` | Rewritten as `aNewerLocalFileWhoseNameDiffersOnlyByUnicodeFormIsKeptAndNothingIsReportedAsAClash` | Decision 2026-12-20: names that differ only by Unicode form are one file and the newest wins |
 | 2026-12-20 | Lesson test `filesMissingBehindALeftoverIndexCacheAreWrittenAgain` | Rewritten as `filesMissingBehindALeftoverIndexCacheAreWrittenAgainAfterTheShareIsRescanned` | Decision 2026-12-20: the index cache is kept and refreshed by the server's rescan of its share |
 | 2026-12-20 | `DeletionDetectionTest#aLockedFileThatCannotBeReadIsNotSentAsDeleted`, `AgentSyncTest#anUnreadableFileIsNotReadyNeverDeletedAndSentOnceItCanBeRead`, lesson test `aLockedFileKeepsTheFolderRetryingNotIdleAndLeavesWhenItIsFixedOrRemoved` | The file's modification time is changed when it is locked | A file whose size and time are unchanged is not read again, so a lock that changes neither is not noticed; a real lock comes with a write
+| 2026-12-25 | Lesson test `failedRenameKeepsTheVerifiedAssembledFileOnDisk` | Rewritten as `afterAFailedRenameTheFileIsPutInPlaceWithoutDownloadingAgain` | The assembled copy has a random name and was never used again, so it only took space; the good data is kept as chunks, and the case checks that a retry uses them without a download |
+| 2026-12-25 | System case D2-308 | Expects "sent 3 entries" instead of "sent 2 entries" | The case changes two files and adds one, so 3 was always right; the old check of the system test did not notice the wrong number |
 
 ## Syncthing lesson tests (2026-12-04)
 
@@ -86,7 +88,7 @@ These are the themes; each deliverable's plan lists its 50 or more cases, with a
 | D3 | empty join, non-empty join refused; both edit, newest wins; edit while offline; interrupted join resumes; stale push retried; deletes not sent; clock behind and ahead ordered by corrected UTC; warning beyond 5 minutes, sync completes; append during hashing; replace blocked then local edit before retry (edit survives) |
 | D4 | offline edit against later delete (kept); delete of unchanged file; note removal after all members; lost-state device; 60 s hold; complete `rm -rf`; interrupted `rm -rf` (expected to spread); empty mount; missing and wrong-id marker; scan error subtree; never-indexed file not sent as deleted; journal replay with a re-created file; delete from a device with a wrong clock (syncs normally); folder remove (changed file kept, excluded counted, leave only, `--force`) and unshare |
 | D5 | watcher, 5 s delay, 1 min check, hourly rescan; "changing" after 5 minutes; agent control channel, other user refused, hung agent; restart and autostart; game-save run PC to laptop |
-| D6 | two sources feed one device directly; source dies; partial devices share; stale availability; duplicate requests at the end; damaged chunk and failing source; large folder; abandoned-chunk limit; power loss |
+| D6 | two sources feed one device directly; source dies; partial devices share; stale availability; duplicate requests at the end; damaged chunk and failing source; large folder; device port blocked; power loss |
 | D7 | request, approve, deny, revoke; revoke against approve; untrust; hostile reason text; read-only push rejected and file restored; new local file allowed; overlay not seen as edit, cleared on upgrade and revoke; peer ticket refused when expired or for another folder, and after revoke once expired |
 | D8 | unattended container setup; create privilege; privilege changes; replacing token; quota refusal, shrink allowed, owner removed, bounded overshoot; retention removal, warning, downtime and restarts, returning device |
 | D9 | rebuild from a trusted device; non-empty volumes refused; wrong and expired code; second device refused; read-only flag; pending delete handling; interrupted recovery; other devices rejected until enrolled again |
@@ -1325,3 +1327,197 @@ Run on the user's own machines, with copies of real saves (never the only copy);
 | D5-M23 | On the laptop (no command typed) start the game | The game loads the save from the PC session; the file sizes and times match the PC |
 | D5-M24 | Play on the laptop, quit, wait 15 seconds, then start the game on the PC | The PC continues from the laptop's session; `nodefilesync logs` on the PC shows the received files |
 | D5-M25 | Shut the laptop down, play on the PC, start the laptop | The laptop's agent catches up on its own and the game continues from the PC's last save |
+
+## D6 cases (NFILESYNC-22)
+
+### Tickets between devices (NFILESYNC-40)
+
+24 automated cases `D6-001` to `D6-024`. The server signs a ticket for two devices that both joined the share; the serving device checks the signature, the devices, the folder and the 15 minutes. `mvn test`: 1454 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-001 | A ticket for this device and folder is accepted | Unit | TicketVerifierTest |
+| D6-002 | A missing ticket is refused | Unit | TicketVerifierTest |
+| D6-003 | A ticket stops working at its expiry time | Unit | TicketVerifierTest |
+| D6-004 | A ticket for another folder is refused | Unit | TicketVerifierTest |
+| D6-005 | A ticket for another serving device is refused | Unit | TicketVerifierTest |
+| D6-006 | A ticket signed with another key is refused | Unit | TicketVerifierTest |
+| D6-007 | A ticket changed after signing is refused | Unit | TicketVerifierTest |
+| D6-008 | A signature of the wrong length is refused | Unit | TicketVerifierTest |
+| D6-009 | Signed bytes that are not a ticket are refused | Unit | TicketVerifierTest |
+| D6-010 | A ticket larger than any real one is refused | Unit | TicketVerifierTest |
+| D6-011 | A server key that is not a key is reported | Unit | TicketVerifierTest |
+| D6-012 | An issued ticket names both devices and the folder and lasts fifteen minutes | Unit | TicketSignerTest |
+| D6-013 | The serving device accepts an issued ticket until it expires | Unit | TicketSignerTest |
+| D6-014 | The key stays the same after a restart | Unit | TicketSignerTest |
+| D6-015 | The key file is readable by its owner only | Unit | TicketSignerTest |
+| D6-016 | A damaged key file is reported and not replaced | Unit | TicketSignerTest |
+| D6-017 | A member gets a ticket that the serving device accepts | Integration | PeerTicketCallsTest |
+| D6-018 | A device that did not join the share gets no ticket | Integration | PeerTicketCallsTest |
+| D6-019 | No ticket is issued for a serving device outside the share | Integration | PeerTicketCallsTest |
+| D6-020 | A device that left the share gets no ticket | Integration | PeerTicketCallsTest |
+| D6-021 | No ticket is issued for a removed serving device | Integration | PeerTicketCallsTest |
+| D6-022 | An unknown share is named as the reason | Integration | PeerTicketCallsTest |
+| D6-023 | A device without valid credentials gets neither ticket nor key | Integration | PeerTicketCallsTest |
+| D6-024 | An unsupported protocol version is refused | Integration | PeerTicketCallsTest |
+
+### Swarm (NFILESYNC-39)
+
+89 automated cases `D6-025` to `D6-113`. A device downloads a file's chunks from the server and from other devices at the same time; a slow, lying or unreachable device is replaced by the server. `mvn test`: 1547 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-025 | Chunks spread over several sources are all fetched | Unit | SwarmDownloadTest |
+| D6-026 | Each chunk is requested once when every source answers | Unit | SwarmDownloadTest |
+| D6-027 | Chunks are requested in another order each time | Unit | SwarmDownloadTest |
+| D6-028 | A source never gets more requests at once than allowed | Unit | SwarmDownloadTest |
+| D6-029 | A faster source serves more chunks | Unit | SwarmDownloadTest |
+| D6-030 | A failed request moves to another source | Unit | SwarmDownloadTest |
+| D6-031 | A source that keeps failing is skipped also in the next run | Unit | SwarmDownloadTest |
+| D6-032 | Failures between good answers do not skip a source | Unit | SwarmDownloadTest |
+| D6-033 | A chunk with wrong content is not stored and comes from another source | Unit | SwarmDownloadTest |
+| D6-034 | A chunk a source no longer holds moves on without blaming the source | Unit | SwarmDownloadTest |
+| D6-035 | A stuck last request is repeated elsewhere and cancelled | Unit | SwarmDownloadTest |
+| D6-036 | A chunk is never requested from more than two sources at once | Unit | SwarmDownloadTest |
+| D6-037 | An unreachable source is skipped and the others finish | Unit | SwarmDownloadTest |
+| D6-038 | A source that does not answer does not delay the end | Unit | SwarmDownloadTest |
+| D6-039 | Chunks a source gains during the download are taken from it | Unit | SwarmDownloadTest |
+| D6-040 | Chunks nobody holds are returned as missing | Unit | SwarmDownloadTest |
+| D6-041 | Without sources everything is missing | Unit | SwarmDownloadTest |
+| D6-042 | A failure to store stops the download | Unit | SwarmDownloadTest |
+| D6-043 | Interrupting the caller ends the download and keeps the interrupt | Unit | SwarmDownloadTest |
+| D6-044 | Every chunk of a scanned file is served | Unit | HeldChunksTest |
+| D6-045 | Only the chunks held are named | Unit | HeldChunksTest |
+| D6-046 | A new scan replaces the files of the last one | Unit | HeldChunksTest |
+| D6-047 | A file added after the scan is served | Unit | HeldChunksTest |
+| D6-048 | A downloaded chunk is served before its file is complete | Unit | HeldChunksTest |
+| D6-049 | A new scan keeps the downloaded chunks | Unit | HeldChunksTest |
+| D6-050 | A file with another time is withdrawn and scanned again | Unit | HeldChunksTest |
+| D6-051 | A changed file is scanned again only once | Unit | HeldChunksTest |
+| D6-052 | Content that changed without a new time is not served | Unit | HeldChunksTest |
+| D6-053 | A deleted file is not served | Unit | HeldChunksTest |
+| D6-054 | A damaged downloaded chunk is withdrawn without a scan | Unit | HeldChunksTest |
+| D6-055 | Released chunks are not served any more | Unit | HeldChunksTest |
+| D6-056 | A chunk moved into its file stays served after the release | Unit | HeldChunksTest |
+| D6-057 | The release waits for a read in progress | Unit | HeldChunksTest |
+| D6-058 | A staged chunk is not asked for again | Unit | FileAssemblerTest |
+| D6-059 | A damaged staged chunk is no longer listed when its source fails | Unit | FileAssemblerTest |
+| D6-060 | Staged chunks lists only finished chunks | Unit | FileAssemblerTest |
+| D6-061 | An announced device is online at its address | Unit | PeerDirectoryTest |
+| D6-062 | A device that stops announcing goes offline | Unit | PeerDirectoryTest |
+| D6-063 | A repeated announcement keeps the device online | Unit | PeerDirectoryTest |
+| D6-064 | The latest address replaces the earlier one | Unit | PeerDirectoryTest |
+| D6-065 | A withdrawn device is offline | Unit | PeerDirectoryTest |
+| D6-066 | A device fetches a chunk another device holds | Integration | PeerTransferTest |
+| D6-067 | A chunk the device does not hold is not available | Integration | PeerTransferTest |
+| D6-068 | Asking for very many chunks works | Integration | PeerTransferTest |
+| D6-069 | Stopping with old chunks keeps the folder that is served anew | Integration | PeerTransferTest |
+| D6-070 | A folder that is no longer served gives nothing | Integration | PeerTransferTest |
+| D6-071 | A call without a ticket is refused | Integration | PeerTransferTest |
+| D6-072 | A ticket for another folder is refused | Integration | PeerTransferTest |
+| D6-073 | An old ticket is refused as expired | Integration | PeerTransferTest |
+| D6-074 | A serving device with a wrong clock still accepts fresh tickets | Integration | PeerTransferTest |
+| D6-075 | A ticket is reused and renewed before it expires | Integration | PeerTransferTest |
+| D6-076 | An oversized request is rejected | Integration | PeerTransferTest |
+| D6-077 | A stopped device is no longer found | Integration | PeerTransferTest |
+| D6-078 | A device stopped while it announces itself is not listed afterwards | Integration | PeerTransferTest |
+| D6-079 | A device that cannot be reached fails the call | Integration | PeerTransferTest |
+| D6-080 | Without the server no devices are found | Integration | PeerTransferTest |
+| D6-081 | A port in use is reported and nothing is announced | Integration | PeerTransferTest |
+| D6-082 | The port is 7444 when none is set | Unit | PeerPortSettingTest |
+| D6-083 | The environment sets the port | Unit | PeerPortSettingTest |
+| D6-084 | A value that is not a port is refused by name | Unit | PeerPortSettingTest |
+| D6-085 | A member sees the other serving member at its connection address | Integration | PeerListCallsTest |
+| D6-086 | A device that stopped serving is not listed | Integration | PeerListCallsTest |
+| D6-087 | A serving device outside the share is not listed | Integration | PeerListCallsTest |
+| D6-088 | A device outside the share sees no devices | Integration | PeerListCallsTest |
+| D6-089 | An unknown share is named as the reason | Integration | PeerListCallsTest |
+| D6-090 | The ticket key comes with how far the device's clock is off | Integration | PeerListCallsTest |
+| D6-091 | A file comes from another device when the server cannot send it | Integration | SwarmSyncTest |
+| D6-092 | A downloaded file can be fetched from this device at once | Integration | SwarmSyncTest |
+| D6-093 | An unsent local file can be fetched after the scan | Integration | SwarmSyncTest |
+| D6-094 | Two receivers exchange what each of them has after the sender left | Integration | SwarmSyncTest |
+| D6-095 | A device that cannot be reached is reported and the server is used | Integration | SwarmSyncTest |
+| D6-096 | A failing server is not reported as a skipped device | Integration | SwarmSyncTest |
+| D6-097 | Content this device has in another file is not downloaded | Integration | SwarmSyncTest |
+| D6-098 | Two new files with the same content are downloaded once | Integration | SwarmSyncTest |
+| D6-099 | A download cut off by a lost connection continues where it stopped | Integration | SwarmSyncTest |
+| D6-100 | Only the missing chunks count against the free space | Integration | SwarmSyncTest |
+| D6-101 | An unfinished download survives a pause for space | Integration | SwarmSyncTest |
+| D6-102 | The chunks of a file the server cannot complete are kept | Integration | SwarmSyncTest |
+| D6-103 | The chunks of an unfinished download can be fetched from this device | Integration | SwarmSyncTest |
+| D6-104 | The chunks of an unfinished download are removed when the file is no longer wanted | Integration | SwarmSyncTest |
+| D6-105 | Progress is told only from the syncing thread | Integration | SwarmSyncTest |
+| D6-106 | A running agent gives its files to another device | Integration | AgentServingTest |
+| D6-107 | A paused folder is no longer given away | Integration | AgentServingTest |
+| D6-108 | A resumed folder is given away again | Integration | AgentServingTest |
+| D6-109 | A stopped agent is no longer listed | Integration | AgentServingTest |
+| D6-110 | Asking for a changed file makes the agent look at the folder again | Integration | AgentServingTest |
+| D6-111 | An agent whose port is taken says so and still syncs | Integration | AgentServingTest |
+| D6-112 | Status shows a device that failed until a sync does without the failure | Integration | AgentServingTest |
+| D6-113 | A folder leaves the list only after its worker stopped | Unit | FolderSupervisorTest |
+
+### Leftover downloads (NFILESYNC-16)
+
+14 automated cases `D6-114` to `D6-127`. Downloaded chunks are kept while the file is still wanted and removed when it is not. `mvn test`: 1561 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-114 | The chunks of a replaced version are removed even when the disk is full | Integration | LeftoverDownloadsTest |
+| D6-115 | The chunks that a new version still uses are kept | Integration | LeftoverDownloadsTest |
+| D6-116 | Downloaded chunks are kept when the disk fills up during the download | Integration | LeftoverDownloadsTest |
+| D6-117 | Downloaded chunks are kept when the disk fills up while the file is put together | Integration | LeftoverDownloadsTest |
+| D6-118 | A waiting download is not repeated when another file changes | Integration | LeftoverDownloadsTest |
+| D6-119 | A waiting download keeps only its chunks | Integration | LeftoverDownloadsTest |
+| D6-120 | Files left by a crash are removed and the chunks are used | Integration | LeftoverDownloadsTest |
+| D6-121 | An unfinished download is kept however old it is | Integration | LeftoverDownloadsTest |
+| D6-122 | Nothing is left when the file here changed during the download | Integration | LeftoverDownloadsTest |
+| D6-123 | Removed leftovers are reported once with their size | Integration | LeftoverDownloadsTest |
+| D6-124 | A finished download reports no leftovers | Integration | LeftoverDownloadsTest |
+| D6-125 | The log tells that leftover downloads were removed | Integration | AgentSyncTest |
+| D6-126 | Tells that leftover downloads were removed | Integration | SyncCommandTest |
+| D6-127 | Leaves only the chunks when the target cannot be replaced | Unit | FileAssemblerTest |
+
+### Full disk told apart from other file errors (NFILESYNC-71)
+
+3 automated cases `D6-128` to `D6-130`. The word "space" in a path no longer counts as a full disk. `mvn test`: 1564 runs, 0 failures, 0 skipped.
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-128 | A file error in a folder named workspace is not a full disk (client) | Unit | FileAssemblerTest |
+| D6-129 | A file error whose reason is no space is a full disk | Unit | FileAssemblerTest |
+| D6-130 | A file error in a folder named workspace is not a full disk (server) | Unit | ChunkStoreTest |
+
+### Swarm scenarios and regression run (NFILESYNC-41)
+
+6 automated cases `D6-131` to `D6-136`, and 4 System cases `D6-301` to `D6-304` (`system-test/run.sh`, not counted in the totals). `mvn test`: 1570 runs, 0 failures, 0 skipped. `system-test/run.sh`: 41 passed, 0 failed, three runs in a row.
+
+Until now `check` in `system-test/run.sh` looked only at the last command of a case, so a case could pass although an earlier step had failed. It now fails at the first failing step. The earlier "37 passed" results in this document were made with the old check. The first strict run showed one hidden mistake, in the test: D2-308 changes three files but expected "sent 2 entries". The second run failed in D6-303 and D6-304 because the test started a killed device before it had stopped, which does nothing; the test now waits for the stop (`kill_and_start`, also used by D2-314).
+
+| Id | Case | Type | Class |
+|---|---|---|---|
+| D6-131 | Two devices that each hold one file feed a third one | Integration | SwarmScenariosTest |
+| D6-132 | A file comes only from a device that does not exclude it | Integration | SwarmScenariosTest |
+| D6-133 | A file damaged on a device comes from the server | Integration | SwarmScenariosTest |
+| D6-134 | A device that stops during the download is replaced by the server | Integration | SwarmScenariosTest |
+| D6-135 | A folder with many files comes completely from another device | Integration | SwarmScenariosTest |
+| D6-136 | A saved chunk cut short by a power loss is found and downloaded again | Integration | SwarmScenariosTest |
+| D6-301 | A large join is fed by the server and the other device | System | run.sh |
+| D6-302 | A device that uses another port is still a source | System | run.sh |
+| D6-303 | A device killed during a download finishes with the next sync, nothing left over | System | run.sh |
+| D6-304 | A listed device that cannot be reached does not stop the download | System | run.sh |
+
+### D6 manual checklist
+
+Run on real devices, with copies of real files. The PC runs `nodefilesync run` and holds the share; the laptop joins it. To see where data comes from, watch the network use of the PC and of the server (Task Manager on Windows, `docker stats` on the server).
+
+| Id | Steps | Expected |
+|---|---|---|
+| D6-M1 | Join a share of several GB on the laptop while `run` is going on the PC | Both the PC and the server send data; the files on the laptop are complete |
+| D6-M2 | Stop `run` on the PC in the middle of such a join | The join goes on from the server and completes |
+| D6-M3 | Block port 7444 in the PC's firewall, then join or sync a large file on the laptop | The sync completes from the server; at most a few seconds are lost |
+| D6-M4 | Set `NODEFILESYNC_PEER_PORT` to another free port on the PC, restart `run`, sync a large new file on the laptop | The PC sends data again, over the new port |
+| D6-M5 | Start `run` on the PC while another program uses its port | `run` reports `AGENT-408` and keeps syncing |
+| D6-M6 | Switch the laptop off in the middle of a large download, switch it on and sync again | The download goes on from the chunks already there; no leftover files stay after it finishes |
+| D6-M7 | Fill the laptop's disk during a large download, free the space and sync again | The full disk is reported; the next sync finishes without downloading everything again |
+| D6-M8 | Time the join of D6-M1 with the PC's `run` on, and again into an empty folder with it off | With the PC it is not slower. Write both times down: they decide whether the starting values in the design (section 4, swarm rule 7) stay |

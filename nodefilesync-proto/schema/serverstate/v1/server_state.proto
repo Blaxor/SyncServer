@@ -98,3 +98,11 @@ message TRetiredFolder {
 message TRetiredFolders {
   repeated TRetiredFolder folders = 1;
 }
+
+// ticket-key.pb: the key pair that signs the tickets devices show each other (Ed25519).
+message TTicketKey {
+  // PKCS #8 encoding.
+  bytes private_key = 1;
+  // X.509 encoding.
+  bytes public_key = 2;
+}

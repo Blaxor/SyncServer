@@ -14,6 +14,7 @@ import ro.deiutzentertainment.nodefilesync.server.ChunkStore;
 import ro.deiutzentertainment.nodefilesync.server.Coordinator;
 import ro.deiutzentertainment.nodefilesync.server.DeviceRegistry;
 import ro.deiutzentertainment.nodefilesync.server.FreeSpace;
+import ro.deiutzentertainment.nodefilesync.server.PeerDirectory;
 import ro.deiutzentertainment.nodefilesync.server.ServerFolderPathRules;
 import ro.deiutzentertainment.nodefilesync.server.ServerIndex;
 import ro.deiutzentertainment.nodefilesync.server.ServerState;
@@ -21,6 +22,7 @@ import ro.deiutzentertainment.nodefilesync.server.ShareJoiner;
 import ro.deiutzentertainment.nodefilesync.server.ShareRetirer;
 import ro.deiutzentertainment.nodefilesync.server.ShareWriter;
 import ro.deiutzentertainment.nodefilesync.server.SyncServiceImpl;
+import ro.deiutzentertainment.nodefilesync.server.TicketSigner;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -59,7 +61,7 @@ public final class TestSyncServer implements AutoCloseable {
         coordinator = new Coordinator(state);
         ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts, space);
         SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
-                new ShareJoiner(state, rules, alerts), store, writer);
+                new ShareJoiner(state, rules, alerts), store, writer, new TicketSigner(stateDir, serverClock), new PeerDirectory(serverClock));
         server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
                 .addService(SyncServiceImpl.withAuthentication(service, registry)).build().start();
     }

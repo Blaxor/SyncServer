@@ -97,7 +97,7 @@ class SyncServiceFilesTest {
         coordinator = new Coordinator(state);
         ShareWriter writer = new ShareWriter(state, new ServerIndex(state), store, coordinator, rules, alerts, space);
         SyncServiceImpl service = new SyncServiceImpl(registry, state, coordinator,
-                new ShareJoiner(state, rules, alerts), store, writer);
+                new ShareJoiner(state, rules, alerts), store, writer, new TicketSigner(tmp.resolve("state"), clock), new PeerDirectory(clock));
 
         String name = "files-" + System.nanoTime();
         server = InProcessServerBuilder.forName(name).directExecutor()
